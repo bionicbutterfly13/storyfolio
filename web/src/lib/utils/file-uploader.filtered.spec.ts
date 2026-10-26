@@ -137,6 +137,19 @@ describe('filtered upload', () => {
     expect(ids).toEqual(['match']);
   });
 
+  it('does not title a replace-only summary as "Skipped 0 items"', async () => {
+    sdkMock.classifyAssetUpload.mockResolvedValue(
+      classify({ classification: AssetUploadClassification.LargerOriginal, assetId: 'match', canReplace: true }),
+    );
+
+    await fileUploadHandler({ files: [file('bigger.jpg')], albumId });
+
+    expect(warning).toHaveBeenCalledTimes(1);
+    const { title, description } = warning.mock.calls[0][0] as { title: string; description: string };
+    expect(title).toBe('Filtered upload');
+    expect(description).toBe('Replaced 1 library file with a better version');
+  });
+
   it('uploads a new file and adds it to the album', async () => {
     sdkMock.classifyAssetUpload.mockResolvedValue(classify());
 
@@ -183,6 +196,43 @@ describe('filtered upload', () => {
     expect(addToAlbums).toHaveBeenCalledWith([albumId], ['new-asset'], { notify: false });
     expect(sdkMock.replaceAssetFile).not.toHaveBeenCalled();
     expect(ids).toEqual(['new-asset']);
+  });
+
+  it.each([FilteredUploadReviewChoice.KeepBoth, FilteredUploadReviewChoice.Replace])(
+    'review: %s counts a reviewed file once in the upload panel total',
+    async (choice) => {
+      sdkMock.classifyAssetUpload.mockResolvedValue(
+        classify({ classification: AssetUploadClassification.Edited, assetId: 'match', canReplace: true }),
+      );
+      // the user takes longer than the 1 s auto-removal of finished panel rows to decide
+      showModal.mockImplementation(
+        ((_component: unknown, props: { items: FilteredUploadReviewDecision['item'][] }) =>
+          new Promise((resolve) =>
+            setTimeout(() => resolve(props.items.map((item) => ({ item, choice }))), 1200),
+          )) as never,
+      );
+
+      await fileUploadHandler({ files: [file('edit.jpg')], albumId });
+
+      expect(get(uploadAssetsStore.stats).total).toBe(1);
+    },
+  );
+
+  it('review: cancelled files are removed from the upload panel', async () => {
+    vi.useFakeTimers();
+    try {
+      sdkMock.classifyAssetUpload.mockResolvedValue(
+        classify({ classification: AssetUploadClassification.Edited, assetId: 'match', canReplace: true }),
+      );
+      reviewWith(FilteredUploadReviewChoice.Cancel);
+
+      await fileUploadHandler({ files: [file('edit.jpg')], albumId });
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(get(uploadAssetsStore)).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('review: replace swaps the matched asset file', async () => {
@@ -234,6 +284,7 @@ describe('filtered upload', () => {
 
     expect(uploadRequest).not.toHaveBeenCalled();
     expect(warning).not.toHaveBeenCalled();
+    expect(get(uploadAssetsStore)).toEqual([]);
   });
 
   it('attaches a live photo clip to its still instead of adding it to the album', async () => {

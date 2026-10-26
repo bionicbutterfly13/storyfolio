@@ -279,9 +279,18 @@ async function fileUploader({
 // Fork: filtered upload (see .planning/specs/filtered-upload-SPEC.md)
 type FilteredFileUploaderParams = FileUploaderParams & { session: FilteredUploadSession };
 
-const finishFilteredItem = (deviceAssetId: string, message: string) => {
+const finishFilteredItem = (deviceAssetId: string, message: string, { keep = false }: { keep?: boolean } = {}) => {
   uploadAssetsStore.updateItem(deviceAssetId, { state: UploadState.DONE, message });
-  setTimeout(() => uploadAssetsStore.removeItem(deviceAssetId), 1000);
+  if (!keep) {
+    setTimeout(() => uploadAssetsStore.removeItem(deviceAssetId), 1000);
+  }
+};
+
+// A reviewed item stays in the panel until it is decided, so Keep both / Replace reuse its row
+// (re-adding a removed row would count the same file twice in the panel total).
+const requeueReviewedItem = (deviceAssetId: string, file: File, albumId?: string) => {
+  uploadAssetsStore.addItem({ id: deviceAssetId, file, albumId });
+  uploadAssetsStore.updateItem(deviceAssetId, { state: UploadState.PENDING, message: undefined });
 };
 
 const linkLivePhoto = async (session: FilteredUploadSession, name: string, stillAssetId: string, videoId: string) => {
@@ -342,7 +351,7 @@ async function filteredFileUploader({
 
       case FilteredUploadAction.Review: {
         session.deferred.push({ id: deviceAssetId, file: assetFile, result });
-        finishFilteredItem(deviceAssetId, $t('filtered_upload_waiting_review'));
+        finishFilteredItem(deviceAssetId, $t('filtered_upload_waiting_review'), { keep: true });
         return;
       }
 
@@ -427,7 +436,11 @@ export const notifyFilteredUploadSummary = (session: FilteredUploadSession) => {
 
   toastManager.warning(
     {
-      title: $t('filtered_upload_skipped_title', { values: { count: session.skipped.length } }),
+      // Nothing skipped (only replaced / live photo notes): "Skipped 0 items" would be misleading.
+      title:
+        session.skipped.length > 0
+          ? $t('filtered_upload_skipped_title', { values: { count: session.skipped.length } })
+          : $t('filtered_upload'),
       description: lines.join('. '),
     },
     { timeout: 30_000 },
@@ -439,11 +452,13 @@ export const applyFilteredUploadDecisions = async (
   { albumId, isLockedAssets = false }: { albumId?: string; isLockedAssets?: boolean },
 ) => {
   const promises: Promise<string | undefined>[] = [];
+  const requeued = new Set<string>();
   for (const { item, choice } of decisions) {
     const { id: deviceAssetId, file, result } = item;
     switch (choice) {
       case FilteredUploadReviewChoice.KeepBoth: {
-        uploadAssetsStore.addItem({ id: deviceAssetId, file, albumId });
+        requeueReviewedItem(deviceAssetId, file, albumId);
+        requeued.add(deviceAssetId);
         promises.push(
           uploadExecutionQueue.addTask(() => fileUploader({ deviceAssetId, assetFile: file, albumId, isLockedAssets })),
         );
@@ -455,7 +470,8 @@ export const applyFilteredUploadDecisions = async (
           break;
         }
         const assetId = result.assetId;
-        uploadAssetsStore.addItem({ id: deviceAssetId, file, albumId });
+        requeueReviewedItem(deviceAssetId, file, albumId);
+        requeued.add(deviceAssetId);
         promises.push(uploadExecutionQueue.addTask(() => replaceUploader(deviceAssetId, file, assetId)));
         break;
       }
@@ -464,6 +480,13 @@ export const applyFilteredUploadDecisions = async (
         // Cancel: dropped silently, nothing stored, no notification.
         break;
       }
+    }
+  }
+
+  // cancelled (or not replaceable) rows leave the panel
+  for (const { item } of decisions) {
+    if (!requeued.has(item.id)) {
+      uploadAssetsStore.removeItem(item.id);
     }
   }
 
@@ -482,5 +505,12 @@ async function finishFilteredUpload(
   }
 
   const decisions = await modalManager.show(FilteredUploadReviewModal, { items: session.deferred });
+  // items without a decision (modal closed) count as cancelled
+  const decided = new Set((decisions ?? []).map(({ item }) => item.id));
+  for (const item of session.deferred) {
+    if (!decided.has(item.id)) {
+      uploadAssetsStore.removeItem(item.id);
+    }
+  }
   return applyFilteredUploadDecisions(decisions ?? [], options);
 }
