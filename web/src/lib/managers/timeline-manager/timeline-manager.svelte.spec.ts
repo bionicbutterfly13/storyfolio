@@ -333,6 +333,19 @@ describe('TimelineManager', () => {
       expect(timelineManager.months[0].getFirstAsset().isFavorite).toEqual(true);
     });
 
+    it('recomputes the layout when an edit changes the aspect ratio', () => {
+      const asset = deriveLocalDateTimeFromFileCreatedAt(timelineAssetFactory.build({ ratio: 0.5 }));
+      timelineManager.upsertAssets([asset]);
+      const position = () => timelineManager.months[0].timelineDays[0].viewerAssets[0].position!;
+      const portrait = position();
+      expect(portrait.width).toBeLessThan(portrait.height);
+
+      timelineManager.upsertAssets([{ ...asset, ratio: 2 }]);
+
+      const landscape = position();
+      expect(landscape.width).toBeGreaterThan(landscape.height);
+    });
+
     it('asset moves months when asset date changes', () => {
       const asset = deriveLocalDateTimeFromFileCreatedAt(
         timelineAssetFactory.build({

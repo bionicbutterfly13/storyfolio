@@ -9,6 +9,7 @@
   import { addAssetsToAlbums } from '$lib/services/album.service';
   import { getAssetBulkActions } from '$lib/services/asset.service';
   import { getFindSimilarReference } from '$lib/utils/find-similar';
+  import RotateAction from '$lib/components/timeline/actions/RotateAction.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
   import {
@@ -246,6 +247,7 @@
         </Button>
       {/if}
       <ActionButton action={Actions.AddToAlbum} />
+      <RotateAction />
     </AssetSelectControlBar>
   </div>
 {/if}

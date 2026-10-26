@@ -108,4 +108,15 @@ describe('Thumbnail component', () => {
     const thumbhash = sut.getByTestId('thumbhash');
     expect(thumbhash).not.toBeFalsy();
   });
+
+  it('loads the new thumbnail when an edit changes the thumbhash', async () => {
+    const asset = toTimelineAsset(assetFactory.build({ thumbhash: 'before' }));
+    const sut = render(Thumbnail, { asset });
+    const cacheKey = () => new URL(sut.container.querySelector('img')!.src).searchParams.get('c');
+    expect(cacheKey()).toBe('before');
+
+    await sut.rerender({ asset: { ...asset, thumbhash: 'after' } });
+
+    expect(cacheKey()).toBe('after');
+  });
 });
