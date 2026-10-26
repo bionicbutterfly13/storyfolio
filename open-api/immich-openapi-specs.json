@@ -21715,6 +21715,10 @@
             "description": "Replacement file data",
             "format": "binary",
             "type": "string"
+          },
+          "filename": {
+            "description": "Name of the uploaded file. If given, it must have the same extension as the uploaded file part. The asset keeps its original file name.",
+            "type": "string"
           }
         },
         "required": [

@@ -1489,6 +1489,8 @@ export type AssetOcrResponseDto = {
 export type AssetReplaceDto = {
     /** Replacement file data */
     assetData: Blob;
+    /** Name of the uploaded file. If given, it must have the same extension as the uploaded file part. The asset keeps its original file name. */
+    filename?: string;
 };
 export type AssetReplaceResponseDto = {
     /** Base64 encoded SHA1 checksum of the new file */

@@ -43,7 +43,7 @@ export class AssetReplaceService extends BaseService {
   async replaceAsset(
     auth: AuthDto,
     id: string,
-    _dto: AssetReplaceDto,
+    dto: AssetReplaceDto,
     file: UploadFile,
     sidecarFile?: UploadFile,
   ): Promise<AssetReplaceResponseDto> {
@@ -66,6 +66,7 @@ export class AssetReplaceService extends BaseService {
       }
 
       this.validateReplace(asset, file);
+      this.validateFilename(dto.filename, file);
 
       const previousSize = asset.exifInfo?.fileSizeInByte ?? 0;
       this.requireQuota(auth, file.size - previousSize);
@@ -252,6 +253,17 @@ export class AssetReplaceService extends BaseService {
 
     if (asset.checksum.equals(file.checksum)) {
       throw new BadRequestException('The new file is identical to the current file');
+    }
+  }
+
+  /** dto.filename is optional; when given it must describe the uploaded part (it never renames the asset). */
+  private validateFilename(filename: string | undefined, file: UploadFile) {
+    if (filename === undefined) {
+      return;
+    }
+    const extension = extname(filename).toLowerCase();
+    if (!extension || extension !== extname(file.originalPath).toLowerCase()) {
+      throw new BadRequestException('The filename does not match the uploaded file type');
     }
   }
 

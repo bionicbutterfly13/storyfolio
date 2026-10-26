@@ -6,6 +6,13 @@ import { ApiCustomExtension } from 'src/enum.js';
 
 const AssetReplaceSchema = z
   .object({
+    filename: z
+      .string()
+      .optional()
+      .describe(
+        'Name of the uploaded file. If given, it must have the same extension as the uploaded file part. ' +
+          'The asset keeps its original file name.',
+      ),
     /**
      * Added to generate correct API docs and SDKs. File parts never reach the request body,
      * validation happens in the controller.

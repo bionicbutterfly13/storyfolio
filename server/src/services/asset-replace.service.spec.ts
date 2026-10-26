@@ -154,7 +154,7 @@ describe(AssetReplaceService.name, () => {
     });
 
     it('never changes the display name or other asset fields', async () => {
-      await sut.replaceAsset(auth, assetId, {}, file);
+      await sut.replaceAsset(auth, assetId, { filename: 'other-name.heic' }, file);
       const [call] = mocks.asset.replaceOriginal.mock.calls[0];
       expect(Object.keys(call).toSorted()).toEqual(
         ['checksum', 'fileSizeInByte', 'history', 'id', 'originalPath'].toSorted(),
@@ -236,6 +236,21 @@ describe(AssetReplaceService.name, () => {
       expect(mocks.asset.replaceOriginal).not.toHaveBeenCalled();
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.FileDelete, data: { files: [file.originalPath] } });
     });
+
+    it('honors dto.filename: accepted when it names the uploaded file type', async () => {
+      await expect(sut.replaceAsset(auth, assetId, { filename: 'IMG_0001-large.HEIC' }, file)).resolves.toMatchObject({
+        id: assetId,
+      });
+    });
+
+    it.each(['other-name.jpg', 'clip.mp4', 'no-extension'])(
+      'honors dto.filename: rejects %s when it does not match the uploaded file',
+      async (filename) => {
+        await expect(sut.replaceAsset(auth, assetId, { filename }, file)).rejects.toThrow('filename');
+        expect(mocks.storage.linkFile).not.toHaveBeenCalled();
+        expect(mocks.asset.replaceOriginal).not.toHaveBeenCalled();
+      },
+    );
 
     it('rejects a file that already exists as another asset', async () => {
       mocks.asset.getUploadAssetIdByChecksum.mockResolvedValue('other-asset');
