@@ -6,6 +6,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { NotificationSearchDto } from 'src/dtos/notification.dto.js';
 import { DB } from 'src/schema/index.js';
 import { NotificationTable } from 'src/schema/tables/notification.table.js';
+import { vaultNotificationFilter, vaultNotificationMutationFilter } from 'src/utils/vault-access.js';
 
 export class NotificationRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
@@ -39,6 +40,7 @@ export class NotificationRepository {
   search(userId: string, dto: NotificationSearchDto) {
     return this.db
       .selectFrom('notification')
+      .$call(vaultNotificationFilter())
       .select(columns.notification)
       .where((qb) =>
         qb.and({
@@ -65,6 +67,7 @@ export class NotificationRepository {
   get(id: string) {
     return this.db
       .selectFrom('notification')
+      .$call(vaultNotificationFilter())
       .select(columns.notification)
       .where('id', '=', id)
       .where('deletedAt', 'is not', null)
@@ -74,6 +77,7 @@ export class NotificationRepository {
   update(id: string, notification: Updateable<NotificationTable>) {
     return this.db
       .updateTable('notification')
+      .$call(vaultNotificationMutationFilter)
       .set(notification)
       .where('deletedAt', 'is', null)
       .where('id', '=', id)
@@ -82,12 +86,18 @@ export class NotificationRepository {
   }
 
   async updateAll(ids: string[], notification: Updateable<NotificationTable>) {
-    await this.db.updateTable('notification').set(notification).where('id', 'in', ids).execute();
+    await this.db
+      .updateTable('notification')
+      .$call(vaultNotificationMutationFilter)
+      .set(notification)
+      .where('id', 'in', ids)
+      .execute();
   }
 
   async delete(id: string) {
     await this.db
       .updateTable('notification')
+      .$call(vaultNotificationMutationFilter)
       .set({ deletedAt: DateTime.now().toJSDate() })
       .where('id', '=', id)
       .execute();
@@ -96,6 +106,7 @@ export class NotificationRepository {
   async deleteAll(ids: string[]) {
     await this.db
       .updateTable('notification')
+      .$call(vaultNotificationMutationFilter)
       .set({ deletedAt: DateTime.now().toJSDate() })
       .where('id', 'in', ids)
       .execute();

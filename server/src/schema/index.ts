@@ -85,8 +85,10 @@ import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { TagClosureTable } from 'src/schema/tables/tag-closure.table.js';
 import { TagTable } from 'src/schema/tables/tag.table.js';
 import { UserAuditTable } from 'src/schema/tables/user-audit.table.js';
+import { UserHiddenAlbumTable } from 'src/schema/tables/user-hidden-album.table.js';
 import { UserMetadataAuditTable } from 'src/schema/tables/user-metadata-audit.table.js';
 import { UserMetadataTable } from 'src/schema/tables/user-metadata.table.js';
+import { UserVaultTable } from 'src/schema/tables/user-vault.table.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 import { VersionHistoryTable } from 'src/schema/tables/version-history.table.js';
 import {
@@ -159,6 +161,8 @@ export class ImmichDatabase {
     UserMetadataTable,
     UserMetadataAuditTable,
     UserTable,
+    UserVaultTable,
+    UserHiddenAlbumTable,
     VersionHistoryTable,
     VideoStreamSessionTable,
     VideoStreamVariantTable,
@@ -208,6 +212,8 @@ export interface Migrations {
 }
 
 export interface DB {
+  user_vault: UserVaultTable;
+  user_hidden_album: UserHiddenAlbumTable;
   kysely_migrations: { timestamp: string; name: string };
 
   activity: ActivityTable;

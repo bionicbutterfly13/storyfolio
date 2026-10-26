@@ -57,6 +57,7 @@ import { Route } from '$lib/route';
 import { SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
 import { getAssetMediaUrl, getSharedLink, sleep } from '$lib/utils';
 import { downloadUrl } from '$lib/utils';
+import { startFindSimilar } from '$lib/utils/find-similar';
 import { handleError } from '$lib/utils/handle-error';
 import { getFormatter } from '$lib/utils/i18n';
 
@@ -103,6 +104,14 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
     shortcuts: { key: 't' },
   };
 
+  // fork: find similar
+  const FindSimilar: ActionItem = {
+    title: $t('find_similar'),
+    icon: mdiCompare,
+    $if: () => featureFlagsManager.value.smartSearch && assetIds.length > 0,
+    onAction: () => startFindSimilar(assetIds),
+  };
+
   const RefreshFacesJob: ActionItem = {
     title: $t('refresh_faces'),
     icon: mdiHeadSyncOutline,
@@ -131,6 +140,7 @@ export const getAssetBulkActions = ($t: MessageFormatter, album?: AlbumResponseD
   return {
     AddToAlbum,
     CreateSharedLink,
+    FindSimilar,
     RemoveFromAlbum,
     Tag,
     RefreshFacesJob,

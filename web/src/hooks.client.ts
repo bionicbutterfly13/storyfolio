@@ -1,5 +1,6 @@
 import { isHttpError, type ApiHttpError } from '@immich/sdk';
-import type { HandleClientError } from '@sveltejs/kit';
+import type { ClientInit, HandleClientError } from '@sveltejs/kit';
+import { initializeVaultDocument } from '$lib/services/vault.service';
 
 const DEFAULT_MESSAGE = 'Hmm, not sure about that. Check the logs or open a ticket?';
 
@@ -35,3 +36,6 @@ export const handleError: HandleClientError = ({ error, status, message }) => {
   console.error(`[hooks.client.ts]:handleError ${result.message}`, error);
   return result;
 };
+
+// Complete the reload lock before SvelteKit starts any media/album route loader.
+export const init: ClientInit = initializeVaultDocument;

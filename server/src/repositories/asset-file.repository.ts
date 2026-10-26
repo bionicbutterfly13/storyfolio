@@ -3,18 +3,25 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { Kysely } from 'kysely';
 import { AssetFileSearchDto } from 'src/dtos/asset-file.dto.js';
 import { DB } from 'src/schema/index.js';
+import { vaultAssetFilter, vaultAssetMutationFilter } from 'src/utils/vault-access.js';
 
 @Injectable()
 export class AssetFileRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
   get(id: string) {
-    return this.db.selectFrom('asset_file').where('id', '=', id).selectAll().executeTakeFirst();
+    return this.db
+      .selectFrom('asset_file')
+      .$call(vaultAssetFilter('asset_file.assetId'))
+      .where('id', '=', id)
+      .selectAll()
+      .executeTakeFirst();
   }
 
   search(dto: AssetFileSearchDto) {
     return this.db
       .selectFrom('asset_file')
+      .$call(vaultAssetFilter('asset_file.assetId'))
       .where('assetId', '=', dto.assetId)
       .$if(dto.type !== undefined, (qb) => qb.where('type', '=', dto.type!))
       .$if(dto.isEdited !== undefined, (qb) => qb.where('isEdited', '=', dto.isEdited!))
@@ -25,7 +32,11 @@ export class AssetFileRepository {
   }
 
   async delete(id: string): Promise<boolean> {
-    const { numDeletedRows } = await this.db.deleteFrom('asset_file').where('id', '=', id).executeTakeFirst();
+    const { numDeletedRows } = await this.db
+      .deleteFrom('asset_file')
+      .$call(vaultAssetMutationFilter('asset_file.assetId'))
+      .where('id', '=', id)
+      .executeTakeFirst();
     return Number(numDeletedRows) === 1;
   }
 }

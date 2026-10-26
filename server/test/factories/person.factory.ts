@@ -14,6 +14,7 @@ export class PersonFactory {
       color: null,
       createdAt: newDate(),
       faceAssetId: null,
+      thumbnailSourceAssetId: null,
       personGroupId: newUuid(),
       isFavorite: false,
       isHidden: false,

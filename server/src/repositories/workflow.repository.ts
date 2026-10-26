@@ -10,6 +10,7 @@ import { WorkflowLogTable } from 'src/schema/tables/workflow-log.table.js';
 import { WorkflowStepTable } from 'src/schema/tables/workflow-step.table.js';
 import { WorkflowTable } from 'src/schema/tables/workflow.table.js';
 import { withTags } from 'src/utils/database.js';
+import { vaultAssetFilter } from 'src/utils/vault-access.js';
 
 export type WorkflowStepUpsert = Omit<Insertable<WorkflowStepTable>, 'workflowId' | 'order'>;
 
@@ -116,6 +117,7 @@ export class WorkflowRepository {
   getLogs(id: string, dto: WorkflowGetLogsDto) {
     return this.db
       .selectFrom('workflow_log')
+      .$call(vaultAssetFilter('workflow_log.triggerDataId'))
       .select([
         'workflow_log.id',
         'workflow_log.createdAt',
@@ -180,13 +182,16 @@ export class WorkflowRepository {
   getForAssetV1(assetId: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select((eb) => [
         ...columns.workflowAssetV1,
         withTags,
         jsonObjectFrom(
           eb
             .selectFrom('asset_exif')
+            .$call(vaultAssetFilter('asset_exif.assetId'))
             .select([
               'asset_exif.make',
               'asset_exif.model',

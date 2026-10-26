@@ -5,6 +5,7 @@ import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetEditActionItem, AssetEditActionItemResponseDto } from 'src/dtos/editing.dto.js';
 import { DB } from 'src/schema/index.js';
+import { vaultAssetFilter, vaultAssetMutationFilter } from 'src/utils/vault-access.js';
 
 @Injectable()
 export class AssetEditRepository {
@@ -13,7 +14,11 @@ export class AssetEditRepository {
   @GenerateSql({ params: [DummyValue.UUID] })
   replaceAll(assetId: string, edits: AssetEditActionItem[]): Promise<AssetEditActionItemResponseDto[]> {
     return this.db.transaction().execute(async (trx) => {
-      await trx.deleteFrom('asset_edit').where('assetId', '=', assetId).execute();
+      await trx
+        .deleteFrom('asset_edit')
+        .$call(vaultAssetMutationFilter('asset_edit.assetId'))
+        .where('assetId', '=', assetId)
+        .execute();
 
       if (edits.length > 0) {
         return trx
@@ -31,6 +36,7 @@ export class AssetEditRepository {
   getAll(assetId: string): Promise<AssetEditActionItemResponseDto[]> {
     return this.db
       .selectFrom('asset_edit')
+      .$call(vaultAssetFilter('asset_edit.assetId'))
       .select(['id', 'action', 'parameters'])
       .where('assetId', '=', assetId)
       .orderBy('sequence', 'asc')
@@ -41,6 +47,7 @@ export class AssetEditRepository {
   getWithSyncInfo(assetId: string) {
     return this.db
       .selectFrom('asset_edit')
+      .$call(vaultAssetFilter('asset_edit.assetId'))
       .select(columns.syncAssetEdit)
       .where('assetId', '=', assetId)
       .orderBy('sequence', 'asc')

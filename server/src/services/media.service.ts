@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
 import type {
   AudioStreamInfo,
   DecodeToBufferOptions,
@@ -422,7 +423,10 @@ export class MediaService extends BaseService {
       orientation: Buffer.isBuffer(inputImage) && exifOrientation ? Number(exifOrientation) : undefined,
     });
 
-    const thumbnailPath = StorageCore.getPersonThumbnailPath({ ownerId, personGroupId });
+    const thumbnailPath = StorageCore.getPersonThumbnailPath({
+      ownerId,
+      personGroupId: `${personGroupId}_${randomUUID()}`,
+    });
     this.storageCore.ensureFolders(thumbnailPath);
 
     const thumbnailOptions: GenerateThumbnailOptions = {
@@ -447,7 +451,13 @@ export class MediaService extends BaseService {
     };
 
     await this.mediaRepository.generateThumbnail(decoded, thumbnailOptions, thumbnailPath);
-    await this.personRepository.update({ ownerId, personGroupId, thumbnailPath });
+    await this.personRepository.publishThumbnail({
+      ownerId,
+      personGroupId,
+      thumbnailPath,
+      sourceFaceId: data.sourceFaceId,
+      sourceAssetId: data.sourceAssetId,
+    });
 
     return JobStatus.Success;
   }

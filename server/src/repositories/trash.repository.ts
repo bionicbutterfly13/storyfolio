@@ -3,18 +3,25 @@ import type { Kysely } from 'kysely';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetStatus } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
+import { vaultAssetFilter, vaultAssetMutationFilter } from 'src/utils/vault-access.js';
 
 export class TrashRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
 
   getDeletedIds(): AsyncIterableIterator<{ id: string }> {
-    return this.db.selectFrom('asset').select(['id']).where('status', '=', AssetStatus.Deleted).stream();
+    return this.db
+      .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
+      .select(['id'])
+      .where('status', '=', AssetStatus.Deleted)
+      .stream();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async restore(userId: string): Promise<number> {
     const { numUpdatedRows } = await this.db
       .updateTable('asset')
+      .$call(vaultAssetMutationFilter('asset.id'))
       .where('ownerId', '=', userId)
       .where('status', '=', AssetStatus.Trashed)
       .set({ status: AssetStatus.Active, deletedAt: null })
@@ -27,6 +34,7 @@ export class TrashRepository {
   async empty(userId: string): Promise<number> {
     const { numUpdatedRows } = await this.db
       .updateTable('asset')
+      .$call(vaultAssetMutationFilter('asset.id'))
       .where('ownerId', '=', userId)
       .where('status', '=', AssetStatus.Trashed)
       .set({ status: AssetStatus.Deleted })
@@ -43,6 +51,7 @@ export class TrashRepository {
 
     const { numUpdatedRows } = await this.db
       .updateTable('asset')
+      .$call(vaultAssetMutationFilter('asset.id'))
       .where('status', '=', AssetStatus.Trashed)
       .where('id', 'in', ids)
       .set({ status: AssetStatus.Active, deletedAt: null })

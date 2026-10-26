@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable } from '@nestjs/common';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { EmailImageAttachment, JobOf } from 'src/types.js';
 import { OnEvent, OnJob } from 'src/decorators.js';
@@ -24,6 +24,7 @@ import {
   QueueName,
 } from 'src/enum.js';
 import { EmailTemplate } from 'src/repositories/email.repository.js';
+import { VaultRepository } from 'src/repositories/vault.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getFilenameExtension } from 'src/utils/file.js';
 import { getExternalDomain } from 'src/utils/misc.js';
@@ -32,6 +33,9 @@ import { getPreferences } from 'src/utils/preferences.js';
 
 @Injectable()
 export class NotificationService extends BaseService {
+  // Required Nest property injection; constructor-based unit fixtures set it explicitly when exercising vault policy.
+  @Inject(VaultRepository)
+  private vaultRepository?: VaultRepository;
   private static albumUpdateEmailDelayMs = 300_000;
 
   async search(auth: AuthDto, dto: NotificationSearchDto): Promise<NotificationDto[]> {
@@ -325,7 +329,7 @@ export class NotificationService extends BaseService {
   @OnJob({ name: JobName.NotifyAlbumInvite, queue: QueueName.Notification })
   async handleAlbumInvite({ id, recipientId, senderName }: JobOf<JobName.NotifyAlbumInvite>) {
     const album = await this.albumRepository.getById(id, { withAssets: false });
-    if (!album) {
+    if (!album || (await this.isProtectedAlbumNotification(album))) {
       return JobStatus.Skipped;
     }
 
@@ -366,6 +370,8 @@ export class NotificationService extends BaseService {
         html,
         text,
         imageAttachments: attachment ? [attachment] : undefined,
+        vaultAlbumId: album.id,
+        vaultAssetId: album.albumThumbnailAssetId ?? undefined,
       },
     });
 
@@ -376,7 +382,7 @@ export class NotificationService extends BaseService {
   async handleAlbumUpdate({ id, recipientId }: JobOf<JobName.NotifyAlbumUpdate>) {
     const album = await this.albumRepository.getById(id, { withAssets: false });
 
-    if (!album) {
+    if (!album || (await this.isProtectedAlbumNotification(album))) {
       return JobStatus.Skipped;
     }
 
@@ -422,6 +428,8 @@ export class NotificationService extends BaseService {
         html,
         text,
         imageAttachments: attachment ? [attachment] : undefined,
+        vaultAlbumId: album.id,
+        vaultAssetId: album.albumThumbnailAssetId ?? undefined,
       },
     });
 
@@ -430,6 +438,29 @@ export class NotificationService extends BaseService {
 
   @OnJob({ name: JobName.SendMail, queue: QueueName.Notification })
   async handleSendEmail(data: JobOf<JobName.SendMail>): Promise<JobStatus> {
+    if (this.vaultRepository) {
+      const albumIds = data.vaultAlbumId
+        ? [data.vaultAlbumId]
+        : `${data.html} ${data.text}`
+            .matchAll(/\/albums\/([0-9a-f]{8}-[0-9a-f-]{27})/gi)
+            .map((match) => match[1])
+            .toArray();
+      for (const albumId of albumIds) {
+        if (await this.vaultRepository.isAlbumProtected(albumId)) return JobStatus.Skipped;
+      }
+      if (data.vaultAssetId && (await this.vaultRepository.isAssetProtected(data.vaultAssetId)))
+        return JobStatus.Skipped;
+      if (await this.vaultRepository.hasProtectedAttachment((data.imageAttachments ?? []).map(({ path }) => path)))
+        return JobStatus.Skipped;
+      // Older queued album notifications may have custom templates without IDs.
+      // Fail closed only for these unlabelled legacy album emails when protection exists.
+      if (
+        !data.vaultAlbumId &&
+        /^(New media has been added to an album|You have been added to a shared album)/.test(data.subject) &&
+        (await this.vaultRepository.hasAffectedHiddenAlbums())
+      )
+        return JobStatus.Skipped;
+    }
     const { notifications } = await this.getConfig({ withCache: false });
     if (!notifications.smtp.enabled) {
       return JobStatus.Skipped;
@@ -452,10 +483,21 @@ export class NotificationService extends BaseService {
     return JobStatus.Success;
   }
 
+  private async isProtectedAlbumNotification(album: { id: string; albumThumbnailAssetId: string | null }) {
+    return (
+      !!this.vaultRepository &&
+      ((await this.vaultRepository.isAlbumProtected(album.id)) ||
+        (!!album.albumThumbnailAssetId && (await this.vaultRepository.isAssetProtected(album.albumThumbnailAssetId))))
+    );
+  }
+
   private async getAlbumThumbnailAttachment(album: {
     albumThumbnailAssetId: string | null;
   }): Promise<EmailImageAttachment | undefined> {
-    if (!album.albumThumbnailAssetId) {
+    if (
+      !album.albumThumbnailAssetId ||
+      (this.vaultRepository && (await this.vaultRepository.isAssetProtected(album.albumThumbnailAssetId)))
+    ) {
       return;
     }
 

@@ -2595,6 +2595,31 @@ export type RandomSearchDto = {
     /** Include stacked assets */
     withStacked?: boolean;
 };
+export type SimilarSearchDto = {
+    /** Use every asset in this album as the reference set (use this or assetIds) */
+    albumId?: string;
+    /** Reference asset IDs (use this or albumId) */
+    assetIds?: string[];
+    mode?: SimilarSearchMode;
+    /** Number of results to return */
+    size?: number;
+    /** Only return assets of this type */
+    "type"?: AssetTypeEnum;
+};
+export type SimilarSearchItemDto = {
+    asset: AssetResponseDto;
+    /** Cosine similarity to the reference set (higher is closer) */
+    score: number;
+};
+export type SimilarSearchResponseDto = {
+    items: SimilarSearchItemDto[];
+    /** Reference assets skipped because they have no embedding yet */
+    missingEmbeddingCount: number;
+    /** Number of reference assets requested */
+    referenceCount: number;
+    /** Number of reference assets that had an embedding and were used */
+    referencesUsed: number;
+};
 export type SmartSearchDto = {
     /** Filter by album IDs */
     albumIds?: string[];
@@ -6683,6 +6708,21 @@ export function searchRandom({ randomSearchDto }: {
     })));
 }
 /**
+ * Find assets similar to a set
+ */
+export function searchSimilar({ similarSearchDto }: {
+    similarSearchDto: SimilarSearchDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: SimilarSearchResponseDto;
+    }>("/search/similar", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: similarSearchDto
+    })));
+}
+/**
  * Smart asset search
  */
 export function searchSmart({ smartSearchDto }: {
@@ -8495,6 +8535,10 @@ export enum SearchOrderField {
     LocalDateTime = "localDateTime",
     FileSizeInBytes = "fileSizeInBytes",
     Rating = "rating"
+}
+export enum SimilarSearchMode {
+    Average = "average",
+    Union = "union"
 }
 export enum SearchSuggestionType {
     Country = "country",

@@ -11,6 +11,7 @@
   import HotModuleReload from '$lib/elements/HotModuleReload.svelte';
   import Portal from '$lib/elements/Portal.svelte';
   import Skeleton from '$lib/elements/Skeleton.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
   import type { AssetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import type { TimelineDay } from '$lib/managers/timeline-manager/timeline-day.svelte';
@@ -22,10 +23,26 @@
   import { keyboardManager } from '$lib/stores/keyboard-manager.svelte';
   import { mediaQueryManager } from '$lib/stores/media-query-manager.svelte';
   import { isAssetViewerRoute, navigate } from '$lib/utils/navigation';
+  import {
+    getAlbumGalleryAssets,
+    getAlbumGalleryVisibleRange,
+    hydrateAlbumGallery,
+    loadAlbumGalleryAssets,
+    synchronizeAlbumGalleryOrder,
+  } from '$lib/utils/album-gallery';
+  import { getJustifiedLayoutFromAssets } from '$lib/utils/layout-utils';
+  import { handleError } from '$lib/utils/handle-error';
+  import { t } from 'svelte-i18n';
   import { getTimes, type ScrubberListener } from '$lib/utils/timeline-util';
-  import { type AlbumResponseDto, type PersonResponseDto, type UserResponseDto } from '@immich/sdk';
+  import {
+    type AlbumResponseDto,
+    type AssetResponseDto,
+    type PersonResponseDto,
+    type UserResponseDto,
+  } from '@immich/sdk';
+  import { LoadingSpinner } from '@immich/ui';
   import { DateTime } from 'luxon';
-  import { onDestroy, onMount, tick, type Snippet } from 'svelte';
+  import { onDestroy, onMount, tick, untrack, type Snippet } from 'svelte';
   import type { UpdatePayload } from 'vite';
 
   interface Props {
@@ -43,6 +60,8 @@
     showArchiveIcon?: boolean;
     isShared?: boolean;
     album?: AlbumResponseDto;
+    galleryAssets?: AssetResponseDto[];
+    galleryAlbumId?: string;
     albumUsers?: UserResponseDto[];
     person?: PersonResponseDto;
     onSelect?: (asset: TimelineAsset) => void;
@@ -75,6 +94,8 @@
     showArchiveIcon = false,
     isShared = false,
     album,
+    galleryAssets,
+    galleryAlbumId,
     albumUsers = [],
     person,
     onSelect = () => {},
@@ -91,6 +112,7 @@
 
   let scrollableElement: HTMLElement | undefined = $state();
   let timelineElement: HTMLElement | undefined = $state();
+  let headerElement: HTMLElement | undefined = $state();
   let invisible = $state(true);
   // The percentage of scroll through the month that is currently intersecting the top boundary of the viewport.
   // Note: There may be multiple months visible within the viewport at any given time.
@@ -101,7 +123,119 @@
   let timelineScrollPercent: number = $state(0);
   let scrubberWidth = $state(0);
 
-  const isEmpty = $derived(timelineManager.isInitialized && timelineManager.months.length === 0);
+  const galleryRequested = $derived(galleryAssets !== undefined || galleryAlbumId !== undefined);
+  let galleryLoadError = $state(false);
+  const galleryEnabled = $derived(galleryRequested && !galleryLoadError);
+  let gallerySource = $state<AssetResponseDto[]>([]);
+  let galleryReady = $state(false);
+  const galleryTimelineAssets = $derived(
+    galleryEnabled && galleryReady ? getAlbumGalleryAssets(timelineManager, gallerySource) : [],
+  );
+  const galleryGeometry = $derived(
+    galleryEnabled && galleryReady && timelineManager.viewportWidth > 0
+      ? getJustifiedLayoutFromAssets(galleryTimelineAssets, timelineManager.justifiedLayoutOptions)
+      : undefined,
+  );
+  const galleryVisibleRange = $derived(
+    galleryGeometry
+      ? getAlbumGalleryVisibleRange(
+          galleryGeometry,
+          galleryTimelineAssets.length,
+          timelineManager.visibleWindow.top,
+          timelineManager.viewportHeight,
+          timelineManager.topSectionHeight,
+        )
+      : { start: 0, end: 0 },
+  );
+
+  $effect(() => {
+    const source = galleryAssets;
+    const id = galleryAlbumId;
+    const initialized = timelineManager.isInitialized;
+    void album;
+    galleryReady = false;
+    galleryLoadError = false;
+    if ((!source && !id) || !initialized) {
+      return;
+    }
+    const controller = new AbortController();
+    untrack(() => {
+      if (!assetViewerManager.isViewing) {
+        invisible = false;
+      }
+      const sourcePromise = source
+        ? Promise.resolve(source)
+        : loadAlbumGalleryAssets(id!, authManager.params, controller.signal);
+      void sourcePromise
+        .then(async (source) => {
+          controller.signal.throwIfAborted();
+          gallerySource = source;
+          const ready = await hydrateAlbumGallery(
+            timelineManager,
+            source,
+            () => !controller.signal.aborted && timelineManager.isInitialized,
+          );
+          if (!controller.signal.aborted) {
+            galleryReady = ready;
+          }
+        })
+        .catch((error) => {
+          if (!controller.signal.aborted) {
+            galleryLoadError = true;
+            handleError(error, $t('errors.failed_to_load_assets'));
+          }
+        });
+    });
+    return () => controller.abort();
+  });
+
+  $effect(() => {
+    const enabled = galleryEnabled;
+    const height = galleryGeometry?.containerHeight;
+    untrack(() => {
+      const previous = timelineManager.bodySectionHeightOverride;
+      const next = enabled ? (height ?? 0) : undefined;
+      if (previous !== next) {
+        timelineManager.bodySectionHeightOverride = next;
+        timelineManager.refreshLayout();
+        if (previous !== undefined && next === undefined) {
+          void tick().then(scrollAfterNavigate);
+        }
+      }
+    });
+  });
+
+  $effect(() => {
+    const assets = galleryTimelineAssets;
+    const enabled = galleryEnabled;
+    untrack(() => {
+      if (enabled) {
+        synchronizeAlbumGalleryOrder(timelineManager, assets);
+      } else {
+        timelineManager.assetOrderOverride = undefined;
+      }
+    });
+  });
+
+  let galleryScrollRestored = false;
+  $effect(() => {
+    // The user layout hides this subtree while viewing a photo. Its zero
+    // width drops the geometry, so the next visible layout must restore again.
+    if (!galleryEnabled || !galleryReady || !galleryGeometry) {
+      galleryScrollRestored = false;
+      return;
+    }
+    if (galleryGeometry && !galleryScrollRestored) {
+      galleryScrollRestored = true;
+      untrack(() => void tick().then(scrollAfterNavigate));
+    }
+  });
+
+  const isEmpty = $derived(
+    galleryEnabled
+      ? galleryReady && galleryTimelineAssets.length === 0
+      : timelineManager.isInitialized && timelineManager.months.length === 0,
+  );
   const maxMd = $derived(mediaQueryManager.maxMd);
   const usingMobileDevice = $derived(mediaQueryManager.pointerCoarse);
 
@@ -122,14 +256,25 @@
     timelineManager.scrollableElement = scrollableElement;
   });
 
-  const getAssetPosition = (assetId: string, timelineMonth: TimelineMonth) =>
-    timelineMonth.findAssetAbsolutePosition(assetId);
+  const getAssetPosition = (assetId: string, timelineMonth?: TimelineMonth) => {
+    if (galleryEnabled) {
+      const index = galleryTimelineAssets.findIndex((asset) => asset.id === assetId);
+      if (index < 0 || !galleryGeometry) {
+        return;
+      }
+      return {
+        top: timelineManager.topSectionHeight + galleryGeometry.getTop(index),
+        height: galleryGeometry.getHeight(index),
+      };
+    }
+    return timelineMonth?.findAssetAbsolutePosition(assetId);
+  };
 
-  const scrollToAssetPosition = (assetId: string, timelineMonth: TimelineMonth) => {
+  const scrollToAssetPosition = (assetId: string, timelineMonth?: TimelineMonth) => {
     const position = getAssetPosition(assetId, timelineMonth);
 
     if (!position) {
-      return;
+      return false;
     }
 
     // Need to update window positions/intersections because <Portal> may have
@@ -143,7 +288,7 @@
 
     // Check if the asset is already at least partially visible in the viewport
     if (isIntersecting(assetTop, assetBottom, visibleTop, visibleBottom)) {
-      return;
+      return true;
     }
 
     const currentTop = scrollableElement?.scrollTop || 0;
@@ -166,9 +311,13 @@
     const scrollTarget = distanceToAlignTop < distanceToAlignBottom ? scrollToAlignTop : scrollToAlignBottom;
 
     timelineManager.scrollTo(scrollTarget);
+    return true;
   };
 
   const scrollAndLoadAsset = async (assetId: string) => {
+    if (galleryEnabled) {
+      return scrollToAssetPosition(assetId);
+    }
     try {
       // This flag prevents layout deferral to fix scroll positioning issues.
       // When layouts are deferred and we scroll to an asset at the end of the timeline,
@@ -190,6 +339,9 @@
   };
 
   const scrollToAsset = (asset: TimelineAsset) => {
+    if (galleryEnabled) {
+      return scrollToAssetPosition(asset.id);
+    }
     const timelineMonth = timelineManager.getTimelineMonthByAssetId(asset.id);
     if (!timelineMonth) {
       return false;
@@ -207,6 +359,21 @@
         timelineManager.viewportHeight = rect.height;
         timelineManager.viewportWidth = rect.width;
       }
+    }
+    // Repair the hidden grid's dimensions before checking gallery geometry.
+    // If the layout is still hidden, the geometry effect retries when it appears.
+    if (galleryEnabled && (!galleryReady || !galleryGeometry)) {
+      return;
+    }
+    if (galleryEnabled) {
+      // The header's ResizeObserver binding may still hold its hidden height.
+      // Measure the displayed header before computing the asset's global position,
+      // then let the DOM apply the corrected total scroll height before scrolling.
+      await tick();
+      if (headerElement) {
+        timelineManager.topSectionHeight = headerElement.clientHeight;
+      }
+      await tick();
     }
     const scrollTarget = assetViewerManager.gridScrollTarget?.at;
     const scrolled = scrollTarget ? await scrollAndLoadAsset(scrollTarget) : false;
@@ -318,6 +485,10 @@
       lastVisibleScrollTop = scrollableElement.scrollTop;
     }
 
+    if (galleryEnabled) {
+      return;
+    }
+
     if (timelineManager.limitedScroll) {
       // edge case - scroll limited due to size of content, must adjust -  use the overall percent instead
       const maxScroll = timelineManager.maxScroll;
@@ -424,6 +595,12 @@
 
     assetInteraction.clearCandidates();
 
+    if (galleryEnabled) {
+      assetInteraction.setAssetSelectionStart(deselect ? null : asset);
+      assetInteraction.selectAll = galleryTimelineAssets.length === assetInteraction.assets.length;
+      return;
+    }
+
     if (assetInteraction.startAsset && rangeSelection) {
       const startBucket = timelineManager.getTimelineMonthByAssetId(assetInteraction.startAsset.id);
       const endBucket = timelineManager.getTimelineMonthByAssetId(asset.id);
@@ -482,6 +659,17 @@
 
     const startAsset = assetInteraction.startAsset;
     if (!startAsset) {
+      return;
+    }
+
+    if (galleryEnabled) {
+      const start = galleryTimelineAssets.findIndex((asset) => asset.id === startAsset.id);
+      const end = galleryTimelineAssets.findIndex((asset) => asset.id === endAsset.id);
+      if (start >= 0 && end >= 0) {
+        assetInteraction.setAssetSelectionCandidates(
+          galleryTimelineAssets.slice(Math.min(start, end), Math.max(start, end) + 1),
+        );
+      }
       return;
     }
 
@@ -576,7 +764,7 @@
   {onEscape}
 />
 
-{#if timelineManager.months.length > 0}
+{#if !galleryEnabled && timelineManager.months.length > 0}
   <Scrubber
     {timelineManager}
     height={timelineManager.viewportHeight}
@@ -606,7 +794,7 @@
 <section
   id="asset-grid"
   class={['h-full scrollbar-hidden overflow-y-auto outline-none', { 'm-0': isEmpty }, { 'ms-0': !isEmpty }]}
-  style:margin-inline-end={(usingMobileDevice ? 0 : scrubberWidth) + 'px'}
+  style:margin-inline-end={(galleryEnabled || usingMobileDevice ? 0 : scrubberWidth) + 'px'}
   tabindex="-1"
   bind:clientHeight={timelineManager.viewportHeight}
   bind:clientWidth={timelineManager.viewportWidth}
@@ -616,10 +804,12 @@
   <section
     bind:this={timelineElement}
     id="virtual-timeline"
+    style:position={galleryEnabled ? 'relative' : undefined}
     class:invisible
     style:height={timelineManager.totalViewerHeight + 'px'}
   >
     <section
+      bind:this={headerElement}
       bind:clientHeight={timelineManager.topSectionHeight}
       class:invisible
       style:position="absolute"
@@ -633,75 +823,111 @@
       {/if}
     </section>
 
-    {#each timelineManager.months as timelineMonth (timelineMonth.viewId)}
-      {@const isInOrNearViewport = timelineMonth.isInOrNearViewport}
-      {@const absoluteHeight = timelineMonth.top}
-
-      {#if !timelineMonth.isLoaded}
-        <div
-          style:height={timelineMonth.height + 'px'}
-          style:position="absolute"
-          style:transform={`translate3d(0,${absoluteHeight}px,0)`}
-          style:width="100%"
-        >
-          <Skeleton {invisible} height={timelineMonth.height} title={timelineMonth.title} />
+    {#if galleryEnabled}
+      {#if !galleryReady}
+        <div class="absolute flex w-full justify-center py-8" style:top={timelineManager.topSectionHeight + 'px'}>
+          <LoadingSpinner size="giant" />
         </div>
-      {:else if isInOrNearViewport}
-        <div
-          class="timeline-month"
-          style:height={timelineMonth.height + 'px'}
-          style:position="absolute"
-          style:transform={`translate3d(0,${absoluteHeight}px,0)`}
-          style:width="100%"
-        >
-          <Month
-            {assetInteraction}
-            {customThumbnailLayout}
-            {singleSelect}
-            {timelineMonth}
-            manager={timelineManager}
-            onTimelineDaySelect={handleGroupSelect}
+      {:else if galleryGeometry}
+        {#each galleryTimelineAssets.slice(galleryVisibleRange.start, galleryVisibleRange.end) as asset, offset (asset.id)}
+          {@const position = galleryGeometry.getPosition(galleryVisibleRange.start + offset)}
+          <div
+            class="absolute overflow-clip"
+            style:top={timelineManager.topSectionHeight + position.top + 'px'}
+            style:left={position.left + 'px'}
+            style:width={position.width + 'px'}
+            style:height={position.height + 'px'}
           >
-            {#snippet thumbnail({ asset, position, timelineDay, groupIndex })}
-              {@const isAssetSelectionCandidate = assetInteraction.hasSelectionCandidate(asset.id)}
-              {@const isAssetSelected =
-                assetInteraction.hasSelectedAsset(asset.id) || timelineManager.albumAssets.has(asset.id)}
-              {@const isAssetDisabled = timelineManager.albumAssets.has(asset.id)}
-              <Thumbnail
-                showStackedIcon={withStacked}
-                {showArchiveIcon}
-                {asset}
-                {albumUsers}
-                {groupIndex}
-                onClick={(asset) => {
-                  if (typeof onThumbnailClick === 'function') {
-                    onThumbnailClick(asset, timelineManager, timelineDay, _onClick);
-                  } else {
-                    _onClick(timelineManager, timelineDay.getAssets(), timelineDay.groupTitle, asset);
-                  }
-                }}
-                onSelect={() => {
-                  if (isSelectionMode || assetInteraction.selectionActive) {
-                    assetSelectHandler(timelineManager, asset, timelineDay.getAssets(), timelineDay.groupTitle);
-                    return;
-                  }
-                  void onSelectAssets(asset);
-                }}
-                onMouseEvent={() => handleSelectAssetCandidates(asset)}
-                onPreview={isSelectionMode || assetInteraction.selectionActive
-                  ? (asset) => void navigate({ targetRoute: 'current', assetId: asset.id })
-                  : undefined}
-                selected={isAssetSelected}
-                selectionCandidate={isAssetSelectionCandidate}
-                disabled={isAssetDisabled}
-                thumbnailWidth={position.width}
-                thumbnailHeight={position.height}
-              />
-            {/snippet}
-          </Month>
-        </div>
+            <Thumbnail
+              showStackedIcon={withStacked}
+              {showArchiveIcon}
+              {asset}
+              {albumUsers}
+              onClick={(asset) => _onClick(timelineManager, galleryTimelineAssets, 'album-gallery', asset)}
+              onSelect={() => assetSelectHandler(timelineManager, asset, galleryTimelineAssets, 'album-gallery')}
+              onMouseEvent={() => handleSelectAssetCandidates(asset)}
+              onPreview={assetInteraction.selectionActive
+                ? (asset) => void navigate({ targetRoute: 'current', assetId: asset.id })
+                : undefined}
+              selected={assetInteraction.hasSelectedAsset(asset.id)}
+              selectionCandidate={assetInteraction.hasSelectionCandidate(asset.id)}
+              thumbnailWidth={position.width}
+              thumbnailHeight={position.height}
+            />
+          </div>
+        {/each}
       {/if}
-    {/each}
+    {:else}
+      {#each timelineManager.months as timelineMonth (timelineMonth.viewId)}
+        {@const isInOrNearViewport = timelineMonth.isInOrNearViewport}
+        {@const absoluteHeight = timelineMonth.top}
+
+        {#if !timelineMonth.isLoaded}
+          <div
+            style:height={timelineMonth.height + 'px'}
+            style:position="absolute"
+            style:transform={`translate3d(0,${absoluteHeight}px,0)`}
+            style:width="100%"
+          >
+            <Skeleton {invisible} height={timelineMonth.height} title={timelineMonth.title} />
+          </div>
+        {:else if isInOrNearViewport}
+          <div
+            class="timeline-month"
+            style:height={timelineMonth.height + 'px'}
+            style:position="absolute"
+            style:transform={`translate3d(0,${absoluteHeight}px,0)`}
+            style:width="100%"
+          >
+            <Month
+              {assetInteraction}
+              {customThumbnailLayout}
+              {singleSelect}
+              {timelineMonth}
+              manager={timelineManager}
+              onTimelineDaySelect={handleGroupSelect}
+            >
+              {#snippet thumbnail({ asset, position, timelineDay, groupIndex })}
+                {@const isAssetSelectionCandidate = assetInteraction.hasSelectionCandidate(asset.id)}
+                {@const isAssetSelected =
+                  assetInteraction.hasSelectedAsset(asset.id) || timelineManager.albumAssets.has(asset.id)}
+                {@const isAssetDisabled = timelineManager.albumAssets.has(asset.id)}
+                <Thumbnail
+                  showStackedIcon={withStacked}
+                  {showArchiveIcon}
+                  {asset}
+                  {albumUsers}
+                  {groupIndex}
+                  onClick={(asset) => {
+                    if (typeof onThumbnailClick === 'function') {
+                      onThumbnailClick(asset, timelineManager, timelineDay, _onClick);
+                    } else {
+                      _onClick(timelineManager, timelineDay.getAssets(), timelineDay.groupTitle, asset);
+                    }
+                  }}
+                  onSelect={() => {
+                    if (isSelectionMode || assetInteraction.selectionActive) {
+                      assetSelectHandler(timelineManager, asset, timelineDay.getAssets(), timelineDay.groupTitle);
+                      return;
+                    }
+                    void onSelectAssets(asset);
+                  }}
+                  onMouseEvent={() => handleSelectAssetCandidates(asset)}
+                  onPreview={isSelectionMode || assetInteraction.selectionActive
+                    ? (asset) => void navigate({ targetRoute: 'current', assetId: asset.id })
+                    : undefined}
+                  selected={isAssetSelected}
+                  selectionCandidate={isAssetSelectionCandidate}
+                  disabled={isAssetDisabled}
+                  thumbnailWidth={position.width}
+                  thumbnailHeight={position.height}
+                />
+              {/snippet}
+            </Month>
+          </div>
+        {/if}
+      {/each}
+    {/if}
     <!-- spacer for leadout -->
     <div
       style:height={timelineManager.bottomSectionHeight + 'px'}

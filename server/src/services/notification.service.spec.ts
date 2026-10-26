@@ -1,5 +1,6 @@
 import { AdminConfigDto, SystemConfig, defaults } from 'src/dtos/config.dto.js';
 import { AssetFileType, JobName, JobStatus, UserMetadataKey } from 'src/enum.js';
+import { VaultRepository } from 'src/repositories/vault.repository.js';
 import { NotificationService } from 'src/services/notification.service.js';
 import { AlbumFactory } from 'test/factories/album.factory.js';
 import { AssetFileFactory } from 'test/factories/asset-file.factory.js';
@@ -565,6 +566,50 @@ describe(NotificationService.name, () => {
 
       await expect(sut.handleSendEmail({ html: '', subject: '', text: '', to: '' })).resolves.toBe(JobStatus.Success);
       expect(mocks.email.sendEmail).toHaveBeenCalledWith(expect.objectContaining({ replyTo: 'demo@immich.app' }));
+    });
+  });
+  describe('vault queued-email boundary', () => {
+    const vault = {
+      isAlbumProtected: vi.fn(),
+      isAssetProtected: vi.fn(),
+      hasProtectedAttachment: vi.fn(),
+      hasAffectedHiddenAlbums: vi.fn(),
+    };
+    const email = {
+      to: 'synthetic@example.test',
+      subject: 'New media has been added to an album - synthetic',
+      html: '<p>Synthetic</p>',
+      text: 'Synthetic',
+    };
+    beforeEach(() => {
+      vi.resetAllMocks();
+      Object.assign(sut, { vaultRepository: vault as unknown as VaultRepository });
+      vault.isAlbumProtected.mockResolvedValue(false);
+      vault.isAssetProtected.mockResolvedValue(false);
+      vault.hasProtectedAttachment.mockResolvedValue(false);
+      vault.hasAffectedHiddenAlbums.mockResolvedValue(false);
+    });
+    it('does not send an already queued hidden-album notification', async () => {
+      vault.isAlbumProtected.mockResolvedValue(true);
+      expect(await sut.handleSendEmail({ ...email, vaultAlbumId: 'synthetic-album' })).toBe(JobStatus.Skipped);
+      expect(mocks.email.sendEmail).not.toHaveBeenCalled();
+    });
+    it('does not send an attachment protected after the job was queued', async () => {
+      vault.hasProtectedAttachment.mockResolvedValue(true);
+      expect(
+        await sut.handleSendEmail({
+          ...email,
+          imageAttachments: [{ path: '/synthetic/thumbnail.jpg', filename: 'thumbnail.jpg', cid: 'thumbnail' }],
+        }),
+      ).toBe(JobStatus.Skipped);
+      expect(mocks.email.sendEmail).not.toHaveBeenCalled();
+    });
+    it('does not trust unrelated links in unlabelled legacy album mail', async () => {
+      vault.hasAffectedHiddenAlbums.mockResolvedValue(true);
+      expect(await sut.handleSendEmail({ ...email, html: '/albums/00000000-0000-4000-8000-000000000001' })).toBe(
+        JobStatus.Skipped,
+      );
+      expect(mocks.email.sendEmail).not.toHaveBeenCalled();
     });
   });
 });

@@ -42,6 +42,7 @@
   } from '$lib/services/album.service';
   import { getGlobalActions } from '$lib/services/app.service';
   import { getAssetBulkActions } from '$lib/services/asset.service';
+  import { albumGalleryLayouts, getAlbumGalleryLayout } from '$lib/stores/album-gallery.store';
   import { SlideshowNavigation, SlideshowState, slideshowStore } from '$lib/stores/slideshow.store';
   import { handlePromiseError } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
@@ -52,6 +53,7 @@
     mdiAccountEye,
     mdiAccountEyeOutline,
     mdiArrowLeft,
+    mdiCompare,
     mdiDotsHorizontal,
     mdiDotsVertical,
     mdiImageOutline,
@@ -293,6 +295,7 @@
 
     timelineMultiSelectManager.clear();
     await setModeToView();
+    await refreshAlbum();
   };
 
   const onAlbumShare = async () => {
@@ -345,6 +348,10 @@
         enableRouting={viewMode === AlbumPageViewMode.SELECT_ASSETS ? false : true}
         {album}
         {albumUsers}
+        galleryAlbumId={viewMode === AlbumPageViewMode.VIEW &&
+        getAlbumGalleryLayout(album.id, $albumGalleryLayouts) === 'gallery'
+          ? album.id
+          : undefined}
         bind:timelineManager
         {options}
         assetInteraction={currentAssetIntersection}
@@ -457,6 +464,7 @@
         <ActionButton action={Actions.CreateSharedLink} />
         <SelectAllAssets {timelineManager} assetInteraction={assetMultiSelectManager} />
         <ActionButton action={Actions.AddToAlbum} />
+        <ActionButton action={Actions.FindSimilar} />
         {#if assetMultiSelectManager.isAllUserOwned}
           <FavoriteAction
             removeFavorite={assetMultiSelectManager.isAllFavorite}
@@ -549,6 +557,13 @@
                   />
                 {/if}
                 <ActionMenuItem action={Actions.Options} />
+                {#if featureFlagsManager.value.smartSearch && album.assetCount > 0}
+                  <MenuOption
+                    icon={mdiCompare}
+                    text={$t('find_similar_album')}
+                    onClick={() => goto(Route.findSimilar({ albumId: album.id }))}
+                  />
+                {/if}
                 {#if isOwned && album.assetCount > 0}
                   <MenuOption
                     icon={mdiImageOutline}

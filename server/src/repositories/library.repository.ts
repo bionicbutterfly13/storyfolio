@@ -6,6 +6,7 @@ import { LibraryStatsResponseDto } from 'src/dtos/library.dto.js';
 import { AssetType, AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { LibraryTable } from 'src/schema/tables/library.table.js';
+import { vaultAssetFilter } from 'src/utils/vault-access.js';
 
 export enum AssetSyncResult {
   DO_NOTHING,
@@ -74,7 +75,9 @@ export class LibraryRepository {
     const stats = await this.db
       .selectFrom('library')
       .innerJoin('asset', 'asset.libraryId', 'library.id')
+      .$call(vaultAssetFilter('asset.id'))
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select((eb) =>
         eb.fn
           .countAll<number>()
@@ -119,6 +122,11 @@ export class LibraryRepository {
   }
 
   streamAssetIds(libraryId: string) {
-    return this.db.selectFrom('asset').select(['id']).where('libraryId', '=', libraryId).stream();
+    return this.db
+      .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
+      .select(['id'])
+      .where('libraryId', '=', libraryId)
+      .stream();
   }
 }

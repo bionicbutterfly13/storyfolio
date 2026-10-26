@@ -6,6 +6,7 @@
   import type Map from '$lib/components/shared-components/map/Map.svelte';
   import { timeDebounceOnSearch, timeToLoadTheMap } from '$lib/constants';
   import SearchBar from '$lib/elements/SearchBar.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { geolocationManager } from '$lib/managers/geolocation.manager.svelte';
   import type { LatLng } from '$lib/types';
   import { delay } from '$lib/utils/asset-utils';
@@ -185,40 +186,42 @@
         </div>
       </div>
 
-      <span>{$t('pick_a_location')}</span>
-      <div class="z-0 h-125 min-h-75 w-full">
-        {#await import('$lib/components/shared-components/map/Map.svelte')}
-          {#await delay(timeToLoadTheMap) then}
-            <!-- show the loading spinner only if loading the map takes too much time -->
-            <div class="flex size-full items-center justify-center">
-              <LoadingSpinner />
-            </div>
+      {#if featureFlagsManager.value.map}
+        <span>{$t('pick_a_location')}</span>
+        <div class="z-0 h-125 min-h-75 w-full">
+          {#await import('$lib/components/shared-components/map/Map.svelte')}
+            {#await delay(timeToLoadTheMap) then}
+              <!-- show the loading spinner only if loading the map takes too much time -->
+              <div class="flex size-full items-center justify-center">
+                <LoadingSpinner />
+              </div>
+            {/await}
+          {:then { default: Map }}
+            <Map
+              bind:this={mapElement}
+              mapMarkers={asset && assetPoint
+                ? [
+                    {
+                      id: asset.id,
+                      lat: assetPoint.lat,
+                      lon: assetPoint.lng,
+                      city: asset.exifInfo?.city ?? null,
+                      state: asset.exifInfo?.state ?? null,
+                      country: asset.exifInfo?.country ?? null,
+                    },
+                  ]
+                : []}
+              {zoom}
+              {center}
+              simplified={true}
+              clickable={true}
+              onClickPoint={(selected) => (point = selected)}
+              showSettings={false}
+              rounded
+            />
           {/await}
-        {:then { default: Map }}
-          <Map
-            bind:this={mapElement}
-            mapMarkers={asset && assetPoint
-              ? [
-                  {
-                    id: asset.id,
-                    lat: assetPoint.lat,
-                    lon: assetPoint.lng,
-                    city: asset.exifInfo?.city ?? null,
-                    state: asset.exifInfo?.state ?? null,
-                    country: asset.exifInfo?.country ?? null,
-                  },
-                ]
-              : []}
-            {zoom}
-            {center}
-            simplified={true}
-            clickable={true}
-            onClickPoint={(selected) => (point = selected)}
-            showSettings={false}
-            rounded
-          />
-        {/await}
-      </div>
+        </div>
+      {/if}
 
       <div class="mt-4 grid gap-4 text-start text-sm sm:grid-cols-2">
         <CoordinatesInput lat={point?.lat} lng={point?.lng} {onUpdate} />

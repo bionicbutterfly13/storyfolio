@@ -1,12 +1,22 @@
 import { Injectable } from '@nestjs/common';
 import { type Kysely, type NotNull, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
+import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { ChunkedSet, DummyValue, GenerateSql } from 'src/decorators.js';
 import { PersonUserRole } from 'src/dtos/person.dto.js';
-import { AlbumUserRole, AssetVisibility } from 'src/enum.js';
+import { AlbumUserRole, AssetVisibility, Permission } from 'src/enum.js';
 import { PersonId } from 'src/repositories/person.repository.js';
 import { DB } from 'src/schema/index.js';
 import { asUuid } from 'src/utils/database.js';
+import {
+  vaultAlbumFilter,
+  vaultAlbumPredicate,
+  vaultAssetFilter,
+  vaultAssetPredicate,
+  vaultContextFromAuth,
+  vaultNotificationPredicate,
+  vaultPersonFilter,
+} from 'src/utils/vault-access.js';
 
 class ActivityAccess {
   constructor(private db: Kysely<DB>) {}
@@ -20,6 +30,7 @@ class ActivityAccess {
 
     return this.db
       .selectFrom('activity')
+      .$call(vaultAssetFilter('activity.assetId'))
       .select('activity.id')
       .where('activity.id', 'in', [...activityIds])
       .where('activity.userId', '=', userId)
@@ -36,8 +47,10 @@ class ActivityAccess {
 
     return this.db
       .selectFrom('activity')
+      .$call(vaultAssetFilter('activity.assetId'))
       .select('activity.id')
       .innerJoin('album', (join) => join.onRef('activity.albumId', '=', 'album.id').on('album.deletedAt', 'is', null))
+      .$call(vaultAlbumFilter('album.id'))
       .innerJoin('album_user', (join) =>
         join
           .onRef('album.id', '=', 'album_user.albumId')
@@ -58,6 +71,7 @@ class ActivityAccess {
 
     return this.db
       .selectFrom('album')
+      .$call(vaultAlbumFilter('album.id'))
       .select('album.id')
       .innerJoin('album_user as albumUsers', 'albumUsers.albumId', 'album.id')
       .innerJoin('user', (join) => join.onRef('user.id', '=', 'albumUsers.userId').on('user.deletedAt', 'is', null))
@@ -82,6 +96,7 @@ class AlbumAccess {
 
     return this.db
       .selectFrom('album')
+      .$call(vaultAlbumFilter('album.id'))
       .select('album.id')
       .where('album.id', 'in', [...albumIds])
       .innerJoin('album_user', (join) =>
@@ -107,6 +122,7 @@ class AlbumAccess {
 
     return this.db
       .selectFrom('album')
+      .$call(vaultAlbumFilter('album.id'))
       .select('album.id')
       .innerJoin('album_user', 'album_user.albumId', 'album.id')
       .innerJoin('user', (join) => join.onRef('user.id', '=', 'album_user.userId').on('user.deletedAt', 'is', null))
@@ -153,10 +169,13 @@ class AssetAccess {
     return this.db
       .with('target', (qb) => qb.selectNoFrom(sql`array[${sql.join([...assetIds])}]::uuid[]`.as('ids')))
       .selectFrom('album')
+      .$call(vaultAlbumFilter('album.id'))
       .innerJoin('album_asset as albumAssets', 'album.id', 'albumAssets.albumId')
+      .$call(vaultAssetFilter('albumAssets.assetId'))
       .innerJoin('asset', (join) =>
         join.onRef('asset.id', '=', 'albumAssets.assetId').on('asset.deletedAt', 'is', null),
       )
+      .$call(vaultAssetFilter('asset.id'))
       .leftJoin('album_user as albumUsers', 'albumUsers.albumId', 'album.id')
       .leftJoin('user', (join) => join.onRef('user.id', '=', 'albumUsers.userId').on('user.deletedAt', 'is', null))
       .crossJoin('target')
@@ -193,6 +212,7 @@ class AssetAccess {
 
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select('asset.id')
       .where('asset.id', 'in', [...assetIds])
       .where('asset.ownerId', '=', userId)
@@ -214,6 +234,7 @@ class AssetAccess {
         join.onRef('sharedBy.id', '=', 'partner.sharedById').on('sharedBy.deletedAt', 'is', null),
       )
       .innerJoin('asset', (join) => join.onRef('asset.ownerId', '=', 'sharedBy.id').on('asset.deletedAt', 'is', null))
+      .$call(vaultAssetFilter('asset.id'))
       .select('asset.id')
       .where('partner.sharedWithId', '=', userId)
       .where((eb) =>
@@ -238,14 +259,19 @@ class AssetAccess {
     return this.db
       .selectFrom('shared_link')
       .leftJoin('album', (join) => join.onRef('album.id', '=', 'shared_link.albumId').on('album.deletedAt', 'is', null))
+      .$call(vaultAlbumFilter('album.id'))
       .leftJoin('shared_link_asset', 'shared_link_asset.sharedLinkId', 'shared_link.id')
+      .$call(vaultAssetFilter('shared_link_asset.assetId'))
       .leftJoin('asset', (join) =>
         join.onRef('asset.id', '=', 'shared_link_asset.assetId').on('asset.deletedAt', 'is', null),
       )
+      .$call(vaultAssetFilter('asset.id'))
       .leftJoin('album_asset', 'album_asset.albumId', 'album.id')
+      .$call(vaultAssetFilter('album_asset.assetId'))
       .leftJoin('asset as albumAssets', (join) =>
         join.onRef('albumAssets.id', '=', 'album_asset.assetId').on('albumAssets.deletedAt', 'is', null),
       )
+      .$call(vaultAssetFilter('albumAssets.id'))
       .select([
         'asset.id as assetId',
         'asset.livePhotoVideoId as assetLivePhotoVideoId',
@@ -292,8 +318,10 @@ class AssetFileAccess {
 
     return this.db
       .selectFrom('asset_file')
+      .$call(vaultAssetFilter('asset_file.assetId'))
       .select('asset_file.id')
       .innerJoin('asset', 'asset.id', 'asset_file.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .$if(!hasElevatedPermission, (eb) => eb.where('asset.visibility', '!=', AssetVisibility.Locked))
       .where('asset.ownerId', '=', userId)
       .where('asset_file.id', 'in', [...fileIds])
@@ -334,6 +362,7 @@ class DuplicateAccess {
 
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select('asset.duplicateId')
       .where('asset.duplicateId', 'in', [...duplicateIds])
       .where('asset.ownerId', '=', userId)
@@ -395,6 +424,7 @@ class StackAccess {
 
     return this.db
       .selectFrom('stack')
+      .$call(vaultAssetFilter('stack.primaryAssetId'))
       .select('stack.id')
       .where('stack.id', 'in', [...stackIds])
       .where('stack.ownerId', '=', userId)
@@ -551,6 +581,7 @@ class PersonAccess {
           eb.exists(
             eb
               .selectFrom('person')
+              .$call(vaultPersonFilter('person'))
               .whereRef('people.personGroupId', '=', 'person.personGroupId')
               .whereRef('people.ownerId', '=', 'person.ownerId')
               .where('person.ownerId', '=', userId)
@@ -580,8 +611,10 @@ class PersonAccess {
 
     return this.db
       .selectFrom('asset_face')
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .select('asset_face.id')
       .leftJoin('asset', (join) => join.onRef('asset.id', '=', 'asset_face.assetId').on('asset.deletedAt', 'is', null))
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset_face.id', 'in', [...assetFaceIds])
       .where('asset.ownerId', '=', userId)
       .execute()
@@ -669,7 +702,134 @@ export class AccessRepository {
   timeline: TimelineAccess;
   workflow: WorkflowAccess;
 
-  constructor(@InjectKysely() db: Kysely<DB>) {
+  async filterVaultPersonAccess(auth: AuthDto, ids: Set<PersonId>): Promise<Set<PersonId>> {
+    const context = vaultContextFromAuth(auth);
+    const allowed = new Set<PersonId>();
+    for (const person of ids) {
+      const blocked = await this.db
+        .selectFrom('asset_face')
+        .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+        .select('asset.id')
+        .where('asset.ownerId', '=', person.ownerId)
+        .where('asset_face.personGroupId', '=', person.personGroupId)
+        .where(sql<boolean>`NOT (${vaultAssetPredicate('asset.id', context)})`)
+        .executeTakeFirst();
+      if (!blocked) allowed.add(person);
+    }
+    return allowed;
+  }
+
+  async filterVaultAccess(auth: AuthDto, permission: Permission, ids: Set<string>): Promise<Set<string>> {
+    if (ids.size === 0) return ids;
+    // Native upload authorization targets the recipient USER id, not an asset
+    // that already exists. Preserve that native grant; later album association
+    // and existing-asset reads still pass their own vault policy checks.
+    if (permission === Permission.AssetUpload) return ids;
+    const context = vaultContextFromAuth(auth);
+    const resource = permission.split('.', 1)[0];
+    if (resource === 'asset') {
+      const rows = await this.db
+        .selectFrom('asset')
+        .select('id')
+        .where('id', 'in', [...ids])
+        .where(vaultAssetPredicate('asset.id', context))
+        .execute();
+      return new Set(rows.map(({ id }) => id));
+    }
+    if (resource === 'assetFile') {
+      const rows = await this.db
+        .selectFrom('asset_file')
+        .select('id')
+        .where('id', 'in', [...ids])
+        .where(vaultAssetPredicate('asset_file.assetId', context))
+        .execute();
+      return new Set(rows.map(({ id }) => id));
+    }
+    if (
+      resource === 'album' ||
+      resource === 'albumAsset' ||
+      resource === 'albumUser' ||
+      permission === Permission.ActivityCreate
+    ) {
+      const rows = await this.db
+        .selectFrom('album')
+        .select('id')
+        .where('id', 'in', [...ids])
+        .where(vaultAlbumPredicate('album.id', false, context))
+        .execute();
+      return new Set(rows.map(({ id }) => id));
+    }
+    if (resource === 'face') {
+      const rows = await this.db
+        .selectFrom('asset_face')
+        .select('id')
+        .where('id', 'in', [...ids])
+        .where(vaultAssetPredicate('asset_face.assetId', context))
+        .execute();
+      return new Set(rows.map(({ id }) => id));
+    }
+    if (resource === 'notification') {
+      const rows = await this.db
+        .selectFrom('notification')
+        .select('id')
+        .where('id', 'in', [...ids])
+        .where(vaultNotificationPredicate('notification', context))
+        .execute();
+      return new Set(rows.map(({ id }) => id));
+    }
+    if (resource === 'activity') {
+      const rows = await this.db
+        .selectFrom('activity')
+        .select('id')
+        .where('id', 'in', [...ids])
+        .where(vaultAssetPredicate('activity.assetId', context))
+        .where(vaultAlbumPredicate('activity.albumId', false, context))
+        .execute();
+      return new Set(rows.map(({ id }) => id));
+    }
+    if (resource === 'stack') {
+      const rows = await this.db
+        .selectFrom('stack')
+        .select('id')
+        .where('id', 'in', [...ids])
+        .where(vaultAssetPredicate('stack.primaryAssetId', context))
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('asset')
+                .select('asset.id')
+                .whereRef('asset.stackId', '=', 'stack.id')
+                .where(sql<boolean>`NOT (${vaultAssetPredicate('asset.id', context)})`),
+            ),
+          ),
+        )
+        .execute();
+      return new Set(rows.map(({ id }) => id));
+    }
+    if (resource === 'memory') {
+      const rows = await this.db
+        .selectFrom('memory')
+        .select('id')
+        .where('id', 'in', [...ids])
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('memory_asset')
+                .select('memory_asset.assetId')
+                .whereRef('memory_asset.memoriesId', '=', 'memory.id')
+                .where(sql<boolean>`NOT (${vaultAssetPredicate('memory_asset.assetId', context)})`),
+            ),
+          ),
+        )
+        .execute();
+      return new Set(rows.map(({ id }) => id));
+    }
+    return ids;
+  }
+
+  constructor(@InjectKysely() private db: Kysely<DB>) {
     this.activity = new ActivityAccess(db);
     this.album = new AlbumAccess(db);
     this.asset = new AssetAccess(db);

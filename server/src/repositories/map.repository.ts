@@ -13,6 +13,7 @@ import { SystemMetadataRepository } from 'src/repositories/system-metadata.repos
 import { DB } from 'src/schema/index.js';
 import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
 import { NaturalEarthCountriesTable } from 'src/schema/tables/natural-earth-countries.table.js';
+import { vaultAssetFilter } from 'src/utils/vault-access.js';
 
 export interface MapMarkerSearchOptions {
   isArchived?: boolean;
@@ -80,6 +81,7 @@ export class MapRepository {
   getAlbumMapMarkers(albumId: string) {
     return this.mapMarkersQuery()
       .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
+      .$call(vaultAssetFilter('album_asset.assetId'))
       .where('album_asset.albumId', '=', albumId)
       .execute();
   }
@@ -118,6 +120,7 @@ export class MapRepository {
             eb.exists((eb) =>
               eb
                 .selectFrom('album_asset')
+                .$call(vaultAssetFilter('album_asset.assetId'))
                 .whereRef('asset.id', '=', 'album_asset.assetId')
                 .where('album_asset.albumId', 'in', albumIds),
             ),
@@ -132,12 +135,14 @@ export class MapRepository {
   private mapMarkersQuery() {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .innerJoin('asset_exif', (builder) =>
         builder
           .onRef('asset.id', '=', 'asset_exif.assetId')
           .on('asset_exif.latitude', 'is not', null)
           .on('asset_exif.longitude', 'is not', null),
       )
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .where('asset.deletedAt', 'is', null)
       .orderBy('fileCreatedAt', 'desc')
       .select([

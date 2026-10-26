@@ -23,6 +23,7 @@ interface AppRestartEvent {
 }
 
 export interface Events {
+  on_vault_invalidate: () => void;
   on_upload_success: (asset: AssetResponseDto) => void;
   on_user_delete: (id: string) => void;
   on_asset_delete: (assetId: string) => void;
@@ -79,6 +80,7 @@ websocket
     }
   })
   .on('on_new_release', (event) => eventManager.emit('ReleaseEvent', event))
+  .on('on_vault_invalidate', () => eventManager.emit('VaultInvalidate'))
   .on('on_session_delete', () => eventManager.emit('SessionDelete'))
   .on('on_user_delete', (id) => eventManager.emit('UserAdminDeleted', { id }))
   .on('on_asset_delete', (asset) => eventManager.emit('AssetsDelete', [asset]))

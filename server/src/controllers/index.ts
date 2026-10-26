@@ -32,6 +32,7 @@ import { SearchController } from 'src/controllers/search.controller.js';
 import { ServerController } from 'src/controllers/server.controller.js';
 import { SessionController } from 'src/controllers/session.controller.js';
 import { SharedLinkController } from 'src/controllers/shared-link.controller.js';
+import { SimilarSearchController } from 'src/controllers/similar-search.controller.js';
 import { StackController } from 'src/controllers/stack.controller.js';
 import { SyncController } from 'src/controllers/sync.controller.js';
 import { SystemConfigController } from 'src/controllers/system-config.controller.js';
@@ -41,11 +42,13 @@ import { TimelineController } from 'src/controllers/timeline.controller.js';
 import { TrashController } from 'src/controllers/trash.controller.js';
 import { UserAdminController } from 'src/controllers/user-admin.controller.js';
 import { UserController } from 'src/controllers/user.controller.js';
+import { VaultController } from 'src/controllers/vault.controller.js';
 import { VideoStreamController } from 'src/controllers/video-stream.controller.js';
 import { ViewController } from 'src/controllers/view.controller.js';
 import { WorkflowController } from 'src/controllers/workflow.controller.js';
 
 export const controllers = [
+  VaultController,
   ApiKeyController,
   ActivityController,
   AlbumController,
@@ -77,6 +80,7 @@ export const controllers = [
   PluginController,
   QueueController,
   SearchController,
+  SimilarSearchController,
   ServerController,
   SessionController,
   SharedLinkController,
