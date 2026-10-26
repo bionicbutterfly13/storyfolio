@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   OnGatewayConnection,
   OnGatewayDisconnect,
@@ -14,6 +14,7 @@ import { ReleaseEventV1, ServerVersionResponseDto } from 'src/dtos/server.dto.js
 import { SyncAssetEditV1, SyncAssetExifV1, SyncAssetV2 } from 'src/dtos/sync.dto.js';
 import { type AppRestartEvent, type ArgsOf, EventRepository } from 'src/repositories/event.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { VaultRepository } from 'src/repositories/vault.repository.js';
 import { handlePromiseError } from 'src/utils/misc.js';
 
 export const serverEvents = [
@@ -29,6 +30,7 @@ export const serverEvents = [
 export type ServerEvents = (typeof serverEvents)[number];
 
 export interface ClientEventMap {
+  on_vault_invalidate: [];
   on_upload_success: [AssetResponseDto];
   on_user_delete: [string];
   on_asset_delete: [string];
@@ -67,6 +69,7 @@ export class WebsocketRepository implements OnGatewayConnection, OnGatewayDiscon
   constructor(
     private eventRepository: EventRepository,
     private logger: LoggingRepository,
+    @Inject(VaultRepository) private vaultRepository: VaultRepository | undefined,
   ) {
     this.logger.setContext(WebsocketRepository.name);
   }
@@ -104,11 +107,43 @@ export class WebsocketRepository implements OnGatewayConnection, OnGatewayDiscon
   }
 
   clientSend<T extends keyof ClientEventMap>(event: T, room: string, ...data: ClientEventMap[T]) {
-    this.server?.to(room).emit(event, ...data);
+    if (!this.vaultRepository || !this.isContentEvent(event)) {
+      this.server?.to(room).emit(event, ...data);
+      return;
+    }
+    void this.vaultRepository
+      .hasAffectedHiddenAlbums(room)
+      .then((blocked) => {
+        if (blocked) this.server?.to(room).emit('on_vault_invalidate');
+        else this.server?.to(room).emit(event, ...data);
+      })
+      .catch(() => this.server?.to(room).emit('on_vault_invalidate'));
   }
 
   clientBroadcast<T extends keyof ClientEventMap>(event: T, ...data: ClientEventMap[T]) {
-    this.server?.emit(event, ...data);
+    if (!this.vaultRepository || !this.isContentEvent(event)) {
+      this.server?.emit(event, ...data);
+      return;
+    }
+    void this.vaultRepository
+      .hasAffectedHiddenAlbums()
+      .then((blocked) => {
+        // Never broadcast protected content into users' or sessions' rooms.
+        if (!blocked) this.server?.emit(event, ...data);
+      })
+      .catch(() => {});
+  }
+
+  private isContentEvent(event: keyof ClientEventMap) {
+    return !new Set<keyof ClientEventMap>([
+      'on_vault_invalidate',
+      'on_user_delete',
+      'on_session_delete',
+      'on_server_version',
+      'on_config_update',
+      'on_new_release',
+      'AppRestartV1',
+    ]).has(event);
   }
 
   serverSend<T extends ServerEvents>(event: T, ...args: ArgsOf<T>): void {

@@ -21,6 +21,7 @@ import {
   withVideoStream,
 } from 'src/utils/database.js';
 import { mimeTypes } from 'src/utils/mime-types.js';
+import { vaultAssetFilter } from 'src/utils/vault-access.js';
 
 @Injectable()
 export class AssetJobRepository {
@@ -30,8 +31,10 @@ export class AssetJobRepository {
   getForSearchDuplicatesJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.id', '=', asUuid(id))
       .leftJoin('smart_search', 'asset.id', 'smart_search.assetId')
+      .$call(vaultAssetFilter('smart_search.assetId'))
       .select(['id', 'type', 'ownerId', 'duplicateId', 'stackId', 'visibility', 'smart_search.embedding'])
       .limit(1)
       .executeTakeFirst();
@@ -41,6 +44,7 @@ export class AssetJobRepository {
   getForSidecarWriteJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.id', '=', asUuid(id))
       .select(['id', 'originalPath'])
       .select((eb) => withFiles(eb, AssetFileType.Sidecar))
@@ -53,6 +57,7 @@ export class AssetJobRepository {
   getForSidecarCheckJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.id', '=', asUuid(id))
       .select(['id', 'originalPath'])
       .select((eb) => withFiles(eb, AssetFileType.Sidecar))
@@ -64,6 +69,7 @@ export class AssetJobRepository {
   streamForThumbnailJob(options: { force: boolean | undefined; fullsizeEnabled: boolean }) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.id', 'asset.isEdited'])
       .where('asset.deletedAt', 'is', null)
       .where('asset.visibility', '!=', sql.lit(AssetVisibility.Hidden))
@@ -73,7 +79,10 @@ export class AssetJobRepository {
           .innerJoin('asset_job_status', 'asset_job_status.assetId', 'asset.id')
           .where(({ and, eb, exists, not, or, selectFrom }) => {
             const file = (type: AssetFileType) =>
-              selectFrom('asset_file').whereRef('assetId', '=', 'asset.id').where('type', '=', sql.lit(type));
+              selectFrom('asset_file')
+                .$call(vaultAssetFilter('asset_file.assetId'))
+                .whereRef('assetId', '=', 'asset.id')
+                .where('type', '=', sql.lit(type));
 
             const conditions = [
               not(exists(file(AssetFileType.Thumbnail))),
@@ -107,6 +116,7 @@ export class AssetJobRepository {
   getForMigrationJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.id', 'asset.ownerId'])
       .select(withFiles)
       .where('asset.id', '=', id)
@@ -117,6 +127,7 @@ export class AssetJobRepository {
   getForGenerateThumbnailJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select([
         'asset.id',
         'asset.visibility',
@@ -130,6 +141,7 @@ export class AssetJobRepository {
         jsonArrayFrom(
           eb
             .selectFrom('asset_file')
+            .$call(vaultAssetFilter('asset_file.assetId'))
             .select(columns.assetFilesForThumbnail)
             .whereRef('asset_file.assetId', '=', 'asset.id')
             .where('asset_file.type', 'in', [AssetFileType.Thumbnail, AssetFileType.Preview, AssetFileType.FullSize]),
@@ -138,6 +150,7 @@ export class AssetJobRepository {
       .select(withEdits)
       .$call(withExifInner)
       .leftJoin('asset_video', 'asset_video.assetId', 'asset.id')
+      .$call(vaultAssetFilter('asset_video.assetId'))
       .select((eb) => withVideoStream(eb).as('videoStream'))
       .select((eb) => withVideoFormat(eb).as('format'))
       .where('asset.id', '=', id)
@@ -148,6 +161,7 @@ export class AssetJobRepository {
   getForMetadataExtraction(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(columns.asset)
       .select(withFaces)
       .select((eb) => withFiles(eb, AssetFileType.Sidecar))
@@ -161,6 +175,7 @@ export class AssetJobRepository {
   async getLockedPropertiesForMetadataExtraction(assetId: string) {
     return this.db
       .selectFrom('asset_exif')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select('asset_exif.lockedProperties')
       .where('asset_exif.assetId', '=', assetId)
       .executeTakeFirst()
@@ -171,6 +186,7 @@ export class AssetJobRepository {
   getAlbumThumbnailFiles(id: string, fileType?: AssetFileType) {
     return this.db
       .selectFrom('asset_file')
+      .$call(vaultAssetFilter('asset_file.assetId'))
       .select(columns.assetFiles)
       .where('asset_file.assetId', '=', id)
       .$if(!!fileType, (qb) => qb.where('asset_file.type', '=', fileType!))
@@ -180,6 +196,7 @@ export class AssetJobRepository {
   private assetsWithPreviews() {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.visibility', '!=', AssetVisibility.Hidden)
       .where('asset.deletedAt', 'is', null)
       .innerJoin('asset_job_status as job_status', 'assetId', 'asset.id')
@@ -187,6 +204,7 @@ export class AssetJobRepository {
         eb.exists((qb) =>
           qb
             .selectFrom('asset_file')
+            .$call(vaultAssetFilter('asset_file.assetId'))
             .whereRef('assetId', '=', 'asset.id')
             .where('asset_file.type', '=', AssetFileType.Preview),
         ),
@@ -197,9 +215,11 @@ export class AssetJobRepository {
   streamForSearchDuplicates(force?: boolean) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.id'])
       .where('asset.deletedAt', 'is', null)
       .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
+      .$call(vaultAssetFilter('smart_search.assetId'))
       .$call(withDefaultVisibility)
       .$if(!force, (qb) =>
         qb
@@ -214,7 +234,16 @@ export class AssetJobRepository {
     return this.assetsWithPreviews()
       .select(['asset.id'])
       .$if(!force, (qb) =>
-        qb.where((eb) => eb.not((eb) => eb.exists(eb.selectFrom('smart_search').whereRef('assetId', '=', 'asset.id')))),
+        qb.where((eb) =>
+          eb.not((eb) =>
+            eb.exists(
+              eb
+                .selectFrom('smart_search')
+                .$call(vaultAssetFilter('smart_search.assetId'))
+                .whereRef('assetId', '=', 'asset.id'),
+            ),
+          ),
+        ),
       )
       .stream();
   }
@@ -223,6 +252,7 @@ export class AssetJobRepository {
   getForClipEncoding(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.id', 'asset.visibility'])
       .select((eb) => withFiles(eb, AssetFileType.Preview))
       .where('asset.id', '=', id)
@@ -233,6 +263,7 @@ export class AssetJobRepository {
   getForDetectFacesJob(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.id', 'asset.visibility'])
       .$call(withExifInner)
       .select((eb) => withFaces(eb, true, true))
@@ -240,6 +271,7 @@ export class AssetJobRepository {
         jsonObjectFrom(
           eb
             .selectFrom('asset_file')
+            .$call(vaultAssetFilter('asset_file.assetId'))
             .select(columns.assetFiles)
             .whereRef('asset_file.assetId', '=', 'asset.id')
             .where('asset_file.type', '=', sql.lit(AssetFileType.Preview))
@@ -255,6 +287,7 @@ export class AssetJobRepository {
   getForOcr(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select((eb) => ['asset.visibility', withFilePath(eb, AssetFileType.Preview).as('previewFile')])
       .where('asset.id', '=', id)
       .executeTakeFirst();
@@ -264,6 +297,7 @@ export class AssetJobRepository {
   getForSyncAssets(ids: string[]) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select([
         'asset.id',
         'asset.isOffline',
@@ -280,6 +314,7 @@ export class AssetJobRepository {
   getForAssetDeletion(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select([
         'asset.id',
         'asset.visibility',
@@ -295,6 +330,7 @@ export class AssetJobRepository {
         (eb) =>
           eb
             .selectFrom('stack')
+            .$call(vaultAssetFilter('stack.primaryAssetId'))
             .whereRef('stack.id', '=', 'asset.stackId')
             .select((eb) => [
               'stack.id',
@@ -302,6 +338,7 @@ export class AssetJobRepository {
               jsonArrayFrom(
                 eb
                   .selectFrom('asset as stack_asset')
+                  .$call(vaultAssetFilter('stack_asset.id'))
                   .select(['stack_asset.id'])
                   .whereRef('stack_asset.stackId', '=', 'stack.id')
                   .whereRef('stack_asset.id', '!=', 'stack.primaryAssetId')
@@ -326,6 +363,7 @@ export class AssetJobRepository {
   streamForVideoConversion(force?: boolean) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.id'])
       .where('asset.type', '=', sql.lit(AssetType.Video))
       .$if(!force, (qb) =>
@@ -334,6 +372,7 @@ export class AssetJobRepository {
             eb.exists(
               eb
                 .selectFrom('asset_file')
+                .$call(vaultAssetFilter('asset_file.assetId'))
                 .select('asset_file.id')
                 .whereRef('asset_file.assetId', '=', 'asset.id')
                 .where('asset_file.type', '=', sql.lit(AssetFileType.EncodedVideo)),
@@ -349,9 +388,13 @@ export class AssetJobRepository {
   getForVideoConversion(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .innerJoin('asset_video', 'asset_video.assetId', 'asset.id')
+      .$call(vaultAssetFilter('asset_video.assetId'))
       .leftJoin('asset_audio', 'asset_audio.assetId', 'asset.id')
+      .$call(vaultAssetFilter('asset_audio.assetId'))
       .select(['asset.id', 'asset.ownerId', 'asset.originalPath'])
       .select(withFiles)
       .select((eb) => withAudioStream(eb).as('audioStream'))
@@ -366,6 +409,7 @@ export class AssetJobRepository {
   streamForMetadataExtraction(force?: boolean) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.id'])
       .$if(!force, (qb) =>
         qb
@@ -381,7 +425,9 @@ export class AssetJobRepository {
   private storageTemplateAssetQuery() {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select([
         'asset.id',
         'asset.ownerId',
@@ -420,6 +466,7 @@ export class AssetJobRepository {
   streamForDeletedJob(trashedBefore: Date) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['id', 'isOffline'])
       .where('asset.deletedAt', '<=', trashedBefore)
       .stream();
@@ -429,6 +476,7 @@ export class AssetJobRepository {
   streamForSidecar(force?: boolean) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.id'])
       .$if(!force, (qb) =>
         qb.where((eb) =>
@@ -436,6 +484,7 @@ export class AssetJobRepository {
             eb.exists(
               eb
                 .selectFrom('asset_file')
+                .$call(vaultAssetFilter('asset_file.assetId'))
                 .select('asset_file.id')
                 .whereRef('asset_file.assetId', '=', 'asset.id')
                 .where('asset_file.type', '=', AssetFileType.Sidecar),
@@ -459,6 +508,7 @@ export class AssetJobRepository {
   streamForOcrJob(force?: boolean) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.id'])
       .$if(!force, (qb) =>
         qb
@@ -472,6 +522,11 @@ export class AssetJobRepository {
 
   @GenerateSql({ params: [DummyValue.DATE], stream: true })
   streamForMigrationJob() {
-    return this.db.selectFrom('asset').select(['id']).where('asset.deletedAt', 'is', null).stream();
+    return this.db
+      .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
+      .select(['id'])
+      .where('asset.deletedAt', 'is', null)
+      .stream();
   }
 }

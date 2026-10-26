@@ -5,6 +5,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetOcrResponseDto } from 'src/dtos/ocr.dto.js';
 import { DB } from 'src/schema/index.js';
 import { AssetOcrTable } from 'src/schema/tables/asset-ocr.table.js';
+import { vaultAssetFilter, vaultAssetMutationFilter } from 'src/utils/vault-access.js';
 
 @Injectable()
 export class OcrRepository {
@@ -12,7 +13,12 @@ export class OcrRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   getById(id: string) {
-    return this.db.selectFrom('asset_ocr').selectAll('asset_ocr').where('asset_ocr.id', '=', id).executeTakeFirst();
+    return this.db
+      .selectFrom('asset_ocr')
+      .$call(vaultAssetFilter('asset_ocr.assetId'))
+      .selectAll('asset_ocr')
+      .where('asset_ocr.id', '=', id)
+      .executeTakeFirst();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
@@ -21,6 +27,7 @@ export class OcrRepository {
 
     return this.db
       .selectFrom('asset_ocr')
+      .$call(vaultAssetFilter('asset_ocr.assetId'))
       .selectAll('asset_ocr')
       .where('asset_ocr.assetId', '=', id)
       .$if(isVisible !== undefined, (qb) => qb.where('asset_ocr.isVisible', '=', isVisible!))
@@ -57,7 +64,9 @@ export class OcrRepository {
     ],
   })
   upsert(assetId: string, ocrDataList: Insertable<AssetOcrTable>[], searchText: string) {
-    let query = this.db.with('deleted_ocr', (db) => db.deleteFrom('asset_ocr').where('assetId', '=', assetId));
+    let query = this.db.with('deleted_ocr', (db) =>
+      db.deleteFrom('asset_ocr').$call(vaultAssetMutationFilter('asset_ocr.assetId')).where('assetId', '=', assetId),
+    );
     if (ocrDataList.length > 0) {
       (query as any) = query
         .with('inserted_ocr', (db) => db.insertInto('asset_ocr').values(ocrDataList))
@@ -84,6 +93,7 @@ export class OcrRepository {
       if (visible.length > 0) {
         await trx
           .updateTable('asset_ocr')
+          .$call(vaultAssetMutationFilter('asset_ocr.assetId'))
           .set({ isVisible: true })
           .where(
             'asset_ocr.id',
@@ -96,6 +106,7 @@ export class OcrRepository {
       if (hidden.length > 0) {
         await trx
           .updateTable('asset_ocr')
+          .$call(vaultAssetMutationFilter('asset_ocr.assetId'))
           .set({ isVisible: false })
           .where(
             'asset_ocr.id',

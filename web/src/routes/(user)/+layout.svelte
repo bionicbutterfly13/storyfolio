@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { vaultContentBlocked } from '$lib/services/vault.service';
+  import VaultGuard from '$lib/components/vault/VaultGuard.svelte';
   import { page } from '$app/state';
   import UploadCover from './DragAndDropUploadOverlay.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
@@ -22,10 +24,13 @@
   });
 </script>
 
-<div class:display-none={assetViewerManager.isViewing}>
-  {@render children?.()}
-</div>
-<UploadCover />
+{#if !$vaultContentBlocked}
+  <div class:display-none={assetViewerManager.isViewing}>
+    {@render children?.()}
+  </div>
+  <UploadCover />
+{/if}
+<VaultGuard />
 
 <style>
   :root {

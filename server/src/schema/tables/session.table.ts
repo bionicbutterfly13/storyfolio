@@ -3,6 +3,7 @@ import {
   CreateDateColumn,
   ForeignKeyColumn,
   type Generated,
+  Int8,
   PrimaryGeneratedColumn,
   Table,
   Timestamp,
@@ -52,6 +53,12 @@ export class SessionTable {
 
   @Column({ type: 'timestamp with time zone', nullable: true })
   pinExpiresAt!: Timestamp | null;
+
+  @Column({ type: 'timestamp with time zone', nullable: true })
+  vaultExpiresAt!: Timestamp | null;
+
+  @Column({ type: 'bigint', nullable: true })
+  vaultRevision!: Int8 | null;
 
   @Column({ nullable: true, index: true })
   oauthSid!: string | null;

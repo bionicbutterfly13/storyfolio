@@ -7,6 +7,7 @@ import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { DB } from 'src/schema/index.js';
 import { TagAssetTable } from 'src/schema/tables/tag-asset.table.js';
 import { TagTable } from 'src/schema/tables/tag.table.js';
+import { vaultAssetFilter, vaultAssetMutationFilter } from 'src/utils/vault-access.js';
 
 @Injectable()
 export class TagRepository {
@@ -37,6 +38,7 @@ export class TagRepository {
     const rows = await this.db
       .selectFrom('tag_closure')
       .innerJoin('tag_asset', 'tag_asset.tagId', 'tag_closure.id_descendant')
+      .$call(vaultAssetFilter('tag_asset.assetId'))
       .select('tag_asset.assetId')
       .distinct()
       .where('tag_closure.id_ancestor', '=', tagId)
@@ -145,6 +147,7 @@ export class TagRepository {
 
     const results = await this.db
       .selectFrom('tag_asset')
+      .$call(vaultAssetFilter('tag_asset.assetId'))
       .select(['assetId as assetId'])
       .where('tagId', '=', tagId)
       .where('assetId', 'in', assetIds)
@@ -173,7 +176,12 @@ export class TagRepository {
       return;
     }
 
-    await this.db.deleteFrom('tag_asset').where('tagId', '=', tagId).where('assetId', 'in', assetIds).execute();
+    await this.db
+      .deleteFrom('tag_asset')
+      .$call(vaultAssetMutationFilter('tag_asset.assetId'))
+      .where('tagId', '=', tagId)
+      .where('assetId', 'in', assetIds)
+      .execute();
   }
 
   @GenerateSql({ params: [[{ assetId: DummyValue.UUID, tagIds: DummyValue.UUID }]] })
@@ -195,7 +203,11 @@ export class TagRepository {
   @Chunked({ paramIndex: 1 })
   replaceAssetTags(assetId: string, tagIds: string[]) {
     return this.db.transaction().execute(async (tx) => {
-      await tx.deleteFrom('tag_asset').where('assetId', '=', assetId).execute();
+      await tx
+        .deleteFrom('tag_asset')
+        .$call(vaultAssetMutationFilter('tag_asset.assetId'))
+        .where('assetId', '=', assetId)
+        .execute();
 
       if (tagIds.length === 0) {
         return;

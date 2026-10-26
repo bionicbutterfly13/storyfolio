@@ -430,8 +430,34 @@ describe(HlsService.name, () => {
       const auth = factory.auth();
       const assetId = 'asset-1';
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
+      mocks.videoStream.getSession.mockResolvedValue({ id: sessionId, assetId } as never);
       await sut.endSession(auth, assetId, sessionId);
       expect(mocks.websocket.serverSend).toHaveBeenCalledWith('HlsSessionEnd', { sessionId });
+    });
+  });
+  describe('vault HLS boundary', () => {
+    const auth = factory.auth();
+    const assetId = 'public-video';
+    beforeEach(() => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([assetId]));
+      mocks.storage.checkFileExists.mockResolvedValue(true);
+    });
+    it('rejects a protected session reused under an unprotected asset URL before file lookup', async () => {
+      mocks.videoStream.getSession.mockResolvedValue({ id: sessionId, assetId: 'protected-video' } as never);
+      await expect(sut.getSegment(auth, assetId, sessionId, 0, 'seg_1.m4s')).rejects.toThrow(NotFoundException);
+      expect(mocks.storage.checkFileExists).not.toHaveBeenCalled();
+      expect(mocks.websocket.serverSend).not.toHaveBeenCalled();
+    });
+    it('does not end a different asset session through an allowed asset URL', async () => {
+      mocks.videoStream.getSession.mockResolvedValue({ id: sessionId, assetId: 'protected-video' } as never);
+      await expect(sut.endSession(auth, assetId, sessionId)).rejects.toThrow(NotFoundException);
+      expect(mocks.websocket.serverSend).not.toHaveBeenCalled();
+    });
+    it('checks current access again after an existing segment file lookup before returning bytes', async () => {
+      mocks.videoStream.getSession.mockResolvedValue({ id: sessionId, assetId } as never);
+      mocks.access.filterVaultAccess.mockResolvedValueOnce(new Set([assetId])).mockResolvedValueOnce(new Set());
+      await expect(sut.getSegment(auth, assetId, sessionId, 0, 'seg_1.m4s')).rejects.toThrow();
+      expect(mocks.access.filterVaultAccess).toHaveBeenCalledTimes(2);
     });
   });
 });

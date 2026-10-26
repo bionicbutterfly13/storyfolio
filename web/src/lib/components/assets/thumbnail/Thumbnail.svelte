@@ -24,6 +24,7 @@
   import { onMount } from 'svelte';
   import type { ClassValue } from 'svelte/elements';
   import { fade } from 'svelte/transition';
+  import { t } from 'svelte-i18n';
   import Thumbhash from '$lib/components/Thumbhash.svelte';
   import ImageThumbnail from './ImageThumbnail.svelte';
   import VideoThumbnail from './VideoThumbnail.svelte';
@@ -34,6 +35,7 @@
     thumbnailWidth?: number;
     thumbnailHeight?: number;
     selected?: boolean;
+    showSelectCheckbox?: boolean;
     selectionCandidate?: boolean;
     disabled?: boolean;
     disableLinkMouseOver?: boolean;
@@ -56,6 +58,7 @@
     thumbnailWidth = undefined,
     thumbnailHeight = undefined,
     selected = false,
+    showSelectCheckbox = false,
     selectionCandidate = false,
     disabled = false,
     disableLinkMouseOver = false,
@@ -216,6 +219,9 @@
   onmouseleave={onMouseLeave}
   use:longPress={{ onLongPress: () => onSelect?.($state.snapshot(asset)) }}
   onkeydown={(evt) => {
+    if (showSelectCheckbox && evt.target !== evt.currentTarget) {
+      return;
+    }
     if (evt.key === 'Enter') {
       callClickHandlers();
     } else if (evt.key === 'x') {
@@ -391,13 +397,22 @@
     {/if}
 
     <!-- Select asset button  -->
-    {#if !readonly && (mouseOver || selected || selectionCandidate)}
+    {#if !readonly && (showSelectCheckbox || mouseOver || selected || selectionCandidate)}
       <button
         type="button"
         onclick={onIconClickedHandler}
-        class={['group/select absolute z-2 p-2 focus:outline-none', { 'cursor-not-allowed': disabled }]}
+        class={[
+          'group/select absolute z-2 p-2',
+          {
+            'cursor-not-allowed': disabled,
+            'focus:outline-none': !showSelectCheckbox,
+            'inset-s-0 top-0 focus-visible:rounded-full focus-visible:outline-2 focus-visible:outline-primary':
+              showSelectCheckbox,
+          },
+        ]}
         role="checkbox"
-        tabindex={-1}
+        aria-label={showSelectCheckbox ? `${$t('select')} ${$getAltText(asset)}` : undefined}
+        tabindex={showSelectCheckbox ? 0 : -1}
         aria-checked={selected}
         {disabled}
       >

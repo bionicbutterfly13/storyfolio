@@ -12678,6 +12678,62 @@
         "x-immich-state": "Stable"
       }
     },
+    "/search/similar": {
+      "post": {
+        "description": "Find your assets that are visually similar to a set of reference assets (or every asset in an album), using smart search embeddings. Reference assets and album members are excluded from the results.",
+        "operationId": "searchSimilar",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SimilarSearchDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SimilarSearchResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Find assets similar to a set",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.3",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.3",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Beta"
+      }
+    },
     "/search/smart": {
       "post": {
         "description": "Perform a smart search for assets by using machine learning vectors to determine relevance.",
@@ -28566,6 +28622,103 @@
           "email",
           "name",
           "password"
+        ],
+        "type": "object"
+      },
+      "SimilarSearchDto": {
+        "properties": {
+          "albumId": {
+            "description": "Use every asset in this album as the reference set (use this or assetIds)",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "assetIds": {
+            "description": "Reference asset IDs (use this or albumId)",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 5000,
+            "minItems": 1,
+            "type": "array"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/SimilarSearchMode",
+            "default": "average"
+          },
+          "size": {
+            "default": 100,
+            "description": "Number of results to return",
+            "maximum": 500,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "type": {
+            "$ref": "#/components/schemas/AssetTypeEnum",
+            "description": "Only return assets of this type"
+          }
+        },
+        "type": "object"
+      },
+      "SimilarSearchItemDto": {
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/AssetResponseDto"
+          },
+          "score": {
+            "description": "Cosine similarity to the reference set (higher is closer)",
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "asset",
+          "score"
+        ],
+        "type": "object"
+      },
+      "SimilarSearchMode": {
+        "description": "How the reference set is matched",
+        "enum": [
+          "average",
+          "union"
+        ],
+        "type": "string"
+      },
+      "SimilarSearchResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SimilarSearchItemDto"
+            },
+            "type": "array"
+          },
+          "missingEmbeddingCount": {
+            "description": "Reference assets skipped because they have no embedding yet",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "referenceCount": {
+            "description": "Number of reference assets requested",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "referencesUsed": {
+            "description": "Number of reference assets that had an embedding and were used",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "missingEmbeddingCount",
+          "referenceCount",
+          "referencesUsed"
         ],
         "type": "object"
       },

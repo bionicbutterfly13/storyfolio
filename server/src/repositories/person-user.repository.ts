@@ -8,6 +8,7 @@ import { PersonUserRole, PersonUsersDeleteDto, PersonUsersSearchDto } from 'src/
 import { SharingDirection } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { PersonUserTable } from 'src/schema/tables/person-user.table.js';
+import { vaultPersonFilter } from 'src/utils/vault-access.js';
 
 type CreateAllForOwnerOptions = { ownerId: string; sharedWithIds: string[]; role: PersonUserRole };
 
@@ -100,6 +101,7 @@ export class PersonUserRepository {
       .expression((eb) =>
         eb
           .selectFrom('person')
+          .$call(vaultPersonFilter('person'))
           .crossJoin(shared)
           .select(({ ref }) => [
             ref('person.personGroupId').as('personGroupId'),

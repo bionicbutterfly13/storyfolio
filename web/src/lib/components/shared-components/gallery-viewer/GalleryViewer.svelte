@@ -38,6 +38,7 @@
     viewerAssets?: AssetResponseDto[];
     assetInteraction: AssetMultiSelectManager;
     disableAssetSelect?: boolean;
+    showSelectCheckbox?: boolean;
     showArchiveIcon?: boolean;
     viewport: Viewport;
     onEndReached?: (() => void) | undefined;
@@ -54,6 +55,7 @@
     viewerAssets,
     assetInteraction,
     disableAssetSelect = false,
+    showSelectCheckbox = false,
     showArchiveIcon = false,
     viewport,
     onEndReached = undefined,
@@ -352,6 +354,7 @@
         <div class="absolute" style:overflow="clip" style={getStyle(index)}>
           <Thumbnail
             readonly={disableAssetSelect}
+            {showSelectCheckbox}
             onClick={() => {
               if (assetInteraction.selectionActive) {
                 handleSelectAssets(currentAsset);

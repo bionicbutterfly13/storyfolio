@@ -9,6 +9,7 @@ import {
   VideoStreamVariantTable,
 } from 'src/schema/tables/video-stream.table.js';
 import { withAudioStream, withVideoFormat, withVideoPackets, withVideoStream } from 'src/utils/database.js';
+import { vaultAssetFilter } from 'src/utils/vault-access.js';
 
 @Injectable()
 export class VideoStreamRepository {
@@ -56,6 +57,7 @@ export class VideoStreamRepository {
     return this.db
       .selectFrom('video_stream_session')
       .innerJoin('asset', 'asset.id', 'video_stream_session.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['video_stream_session.id', 'asset.ownerId'])
       .where('video_stream_session.expiresAt', '<=', new Date())
       .execute();
@@ -75,10 +77,14 @@ export class VideoStreamRepository {
   async getForMainPlaylist(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .where('asset.id', '=', id)
       .innerJoin('asset_video', 'asset.id', 'asset_video.assetId')
+      .$call(vaultAssetFilter('asset_video.assetId'))
       .innerJoin('asset_keyframe', 'asset.id', 'asset_keyframe.assetId')
+      .$call(vaultAssetFilter('asset_keyframe.assetId'))
       .select((eb) => withVideoStream(eb).$notNull().as('videoStream'))
       .select((eb) => withVideoPackets(eb).$notNull().as('packets'))
       .executeTakeFirst();
@@ -88,13 +94,17 @@ export class VideoStreamRepository {
   async getForMediaPlaylist(id: string, sessionId: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .innerJoin('video_stream_session', 'asset.id', 'video_stream_session.assetId')
       .where('asset.id', '=', id)
       .where('video_stream_session.id', '=', sessionId)
       .where('video_stream_session.expiresAt', '>', new Date())
       .innerJoin('asset_video', 'asset.id', 'asset_video.assetId')
+      .$call(vaultAssetFilter('asset_video.assetId'))
       .innerJoin('asset_keyframe', 'asset.id', 'asset_keyframe.assetId')
+      .$call(vaultAssetFilter('asset_keyframe.assetId'))
       .select((eb) => withVideoStream(eb).$notNull().as('videoStream'))
       .select((eb) => withVideoPackets(eb).$notNull().as('packets'))
       .executeTakeFirst();
@@ -104,11 +114,16 @@ export class VideoStreamRepository {
   async getForTranscoding(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .where('asset.id', '=', id)
       .leftJoin('asset_audio', 'asset.id', 'asset_audio.assetId')
+      .$call(vaultAssetFilter('asset_audio.assetId'))
       .innerJoin('asset_video', 'asset.id', 'asset_video.assetId')
+      .$call(vaultAssetFilter('asset_video.assetId'))
       .innerJoin('asset_keyframe', 'asset.id', 'asset_keyframe.assetId')
+      .$call(vaultAssetFilter('asset_keyframe.assetId'))
       .select('asset.originalPath')
       .select((eb) => withAudioStream(eb).as('audioStream'))
       .select((eb) => withVideoStream(eb).$notNull().as('videoStream'))

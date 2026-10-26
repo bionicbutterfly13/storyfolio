@@ -51,7 +51,15 @@ type ViewportTopMonthIntersection = {
 export class TimelineManager extends VirtualScrollManager {
   override bottomSectionHeight = $state(60);
 
+  // Optional global layout height. Undefined keeps the native calendar layout and anchoring.
+  bodySectionHeightOverride = $state<number>();
+  // Opt-in flat ordering for galleries; native calendar navigation remains the default.
+  assetOrderOverride = $state.raw<readonly TimelineAsset[] | undefined>();
+
   override bodySectionHeight = $derived.by(() => {
+    if (this.bodySectionHeightOverride !== undefined) {
+      return this.bodySectionHeightOverride;
+    }
     let height = 0;
     for (const month of this.months) {
       height += month.height;
@@ -243,6 +251,10 @@ export class TimelineManager extends VirtualScrollManager {
   }
 
   override updateViewportProximities() {
+    if (this.bodySectionHeightOverride !== undefined) {
+      this.viewportTopMonthIntersection = undefined;
+      return;
+    }
     if (
       this.#updatingViewportProximities ||
       !this.isInitialized ||
@@ -609,13 +621,17 @@ export class TimelineManager extends VirtualScrollManager {
   }
 
   getFirstAsset(): TimelineAsset | undefined {
-    return this.months[0]?.getFirstAsset();
+    return this.assetOrderOverride !== undefined ? this.assetOrderOverride[0] : this.months[0]?.getFirstAsset();
   }
 
   async getLaterAsset(
     assetDescriptor: AssetDescriptor | AssetResponseDto,
     interval: 'asset' | 'day' | 'month' | 'year' = 'asset',
   ): Promise<TimelineAsset | undefined> {
+    if (interval === 'asset' && this.assetOrderOverride !== undefined) {
+      const index = this.assetOrderOverride.findIndex(({ id }) => id === assetDescriptor.id);
+      return index < 0 ? undefined : this.assetOrderOverride[index - 1];
+    }
     return await getAssetWithOffset(this, assetDescriptor, interval, 'later');
   }
 
@@ -623,6 +639,10 @@ export class TimelineManager extends VirtualScrollManager {
     assetDescriptor: AssetDescriptor | AssetResponseDto,
     interval: 'asset' | 'day' | 'month' | 'year' = 'asset',
   ): Promise<TimelineAsset | undefined> {
+    if (interval === 'asset' && this.assetOrderOverride !== undefined) {
+      const index = this.assetOrderOverride.findIndex(({ id }) => id === assetDescriptor.id);
+      return index < 0 ? undefined : this.assetOrderOverride[index + 1];
+    }
     return await getAssetWithOffset(this, assetDescriptor, interval, 'earlier');
   }
 

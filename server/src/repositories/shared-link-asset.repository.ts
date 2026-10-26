@@ -2,6 +2,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { Kysely } from 'kysely';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { DB } from 'src/schema/index.js';
+import { vaultAssetFilter, vaultAssetMutationFilter } from 'src/utils/vault-access.js';
 
 export class SharedLinkAssetRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
@@ -9,6 +10,7 @@ export class SharedLinkAssetRepository {
   async remove(sharedLinkId: string, assetId: string[]) {
     const deleted = await this.db
       .deleteFrom('shared_link_asset')
+      .$call(vaultAssetMutationFilter('shared_link_asset.assetId'))
       .where('shared_link_asset.sharedLinkId', '=', sharedLinkId)
       .where('shared_link_asset.assetId', 'in', assetId)
       .returning('assetId')
@@ -24,6 +26,7 @@ export class SharedLinkAssetRepository {
       .expression((eb) =>
         eb
           .selectFrom('shared_link_asset')
+          .$call(vaultAssetFilter('shared_link_asset.assetId'))
           .select((eb) => [eb.val(targetAssetId).as('assetId'), 'shared_link_asset.sharedLinkId'])
           .where('shared_link_asset.assetId', '=', sourceAssetId),
       )

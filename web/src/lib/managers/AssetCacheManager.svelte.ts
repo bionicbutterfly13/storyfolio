@@ -6,6 +6,7 @@ const defaultSerializer = <K>(params: K) => JSON.stringify(params);
 
 class AsyncCache<K, V> {
   #cache = new Map<string, V>();
+  #generation = 0;
 
   constructor(private fetcher: (params: K) => Promise<V>) {}
 
@@ -17,8 +18,9 @@ class AsyncCache<K, V> {
       return cached;
     }
 
+    const generation = this.#generation;
     const value = await this.fetcher(params);
-    if (value && updateCache) {
+    if (value && updateCache && generation === this.#generation) {
       this.#cache.set(cacheKey, value);
     }
 
@@ -31,6 +33,7 @@ class AsyncCache<K, V> {
   }
 
   clear() {
+    this.#generation++;
     this.#cache.clear();
   }
 }

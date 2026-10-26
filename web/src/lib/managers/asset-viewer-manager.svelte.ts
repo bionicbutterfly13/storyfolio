@@ -54,6 +54,7 @@ class AssetViewerManager extends BaseEventManager<Events> {
   #isFaceEditMode = $state(false);
   #isEditFacesPanelOpen = $state(false);
   #viewingAssetStoreState = $state<AssetResponseDto>();
+  #assetGeneration = 0;
   #viewState = $state<boolean>(false);
   #highlightedFaces = $state<Faces[]>([]);
   #showingHiddenPeople = $state(false);
@@ -250,8 +251,22 @@ class AssetViewerManager extends BaseEventManager<Events> {
     this.#viewState = true;
   }
 
+  clearAsset() {
+    this.#assetGeneration++;
+    this.#viewingAssetStoreState = undefined;
+    this.#viewState = false;
+    this.imgRef = undefined;
+    this.imageLoaderStatus = undefined;
+    this.isPlayingMotionPhoto = false;
+    this.clearHighlightedFaces();
+  }
+
   async setAssetId(id: string): Promise<AssetResponseDto> {
+    const generation = this.#assetGeneration;
     const asset = await getAssetInfo({ ...authManager.params, id });
+    if (generation !== this.#assetGeneration) {
+      throw new DOMException('Viewer invalidated', 'AbortError');
+    }
     this.setAsset(asset);
     return asset;
   }

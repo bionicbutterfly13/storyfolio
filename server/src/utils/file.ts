@@ -7,6 +7,7 @@ import { CacheControl } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { ImmichReadStream } from 'src/repositories/storage.repository.js';
 import { onRouteError } from 'src/utils/logger.js';
+import { getVaultAccessContext } from 'src/utils/vault-access.js';
 
 export function getFileNameWithoutExtension(path: string): string {
   return basename(path, getFilenameExtension(path));
@@ -59,7 +60,7 @@ export const sendFile = async (
 
     await access(file.path, constants.R_OK);
 
-    const cacheControlHeader = cacheControlHeaders[file.cacheControl];
+    const cacheControlHeader = getVaultAccessContext() ? 'private, no-store' : cacheControlHeaders[file.cacheControl];
     if (cacheControlHeader) {
       // set the header to Cache-Control
       res.header('Cache-Control', cacheControlHeader);

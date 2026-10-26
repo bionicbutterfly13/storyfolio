@@ -1580,10 +1580,12 @@ describe(MediaService.name, () => {
         },
         expect.any(String),
       );
-      expect(mocks.person.update).toHaveBeenCalledWith({
+      expect(mocks.person.publishThumbnail).toHaveBeenCalledWith({
         ownerId: person.ownerId,
         personGroupId: person.personGroupId,
         thumbnailPath: expect.any(String),
+        sourceFaceId: personThumbnailStub.newThumbnailMiddle.sourceFaceId,
+        sourceAssetId: personThumbnailStub.newThumbnailMiddle.sourceAssetId,
       });
     });
 
@@ -1633,10 +1635,12 @@ describe(MediaService.name, () => {
         },
         expect.any(String),
       );
-      expect(mocks.person.update).toHaveBeenCalledWith({
+      expect(mocks.person.publishThumbnail).toHaveBeenCalledWith({
         ownerId: person.ownerId,
         personGroupId: person.personGroupId,
         thumbnailPath: expect.any(String),
+        sourceFaceId: personThumbnailStub.newThumbnailMiddle.sourceFaceId,
+        sourceAssetId: personThumbnailStub.newThumbnailMiddle.sourceAssetId,
       });
     });
 

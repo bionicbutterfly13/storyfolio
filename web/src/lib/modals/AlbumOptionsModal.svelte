@@ -1,4 +1,12 @@
 <script lang="ts">
+  import HideGallery from '$lib/components/vault/HideGallery.svelte';
+  import { authManager } from '$lib/managers/auth-manager.svelte';
+  import {
+    albumGalleryLayouts,
+    getAlbumGalleryLayout,
+    setAlbumGalleryLayout,
+    type AlbumGalleryLayout,
+  } from '$lib/stores/album-gallery.store';
   import AlbumSharedLink from '$lib/components/album-page/AlbumSharedLink.svelte';
   import HeaderActionButton from '$lib/components/HeaderActionButton.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
@@ -76,9 +84,22 @@
 <Modal title={readOnly ? $t('album') : $t('options')} {onClose} size="small">
   <ModalBody>
     <Stack gap={6}>
+      {#if !readOnly && album.albumUsers.some(({ user, role }) => user.id === authManager.user.id && role === AlbumUserRole.Owner)}
+        <HideGallery albumId={album.id} />
+      {/if}
       <div>
         <Text size="medium" fontWeight="semi-bold">{$t('settings')}</Text>
         <div class="mt-2 grid gap-y-3 ps-2">
+          <Field label={$t('album_view_layout')} description={$t('album_view_layout_description')}>
+            <Select
+              value={getAlbumGalleryLayout(album.id, $albumGalleryLayouts)}
+              options={[
+                { label: $t('album_view_calendar'), value: 'calendar' },
+                { label: $t('album_view_gallery'), value: 'gallery' },
+              ] as SelectOption<AlbumGalleryLayout>[]}
+              onChange={(value) => setAlbumGalleryLayout(album.id, value)}
+            />
+          </Field>
           {#if album.order}
             <Field label={$t('display_order')} disabled={readOnly}>
               <Select

@@ -1,15 +1,24 @@
-import { Mocked, vitest } from 'vitest';
+import { Mocked, type MockedFunction, vitest } from 'vitest';
 import type { RepositoryInterface } from 'src/types.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 
-type IAccessRepository = { [K in keyof AccessRepository]: RepositoryInterface<AccessRepository[K]> };
+type IAccessRepository = {
+  [K in Exclude<keyof AccessRepository, 'filterVaultAccess' | 'filterVaultPersonAccess'>]: RepositoryInterface<
+    AccessRepository[K]
+  >;
+};
 
 export type IAccessRepositoryMock = {
   [K in keyof IAccessRepository]: Mocked<IAccessRepository[K]>;
+} & {
+  filterVaultAccess: MockedFunction<AccessRepository['filterVaultAccess']>;
+  filterVaultPersonAccess: MockedFunction<AccessRepository['filterVaultPersonAccess']>;
 };
 
 export const newAccessRepositoryMock = (): IAccessRepositoryMock => {
   return {
+    filterVaultAccess: vitest.fn((_auth, _permission, ids) => Promise.resolve(ids)),
+    filterVaultPersonAccess: vitest.fn((_auth, ids) => Promise.resolve(ids)),
     activity: {
       checkOwnerAccess: vitest.fn().mockResolvedValue(new Set()),
       checkAlbumOwnerAccess: vitest.fn().mockResolvedValue(new Set()),

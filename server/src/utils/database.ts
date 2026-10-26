@@ -48,6 +48,7 @@ import {
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { fromChecksum } from 'src/utils/request.js';
+import { vaultAlbumFilter, vaultAssetFilter, vaultPersonFilter } from 'src/utils/vault-access.js';
 
 export const getKyselyConfig = (connection: DatabaseConnectionParams): KyselyConfig => {
   return {
@@ -74,7 +75,7 @@ export const getKyselyConfig = (connection: DatabaseConnectionParams): KyselyCon
         durationMs: event.queryDurationMillis,
         error: event.error,
         sql: event.query.sql,
-        params: event.query.parameters,
+        params: event.query.sql.includes('user_vault') ? ['[REDACTED]'] : event.query.parameters,
       });
     },
   };
@@ -119,12 +120,16 @@ const selectExifInfo = (eb: AssetExpressionBuilder) =>
 
 // TODO come up with a better query that only selects the fields we need
 export function withExif<O>(qb: SelectQueryBuilder<DB, 'asset', O>) {
-  return qb.leftJoin('asset_exif', 'asset.id', 'asset_exif.assetId').select(selectExifInfo);
+  return qb
+    .leftJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+    .$call(vaultAssetFilter('asset_exif.assetId'))
+    .select(selectExifInfo);
 }
 
 export function withExifInner<O>(qb: SelectQueryBuilder<DB, 'asset', O>) {
   return qb
     .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+    .$call(vaultAssetFilter('asset_exif.assetId'))
     .select((eb) => eb.fn.toJson(eb.table('asset_exif')).as('exifInfo'))
     .$narrowType<{ exifInfo: NotNull }>();
 }
@@ -207,6 +212,7 @@ export function withVideoPackets(eb: ExpressionBuilder<DB, 'asset' | 'asset_keyf
 export function withSmartSearch<O>(qb: SelectQueryBuilder<DB, 'asset', O>) {
   return qb
     .leftJoin('smart_search', 'asset.id', 'smart_search.assetId')
+    .$call(vaultAssetFilter('smart_search.assetId'))
     .select((eb) => jsonObjectFrom(eb.table('smart_search')).as('smartSearch'));
 }
 
@@ -214,6 +220,7 @@ export function withFaces(eb: ExpressionBuilder<DB, 'asset'>, withHidden?: boole
   return jsonArrayFrom(
     eb
       .selectFrom('asset_face')
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .selectAll('asset_face')
       .whereRef('asset_face.assetId', '=', 'asset.id')
       .$if(!withDeletedFace, (qb) => qb.where('asset_face.deletedAt', 'is', null))
@@ -225,6 +232,7 @@ export function withFiles(eb: ExpressionBuilder<DB, 'asset'>, type?: AssetFileTy
   return jsonArrayFrom(
     eb
       .selectFrom('asset_file')
+      .$call(vaultAssetFilter('asset_file.assetId'))
       .select(columns.assetFiles)
       .whereRef('asset_file.assetId', '=', 'asset.id')
       .$if(!!type, (qb) => qb.where('asset_file.type', '=', type!)),
@@ -234,6 +242,7 @@ export function withFiles(eb: ExpressionBuilder<DB, 'asset'>, type?: AssetFileTy
 export function withFilePath(eb: ExpressionBuilder<DB, 'asset'>, type: AssetFileType, isEdited = false) {
   return eb
     .selectFrom('asset_file')
+    .$call(vaultAssetFilter('asset_file.assetId'))
     .select('asset_file.path')
     .whereRef('asset_file.assetId', '=', 'asset.id')
     .where('asset_file.type', '=', sql.lit(type))
@@ -252,10 +261,12 @@ export function withFacesAndPeople({ viewingUserId, withHidden, withDeletedFace 
     jsonArrayFrom(
       eb
         .selectFrom('asset_face')
+        .$call(vaultAssetFilter('asset_face.assetId'))
         .leftJoinLateral(
           (eb) =>
             eb
               .selectFrom('person')
+              .$call(vaultPersonFilter('person'))
               .selectAll('person')
               .whereRef('person.personGroupId', '=', 'asset_face.personGroupId')
               .$if(!viewingUserId, (qb) => qb.whereRef('person.ownerId', '=', 'asset.ownerId'))
@@ -276,6 +287,7 @@ export function hasPeople<O>(qb: SelectQueryBuilder<DB, 'asset', O>, personGroup
     (eb) =>
       eb
         .selectFrom('asset_face')
+        .$call(vaultAssetFilter('asset_face.assetId'))
         .select('assetId')
         .where('personGroupId', '=', anyUuid(personGroupIds!))
         .where('deletedAt', 'is', null)
@@ -291,10 +303,12 @@ export function inSharedAlbum(eb: ExpressionBuilder<DB, 'asset'>, userId: string
   return eb.exists(
     eb
       .selectFrom('album_asset')
+      .$call(vaultAssetFilter('album_asset.assetId'))
       .select(sql.lit(1).as('exists'))
       .innerJoin('album', (join) =>
         join.onRef('album.id', '=', 'album_asset.albumId').on('album.deletedAt', 'is', null),
       )
+      .$call(vaultAlbumFilter('album.id'))
       .innerJoin('album_user', (join) =>
         join.onRef('album_user.albumId', '=', 'album.id').on('album_user.userId', '=', asUuid(userId)),
       )
@@ -307,6 +321,7 @@ export function inAlbums<O>(qb: SelectQueryBuilder<DB, 'asset', O>, albumIds: st
     (eb) =>
       eb
         .selectFrom('album_asset')
+        .$call(vaultAssetFilter('album_asset.assetId'))
         .select('assetId')
         .where('albumId', '=', anyUuid(albumIds!))
         .groupBy('assetId')
@@ -321,6 +336,7 @@ export function hasTags<O>(qb: SelectQueryBuilder<DB, 'asset', O>, tagIds: strin
     (eb) =>
       eb
         .selectFrom('tag_asset')
+        .$call(vaultAssetFilter('tag_asset.assetId'))
         .select('assetId')
         .innerJoin('tag_closure', 'tag_asset.tagId', 'tag_closure.id_descendant')
         .where('tag_closure.id_ancestor', '=', anyUuid(tagIds))
@@ -349,6 +365,7 @@ export function withTags(eb: ExpressionBuilder<DB, 'asset'>) {
       .selectFrom('tag')
       .select(columns.tag)
       .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
+      .$call(vaultAssetFilter('tag_asset.assetId'))
       .whereRef('asset.id', '=', 'tag_asset.assetId'),
   ).as('tags');
 }
@@ -363,6 +380,7 @@ export function withTagId<O>(qb: SelectQueryBuilder<DB, 'asset', O>, tagId: stri
       eb
         .selectFrom('tag_closure')
         .innerJoin('tag_asset', 'tag_asset.tagId', 'tag_closure.id_descendant')
+        .$call(vaultAssetFilter('tag_asset.assetId'))
         .whereRef('tag_asset.assetId', '=', 'asset.id')
         .where('tag_closure.id_ancestor', '=', tagId),
     ),
@@ -415,6 +433,7 @@ export function withEdits(eb: ExpressionBuilder<DB, 'asset'>): AliasedEditAction
   return jsonArrayFrom(
     eb
       .selectFrom('asset_edit')
+      .$call(vaultAssetFilter('asset_edit.assetId'))
       .select(['asset_edit.action', 'asset_edit.parameters'])
       .whereRef('asset_edit.assetId', '=', 'asset.id'),
   ).as('edits') as AliasedEditActions;
@@ -429,6 +448,7 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
   return kysely
     .withPlugin(joinDeduplicationPlugin)
     .selectFrom('asset')
+    .$call(vaultAssetFilter('asset.id'))
     .$if(!!options.visibility, (qb) =>
       options.visibility === 'not-locked'
         ? qb.where('asset.visibility', '!=', AssetVisibility.Locked)
@@ -437,7 +457,16 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
     .$if(!!options.albumIds && options.albumIds.length > 0, (qb) => inAlbums(qb, options.albumIds!))
     .$if(!!options.tagIds && options.tagIds.length > 0, (qb) => hasTags(qb, options.tagIds!))
     .$if(options.tagIds === null, (qb) =>
-      qb.where((eb) => eb.not(eb.exists((eb) => eb.selectFrom('tag_asset').whereRef('assetId', '=', 'asset.id')))),
+      qb.where((eb) =>
+        eb.not(
+          eb.exists((eb) =>
+            eb
+              .selectFrom('tag_asset')
+              .$call(vaultAssetFilter('tag_asset.assetId'))
+              .whereRef('assetId', '=', 'asset.id'),
+          ),
+        ),
+      ),
     )
     .$if(!!options.personIds && options.personIds.length > 0, (qb) => hasPeople(qb, options.personIds!))
     .$if(!!options.createdBefore, (qb) => qb.where('asset.createdAt', '<=', options.createdBefore!))
@@ -451,36 +480,43 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
     .$if(options.city !== undefined, (qb) =>
       qb
         .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        .$call(vaultAssetFilter('asset_exif.assetId'))
         .where('asset_exif.city', options.city === null ? 'is' : '=', options.city!),
     )
     .$if(options.state !== undefined, (qb) =>
       qb
         .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        .$call(vaultAssetFilter('asset_exif.assetId'))
         .where('asset_exif.state', options.state === null ? 'is' : '=', options.state!),
     )
     .$if(options.country !== undefined, (qb) =>
       qb
         .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        .$call(vaultAssetFilter('asset_exif.assetId'))
         .where('asset_exif.country', options.country === null ? 'is' : '=', options.country!),
     )
     .$if(options.make !== undefined, (qb) =>
       qb
         .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        .$call(vaultAssetFilter('asset_exif.assetId'))
         .where('asset_exif.make', options.make === null ? 'is' : '=', options.make!),
     )
     .$if(options.model !== undefined, (qb) =>
       qb
         .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        .$call(vaultAssetFilter('asset_exif.assetId'))
         .where('asset_exif.model', options.model === null ? 'is' : '=', options.model!),
     )
     .$if(options.lensModel !== undefined, (qb) =>
       qb
         .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        .$call(vaultAssetFilter('asset_exif.assetId'))
         .where('asset_exif.lensModel', options.lensModel === null ? 'is' : '=', options.lensModel!),
     )
     .$if(options.rating !== undefined, (qb) =>
       qb
         .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        .$call(vaultAssetFilter('asset_exif.assetId'))
         .where('asset_exif.rating', options.rating === null ? 'is' : '=', options.rating!),
     )
     .$if(!!options.checksum, (qb) => qb.where('asset.checksum', '=', options.checksum!))
@@ -495,6 +531,7 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
             .on('asset_file.type', '=', AssetFileType.EncodedVideo)
             .on('asset_file.isEdited', '=', false),
         )
+        .$call(vaultAssetFilter('asset_file.assetId'))
         .where('asset_file.path', '=', options.encodedVideoPath!),
     )
     .$if(!!options.originalPath, (qb) =>
@@ -510,6 +547,7 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
     .$if(!!options.description, (qb) =>
       qb
         .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        .$call(vaultAssetFilter('asset_exif.assetId'))
         .where(sql`f_unaccent(asset_exif.description)`, 'ilike', sql`'%' || f_unaccent(${options.description}) || '%'`),
     )
     .$if(!!options.ocr, (qb) =>
@@ -525,6 +563,7 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
         const exists = eb.exists((eb) =>
           eb
             .selectFrom('asset_file')
+            .$call(vaultAssetFilter('asset_file.assetId'))
             .whereRef('assetId', '=', 'asset.id')
             .where('type', '=', AssetFileType.EncodedVideo),
         );
@@ -535,7 +574,16 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
       qb.where('asset.livePhotoVideoId', options.isMotion ? 'is not' : 'is', null),
     )
     .$if(!!options.isNotInAlbum && (!options.albumIds || options.albumIds.length === 0), (qb) =>
-      qb.where((eb) => eb.not(eb.exists((eb) => eb.selectFrom('album_asset').whereRef('assetId', '=', 'asset.id')))),
+      qb.where((eb) =>
+        eb.not(
+          eb.exists((eb) =>
+            eb
+              .selectFrom('album_asset')
+              .$call(vaultAssetFilter('album_asset.assetId'))
+              .whereRef('assetId', '=', 'asset.id'),
+          ),
+        ),
+      ),
     )
     .$if(options.withStacked === false, (qb) => qb.where('asset.stackId', 'is', null))
     .$if(!!options.withExif, withExifInner)
@@ -548,17 +596,24 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
 type AssetExpressionBuilder = ExpressionBuilder<DB, 'asset' | 'asset_exif'>;
 
 const albumAssets = (eb: AssetExpressionBuilder) =>
-  eb.selectFrom('album_asset').whereRef('album_asset.assetId', '=', 'asset.id');
+  eb
+    .selectFrom('album_asset')
+    .$call(vaultAssetFilter('album_asset.assetId'))
+    .whereRef('album_asset.assetId', '=', 'asset.id');
 
 const visibleFaces = (eb: AssetExpressionBuilder) =>
   eb
     .selectFrom('asset_face')
+    .$call(vaultAssetFilter('asset_face.assetId'))
     .whereRef('asset_face.assetId', '=', 'asset.id')
     .where('asset_face.deletedAt', 'is', null)
     .where('asset_face.isVisible', '=', true);
 
 const tagAssets = (eb: AssetExpressionBuilder) =>
-  eb.selectFrom('tag_asset').whereRef('tag_asset.assetId', '=', 'asset.id');
+  eb
+    .selectFrom('tag_asset')
+    .$call(vaultAssetFilter('tag_asset.assetId'))
+    .whereRef('tag_asset.assetId', '=', 'asset.id');
 
 // shared any/all/none mechanics; `matchesAll` only receives deduplicated multi-id lists,
 // so its `count(distinct id) = ids.length` check stays satisfiable
@@ -716,6 +771,7 @@ function checksumPredicates(eb: AssetExpressionBuilder, filter: StringFilter = {
 const encodedVideoFiles = (eb: AssetExpressionBuilder) =>
   eb
     .selectFrom('asset_file')
+    .$call(vaultAssetFilter('asset_file.assetId'))
     .whereRef('asset_file.assetId', '=', 'asset.id')
     .where('asset_file.type', '=', AssetFileType.EncodedVideo);
 
@@ -807,8 +863,10 @@ export function searchAssetBuilder(kysely: Kysely<DB>, options: AssetSearchBuild
     kysely
       .withPlugin(joinDeduplicationPlugin)
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       // postgres eliminates the left join when no exif column is referenced, so unused joins are free
       .leftJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .$if(!!options.withExif, (qb) => qb.select(selectExifInfo))
       .$if(scopeGlobally, (qb) => qb.where(ownershipPredicate))
       .where((eb) =>

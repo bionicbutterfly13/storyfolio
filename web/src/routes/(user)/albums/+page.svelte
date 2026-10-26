@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { vaultStatus } from '$lib/services/vault.service';
+  import { Icon } from '@immich/ui';
+  import { mdiLockOutline } from '@mdi/js';
   import { scrollMemory } from '$lib/actions/scroll-memory';
   import AlbumsControls from './AlbumsControls.svelte';
   import Albums from '$lib/components/album-page/AlbumsList.svelte';
@@ -24,8 +27,19 @@
 
 <UserPageLayout title={data.meta.title} use={[[scrollMemory, { routeStartsWith: Route.albums() }]]}>
   {#snippet buttons()}
-    <div class="flex place-items-center gap-2">
+    <div class="group flex place-items-center gap-2">
       <AlbumsControls {albumGroups} bind:searchQuery />
+      {#if $vaultStatus}
+        <a
+          href="/hidden-galleries"
+          aria-label={$t('vault.title')}
+          title={$t('vault.title')}
+          data-sveltekit-preload-data="off"
+          class="rounded-lg p-3 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2"
+        >
+          <Icon icon={mdiLockOutline} size="20" />
+        </a>
+      {/if}
     </div>
   {/snippet}
 
