@@ -16,6 +16,7 @@
   import { notificationManager } from '$lib/stores/notification-manager.svelte';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
   import { ActionButton, Button, IconButton, Logo } from '@immich/ui';
+  import FilteredUploadSwitch from '../FilteredUploadSwitch.svelte';
   import { mdiBellBadge, mdiBellOutline, mdiMagnify, mdiMenu, mdiTrayArrowUp } from '@mdi/js';
   import { onMount } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -123,6 +124,8 @@
             icon={mdiTrayArrowUp}
             class="lg:hidden"
           />
+          <!-- Fork: filtered upload switch -->
+          <FilteredUploadSwitch showLabel={!mediaQueryManager.maxMd} class="me-2" />
         {/if}
 
         <ThemeButton />

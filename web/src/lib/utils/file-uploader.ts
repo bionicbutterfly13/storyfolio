@@ -3,20 +3,35 @@ import {
   AssetUploadAction,
   AssetVisibility,
   checkBulkUpload,
+  classifyAssetUpload,
   getBaseUrl,
+  replaceAssetFile,
+  updateAsset,
   type AssetMediaResponseDto,
 } from '@immich/sdk';
-import { toastManager } from '@immich/ui';
+import { modalManager, toastManager } from '@immich/ui';
 import { tick } from 'svelte';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { uploadManager } from '$lib/managers/upload-manager.svelte';
+import FilteredUploadReviewModal from '$lib/modals/FilteredUploadReviewModal.svelte';
 import { addAssetsToAlbums } from '$lib/services/album.service';
+import { filteredUploadEnabled } from '$lib/stores/filtered-upload.store';
 import { uploadAssetsStore } from '$lib/stores/upload';
 import { UploadState } from '$lib/types';
 import { uploadRequest } from '$lib/utils';
 import { ExecutorQueue } from '$lib/utils/executor-queue';
+import {
+  createFilteredUploadSession,
+  FilteredUploadAction,
+  FilteredUploadReviewChoice,
+  formatFileNames,
+  getFilteredUploadAction,
+  getUnresolvedMotionMissing,
+  type FilteredUploadReviewDecision,
+  type FilteredUploadSession,
+} from '$lib/utils/filtered-upload';
 import { asQueryString } from '$lib/utils/shared-links';
 import { handleError } from './handle-error';
 
@@ -89,6 +104,8 @@ export const fileUploadHandler = async ({
   isLockedAssets = false,
 }: FileUploadHandlerParams): Promise<string[]> => {
   const extensions = uploadManager.getExtensions();
+  // Fork: filtered upload. Off (default) keeps the upstream flow untouched.
+  const session = get(filteredUploadEnabled) && !authManager.isSharedLink ? createFilteredUploadSession() : undefined;
   const promises = [];
   for (const file of files) {
     const name = file.name.toLowerCase();
@@ -96,7 +113,11 @@ export const fileUploadHandler = async ({
       const deviceAssetId = getDeviceAssetId(file);
       uploadAssetsStore.addItem({ id: deviceAssetId, file, albumId });
       promises.push(
-        uploadExecutionQueue.addTask(() => fileUploader({ deviceAssetId, assetFile: file, albumId, isLockedAssets })),
+        uploadExecutionQueue.addTask(() =>
+          session
+            ? filteredFileUploader({ deviceAssetId, assetFile: file, albumId, isLockedAssets, session })
+            : fileUploader({ deviceAssetId, assetFile: file, albumId, isLockedAssets }),
+        ),
       );
     } else {
       toastManager.warning(get(t)('unsupported_file_type', { values: { file: file.name, type: file.type } }), {
@@ -106,6 +127,9 @@ export const fileUploadHandler = async ({
   }
 
   const results = await Promise.all(promises);
+  if (session) {
+    results.push(...(await finishFilteredUpload(session, { albumId, isLockedAssets })));
+  }
   return results.filter((result): result is string => !!result);
 };
 
@@ -250,4 +274,213 @@ async function fileUploader({
     uploadAssetsStore.updateItem(deviceAssetId, { state: UploadState.ERROR, error: errorMessage });
     return;
   }
+}
+
+// Fork: filtered upload (see .planning/specs/filtered-upload-SPEC.md)
+type FilteredFileUploaderParams = FileUploaderParams & { session: FilteredUploadSession };
+
+const finishFilteredItem = (deviceAssetId: string, message: string) => {
+  uploadAssetsStore.updateItem(deviceAssetId, { state: UploadState.DONE, message });
+  setTimeout(() => uploadAssetsStore.removeItem(deviceAssetId), 1000);
+};
+
+const linkLivePhoto = async (session: FilteredUploadSession, name: string, stillAssetId: string, videoId: string) => {
+  try {
+    await updateAsset({ id: stillAssetId, updateAssetDto: { livePhotoVideoId: videoId } });
+    session.livePhotosLinked.push({ name, stillAssetId });
+  } catch (error) {
+    handleError(error, get(t)('errors.unable_to_link_motion_video'));
+  }
+};
+
+async function filteredFileUploader({
+  assetFile,
+  deviceAssetId,
+  albumId,
+  isLockedAssets = false,
+  session,
+}: FilteredFileUploaderParams): Promise<string | undefined> {
+  const $t = get(t);
+  const wasInitiallyLoggedIn = !!authManager.authenticated;
+
+  uploadAssetsStore.markStarted(deviceAssetId);
+
+  try {
+    uploadAssetsStore.updateItem(deviceAssetId, { message: $t('filtered_upload_checking') });
+    const result = await classifyAssetUpload({
+      assetUploadClassifyDto: { assetData: assetFile, filename: assetFile.name },
+    });
+    const stillAssetId = result.livePhotoStillAssetId;
+
+    switch (getFilteredUploadAction(result)) {
+      case FilteredUploadAction.Skip: {
+        // Rule 1/2: not uploaded and NOT added to the target album.
+        session.skipped.push({ name: assetFile.name, classification: result.classification });
+        if (result.livePhotoMotionMissing) {
+          session.livePhotosMotionMissing.push({ name: assetFile.name, assetId: result.assetId });
+        }
+        if (stillAssetId && result.assetId && result.isOwner !== false) {
+          // The motion clip is already in the library but detached: attach it to its still.
+          await linkLivePhoto(session, assetFile.name, stillAssetId, result.assetId);
+        }
+        finishFilteredItem(deviceAssetId, $t('filtered_upload_skipped'));
+        return;
+      }
+
+      case FilteredUploadAction.Replace: {
+        // Rule 3: swap the file of the matched asset; album membership is left unchanged.
+        uploadAssetsStore.updateItem(deviceAssetId, { message: $t('filtered_upload_replacing') });
+        await replaceAssetFile({
+          id: result.assetId!,
+          assetReplaceDto: { assetData: assetFile, filename: assetFile.name },
+        });
+        session.replaced.push(assetFile.name);
+        uploadAssetsStore.track('success');
+        finishFilteredItem(deviceAssetId, $t('filtered_upload_replaced_item'));
+        return result.assetId;
+      }
+
+      case FilteredUploadAction.Review: {
+        session.deferred.push({ id: deviceAssetId, file: assetFile, result });
+        finishFilteredItem(deviceAssetId, $t('filtered_upload_waiting_review'));
+        return;
+      }
+
+      default: {
+        // Rule 5: new. A live photo clip for an existing still is attached instead of added to the album.
+        const id = await fileUploader({
+          assetFile,
+          deviceAssetId,
+          albumId: stillAssetId ? undefined : albumId,
+          isLockedAssets,
+        });
+        if (id && stillAssetId) {
+          await linkLivePhoto(session, assetFile.name, stillAssetId, id);
+        }
+        return id;
+      }
+    }
+  } catch (error) {
+    if (wasInitiallyLoggedIn && !authManager.authenticated) {
+      return;
+    }
+
+    const errorMessage = handleError(error, $t('errors.unable_to_upload_file'));
+    uploadAssetsStore.track('error');
+    uploadAssetsStore.updateItem(deviceAssetId, { state: UploadState.ERROR, error: errorMessage });
+    return;
+  }
+}
+
+async function replaceUploader(deviceAssetId: string, assetFile: File, assetId: string) {
+  const $t = get(t);
+  uploadAssetsStore.markStarted(deviceAssetId);
+  try {
+    uploadAssetsStore.updateItem(deviceAssetId, { message: $t('filtered_upload_replacing') });
+    await replaceAssetFile({ id: assetId, assetReplaceDto: { assetData: assetFile, filename: assetFile.name } });
+    uploadAssetsStore.track('success');
+    finishFilteredItem(deviceAssetId, $t('filtered_upload_replaced_item'));
+    return assetId;
+  } catch (error) {
+    const errorMessage = handleError(error, $t('errors.unable_to_upload_file'));
+    uploadAssetsStore.track('error');
+    uploadAssetsStore.updateItem(deviceAssetId, { state: UploadState.ERROR, error: errorMessage });
+  }
+}
+
+export const notifyFilteredUploadSummary = (session: FilteredUploadSession) => {
+  const $t = get(t);
+  const more = (count: number) => $t('filtered_upload_and_more', { values: { count } });
+  const motionMissing = getUnresolvedMotionMissing(session);
+
+  const lines: string[] = [];
+  if (session.skipped.length > 0) {
+    lines.push(
+      formatFileNames(
+        session.skipped.map(({ name }) => name),
+        more,
+      ),
+    );
+  }
+  if (session.replaced.length > 0) {
+    lines.push($t('filtered_upload_replaced', { values: { count: session.replaced.length } }));
+  }
+  if (session.livePhotosLinked.length > 0) {
+    lines.push($t('filtered_upload_live_photo_linked', { values: { count: session.livePhotosLinked.length } }));
+  }
+  if (motionMissing.length > 0) {
+    lines.push(
+      $t('filtered_upload_live_photo_motion_missing', {
+        values: {
+          names: formatFileNames(
+            motionMissing.map(({ name }) => name),
+            more,
+          ),
+        },
+      }),
+    );
+  }
+
+  if (lines.length === 0) {
+    return;
+  }
+
+  toastManager.warning(
+    {
+      title: $t('filtered_upload_skipped_title', { values: { count: session.skipped.length } }),
+      description: lines.join('. '),
+    },
+    { timeout: 30_000 },
+  );
+};
+
+export const applyFilteredUploadDecisions = async (
+  decisions: FilteredUploadReviewDecision[],
+  { albumId, isLockedAssets = false }: { albumId?: string; isLockedAssets?: boolean },
+) => {
+  const promises: Promise<string | undefined>[] = [];
+  for (const { item, choice } of decisions) {
+    const { id: deviceAssetId, file, result } = item;
+    switch (choice) {
+      case FilteredUploadReviewChoice.KeepBoth: {
+        uploadAssetsStore.addItem({ id: deviceAssetId, file, albumId });
+        promises.push(
+          uploadExecutionQueue.addTask(() => fileUploader({ deviceAssetId, assetFile: file, albumId, isLockedAssets })),
+        );
+        break;
+      }
+
+      case FilteredUploadReviewChoice.Replace: {
+        if (!result.canReplace || !result.assetId) {
+          break;
+        }
+        const assetId = result.assetId;
+        uploadAssetsStore.addItem({ id: deviceAssetId, file, albumId });
+        promises.push(uploadExecutionQueue.addTask(() => replaceUploader(deviceAssetId, file, assetId)));
+        break;
+      }
+
+      default: {
+        // Cancel: dropped silently, nothing stored, no notification.
+        break;
+      }
+    }
+  }
+
+  const results = await Promise.all(promises);
+  return results.filter((result): result is string => !!result);
+};
+
+async function finishFilteredUpload(
+  session: FilteredUploadSession,
+  options: { albumId?: string; isLockedAssets?: boolean },
+): Promise<string[]> {
+  notifyFilteredUploadSummary(session);
+
+  if (session.deferred.length === 0) {
+    return [];
+  }
+
+  const decisions = await modalManager.show(FilteredUploadReviewModal, { items: session.deferred });
+  return applyFilteredUploadDecisions(decisions ?? [], options);
 }

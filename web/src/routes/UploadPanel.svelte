@@ -1,4 +1,5 @@
 <script lang="ts">
+  import FilteredUploadSwitch from '$lib/components/shared-components/FilteredUploadSwitch.svelte';
   import { locale } from '$lib/stores/preferences.store';
   import { uploadAssetsStore } from '$lib/stores/upload';
   import { uploadExecutionQueue } from '$lib/utils/file-uploader';
@@ -111,6 +112,8 @@
             {/if}
           </div>
         </div>
+        <!-- Fork: filtered upload switch -->
+        <FilteredUploadSwitch class="mb-4" />
         {#if showOptions}
           <div class="mb-4 max-h-100 immich-scrollbar overflow-y-auto rounded-lg">
             <div class="flex h-6.5 place-items-center gap-1">
