@@ -1,6 +1,6 @@
 import { AssetEditAction, MirrorAxis } from '@immich/sdk';
 import type { EditActions } from '$lib/managers/edit/edit-manager.svelte';
-import { buildAffineFromEdits, normalizeTransformEdits } from '$lib/utils/editor';
+import { addRotationToEdits, buildAffineFromEdits, normalizeTransformEdits } from '$lib/utils/editor';
 
 type NormalizedParameters = {
   rotation: number;
@@ -323,4 +323,44 @@ describe('edit normalization', () => {
 
     expect(compareEditAffines(normalizedEdits, edits)).toBe(true);
   });
+});
+
+describe('addRotationToEdits', () => {
+  const crop = { action: AssetEditAction.Crop, parameters: { x: 10, y: 20, width: 300, height: 200 } };
+  const rotate = (angle: number) => ({ action: AssetEditAction.Rotate, parameters: { angle } });
+  const mirror = (axis: MirrorAxis) => ({ action: AssetEditAction.Mirror, parameters: { axis } });
+
+  it('should add a rotation to an unedited asset', () => {
+    expect(addRotationToEdits([], 90)).toEqual([rotate(90)]);
+  });
+
+  it('should rotate counterclockwise as 270°', () => {
+    expect(addRotationToEdits([], -90)).toEqual([rotate(270)]);
+  });
+
+  it('should drop the rotation when it returns to 0°', () => {
+    expect(addRotationToEdits([rotate(270)], 90)).toEqual([]);
+  });
+
+  it('should keep the crop first and strip response ids', () => {
+    expect(addRotationToEdits([{ id: 'edit-1', ...crop } as never, rotate(90)], 90)).toEqual([crop, rotate(180)]);
+  });
+
+  it('should keep mirrors before the rotation', () => {
+    expect(addRotationToEdits([mirror(MirrorAxis.Vertical)], 90)).toEqual([mirror(MirrorAxis.Vertical), rotate(90)]);
+  });
+
+  for (const edits of [
+    [rotate(90)],
+    [mirror(MirrorAxis.Horizontal)],
+    [mirror(MirrorAxis.Vertical), rotate(270)],
+    [mirror(MirrorAxis.Horizontal), mirror(MirrorAxis.Vertical), rotate(180)],
+  ]) {
+    for (const angle of [90, -90]) {
+      it(`should match appending a ${angle}° rotation to ${JSON.stringify(edits)}`, () => {
+        const expected = [...edits, rotate((angle + 360) % 360)];
+        expect(compareEditAffines(addRotationToEdits(edits, angle), expected)).toBe(true);
+      });
+    }
+  }
 });

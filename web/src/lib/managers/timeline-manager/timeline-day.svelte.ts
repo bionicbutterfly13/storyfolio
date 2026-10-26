@@ -140,7 +140,12 @@ export class TimelineDay {
       }
 
       const oldTime = { ...getOrderingDate(asset, this.orderBy) };
+      const oldRatio = asset.ratio;
       const callbackResult = callback(asset);
+      // An edit such as a rotation changes the aspect ratio
+      if (asset.ratio !== oldRatio) {
+        changedGeometry = true;
+      }
       let remove = (callbackResult as { remove?: boolean } | undefined)?.remove ?? false;
       const newTime = getOrderingDate(asset, this.orderBy);
       if (oldTime.year !== newTime.year || oldTime.month !== newTime.month || oldTime.day !== newTime.day) {

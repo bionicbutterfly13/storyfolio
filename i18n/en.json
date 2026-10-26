@@ -1881,6 +1881,8 @@
   "role_viewer": "Viewer",
   "rotate_api_key_prompt": "Are you sure you want to rotate this API key? The current key will stop working immediately.",
   "rotate_key": "Rotate key",
+  "rotate_skipped_count": "{count, plural, one {# item} other {# items}} could not be rotated",
+  "rotated_assets_count": "Rotated {count, plural, one {# item} other {# items}}",
   "running": "Running",
   "save": "Save",
   "saved": "Saved",
