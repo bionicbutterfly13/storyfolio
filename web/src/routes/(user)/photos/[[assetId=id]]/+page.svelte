@@ -121,6 +121,7 @@
     <ActionButton action={Actions.CreateSharedLink} />
     <SelectAllAssets {timelineManager} assetInteraction={assetMultiSelectManager} />
     <ActionButton action={Actions.AddToAlbum} />
+    <ActionButton action={Actions.FindSimilar} />
 
     {#if assetMultiSelectManager.isAllUserOwned}
       <FavoriteAction

@@ -55,6 +55,7 @@ import {
   withTags,
 } from 'src/utils/database.js';
 import { globToPostgresRegex } from 'src/utils/misc.js';
+import { vaultAssetFilter, vaultAssetMutationFilter } from 'src/utils/vault-access.js';
 
 export type AssetStats = Record<AssetType, number>;
 
@@ -318,6 +319,7 @@ export class AssetRepository {
 
     await this.db
       .updateTable('asset_exif')
+      .$call(vaultAssetMutationFilter('asset_exif.assetId'))
       .set((eb) => ({
         ...options,
         lockedProperties: distinctLocked(eb, Object.keys(options) as LockableProperty[]),
@@ -331,6 +333,7 @@ export class AssetRepository {
   updateDateTimeOriginal(ids: string[], delta?: number, timeZone?: string) {
     return this.db
       .updateTable('asset_exif')
+      .$call(vaultAssetMutationFilter('asset_exif.assetId'))
       .set((eb) => ({
         dateTimeOriginal: sql`"dateTimeOriginal" + ${(delta ?? 0) + ' minute'}::interval`,
         timeZone,
@@ -345,6 +348,7 @@ export class AssetRepository {
   unlockProperties(assetId: string, properties: LockableProperty[]) {
     return this.db
       .updateTable('asset_exif')
+      .$call(vaultAssetMutationFilter('asset_exif.assetId'))
       .where('assetId', '=', assetId)
       .set((eb) => ({
         lockedProperties: sql`nullif(array(select distinct property from unnest(${eb.ref('asset_exif.lockedProperties')}) property where not property = any(${properties})), '{}')`,
@@ -381,6 +385,7 @@ export class AssetRepository {
   getMetadata(assetId: string) {
     return this.db
       .selectFrom('asset_metadata')
+      .$call(vaultAssetFilter('asset_metadata.assetId'))
       .select(['key', 'value', 'updatedAt'])
       .where('assetId', '=', assetId)
       .execute();
@@ -420,6 +425,7 @@ export class AssetRepository {
   getMetadataByKey(assetId: string, key: string) {
     return this.db
       .selectFrom('asset_metadata')
+      .$call(vaultAssetFilter('asset_metadata.assetId'))
       .select(['key', 'value', 'updatedAt'])
       .where('assetId', '=', assetId)
       .where('key', '=', key)
@@ -428,7 +434,12 @@ export class AssetRepository {
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   async deleteMetadataByKey(id: string, key: string) {
-    await this.db.deleteFrom('asset_metadata').where('assetId', '=', id).where('key', '=', key).execute();
+    await this.db
+      .deleteFrom('asset_metadata')
+      .$call(vaultAssetMutationFilter('asset_metadata.assetId'))
+      .where('assetId', '=', id)
+      .where('key', '=', key)
+      .execute();
   }
 
   @GenerateSql({ params: [[{ assetId: DummyValue.UUID, key: DummyValue.STRING }]] })
@@ -439,7 +450,12 @@ export class AssetRepository {
 
     await this.db.transaction().execute(async (tx) => {
       for (const { assetId, key } of items) {
-        await tx.deleteFrom('asset_metadata').where('assetId', '=', assetId).where('key', '=', key).execute();
+        await tx
+          .deleteFrom('asset_metadata')
+          .$call(vaultAssetMutationFilter('asset_metadata.assetId'))
+          .where('assetId', '=', assetId)
+          .where('key', '=', key)
+          .execute();
       }
     });
   }
@@ -479,6 +495,7 @@ export class AssetRepository {
             (qb) =>
               qb
                 .selectFrom('asset')
+                .$call(vaultAssetFilter('asset.id'))
                 .select(['asset.id', 'asset.localDateTime'])
                 .innerJoin('asset_job_status', 'asset.id', 'asset_job_status.assetId')
                 .where(sql`(asset."localDateTime" at time zone 'UTC')::date`, '=', sql`today.date`)
@@ -488,6 +505,7 @@ export class AssetRepository {
                   eb.exists((qb) =>
                     qb
                       .selectFrom('asset_file')
+                      .$call(vaultAssetFilter('asset_file.assetId'))
                       .whereRef('assetId', '=', 'asset.id')
                       .where('asset_file.type', '=', AssetFileType.Preview),
                   ),
@@ -511,7 +529,12 @@ export class AssetRepository {
   @GenerateSql({ params: [[DummyValue.UUID]] })
   @ChunkedArray()
   getByIds(ids: string[]) {
-    return this.db.selectFrom('asset').selectAll('asset').where('asset.id', '=', anyUuid(ids)).execute();
+    return this.db
+      .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
+      .selectAll('asset')
+      .where('asset.id', '=', anyUuid(ids))
+      .execute();
   }
 
   @GenerateSql({ params: [[DummyValue.UUID]] })
@@ -519,6 +542,7 @@ export class AssetRepository {
   getByIdsWithAllRelationsButStacks(ids: string[], viewingUserId?: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .selectAll('asset')
       .select(withFacesAndPeople({ viewingUserId }))
       .select(withTags)
@@ -529,13 +553,18 @@ export class AssetRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async deleteAll(ownerId: string): Promise<void> {
-    await this.db.deleteFrom('asset').where('ownerId', '=', ownerId).execute();
+    await this.db
+      .deleteFrom('asset')
+      .$call(vaultAssetMutationFilter('asset.id'))
+      .where('ownerId', '=', ownerId)
+      .execute();
   }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
   getByLibraryIdAndOriginalPath(libraryId: string, originalPath: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .selectAll('asset')
       .where('libraryId', '=', asUuid(libraryId))
       .where('originalPath', '=', originalPath)
@@ -547,6 +576,7 @@ export class AssetRepository {
   async getLivePhotoCount(motionId: string): Promise<number> {
     const [{ count }] = await this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .where('livePhotoVideoId', '=', asUuid(motionId))
       .execute();
@@ -555,13 +585,19 @@ export class AssetRepository {
 
   @GenerateSql()
   getFileSamples() {
-    return this.db.selectFrom('asset_file').select(['assetId', 'path']).limit(sql.lit(3)).execute();
+    return this.db
+      .selectFrom('asset_file')
+      .$call(vaultAssetFilter('asset_file.assetId'))
+      .select(['assetId', 'path'])
+      .limit(sql.lit(3))
+      .execute();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
   getForCopy(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['id', 'stackId', 'originalPath', 'isFavorite'])
       .select(withFiles)
       .where('id', '=', asUuid(id))
@@ -576,6 +612,7 @@ export class AssetRepository {
   ) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .selectAll('asset')
       .where('asset.id', '=', asUuid(id))
       .$if(!!exifInfo, withExif)
@@ -590,6 +627,7 @@ export class AssetRepository {
       .$if(!!stack, (qb) =>
         qb
           .leftJoin('stack', 'stack.id', 'asset.stackId')
+          .$call(vaultAssetFilter('stack.primaryAssetId'))
           .$if(!stack!.assets, (qb) =>
             qb.select((eb) => eb.fn.toJson(eb.table('stack')).$castTo<Stack | null>().as('stack')),
           )
@@ -599,6 +637,7 @@ export class AssetRepository {
                 (eb) =>
                   eb
                     .selectFrom('asset as stacked')
+                    .$call(vaultAssetFilter('stacked.id'))
                     .selectAll('stack')
                     .select(
                       sql<
@@ -629,11 +668,21 @@ export class AssetRepository {
     if (ids.length === 0) {
       return;
     }
-    await this.db.updateTable('asset').set(options).where('id', '=', anyUuid(ids)).execute();
+    await this.db
+      .updateTable('asset')
+      .$call(vaultAssetMutationFilter('asset.id'))
+      .set(options)
+      .where('id', '=', anyUuid(ids))
+      .execute();
   }
 
   async updateByLibraryId(libraryId: string, options: Updateable<AssetTable>): Promise<void> {
-    await this.db.updateTable('asset').set(options).where('libraryId', '=', asUuid(libraryId)).execute();
+    await this.db
+      .updateTable('asset')
+      .$call(vaultAssetMutationFilter('asset.id'))
+      .set(options)
+      .where('libraryId', '=', asUuid(libraryId))
+      .execute();
   }
 
   async update(asset: Updateable<AssetTable> & { id: string }) {
@@ -641,8 +690,16 @@ export class AssetRepository {
     delete value.id;
     if (!isEmpty(value)) {
       return this.db
-        .with('asset', (qb) => qb.updateTable('asset').set(asset).where('id', '=', asUuid(asset.id)).returningAll())
+        .with('asset', (qb) =>
+          qb
+            .updateTable('asset')
+            .$call(vaultAssetMutationFilter('asset.id'))
+            .set(asset)
+            .where('id', '=', asUuid(asset.id))
+            .returningAll(),
+        )
         .selectFrom('asset')
+        .$call(vaultAssetFilter('asset.id'))
         .selectAll('asset')
         .$call(withExif)
         .$call((qb) => qb.select(withFaces))
@@ -654,13 +711,18 @@ export class AssetRepository {
   }
 
   async remove(asset: { id: string }): Promise<void> {
-    await this.db.deleteFrom('asset').where('id', '=', asUuid(asset.id)).execute();
+    await this.db
+      .deleteFrom('asset')
+      .$call(vaultAssetMutationFilter('asset.id'))
+      .where('id', '=', asUuid(asset.id))
+      .execute();
   }
 
   @GenerateSql({ params: [{ ownerId: DummyValue.UUID, libraryId: DummyValue.UUID, checksum: DummyValue.BUFFER }] })
   getByChecksum({ ownerId, libraryId, checksum }: AssetGetByChecksumOptions) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .selectAll('asset')
       .where('ownerId', '=', asUuid(ownerId))
       .where('checksum', '=', checksum)
@@ -673,6 +735,7 @@ export class AssetRepository {
   getByChecksums(userId: string, checksums: Buffer[]) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['id', 'checksum', 'deletedAt'])
       .where('ownerId', '=', asUuid(userId))
       .where('checksum', 'in', checksums)
@@ -683,6 +746,7 @@ export class AssetRepository {
   async getUploadAssetIdByChecksum(ownerId: string, checksum: Buffer): Promise<string | undefined> {
     const asset = await this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select('id')
       .where('ownerId', '=', asUuid(ownerId))
       .where('checksum', '=', checksum)
@@ -697,8 +761,10 @@ export class AssetRepository {
     const { ownerId, otherAssetId, livePhotoCID, type } = options;
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.id', 'asset.ownerId'])
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .where('id', '!=', asUuid(otherAssetId))
       .where('ownerId', '=', asUuid(ownerId))
       .where('type', '=', type)
@@ -710,6 +776,7 @@ export class AssetRepository {
   getStatistics(ownerId: string, { visibility, isFavorite, isTrashed }: AssetStatsOptions): Promise<AssetStats> {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Audio).as(AssetType.Audio))
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Image).as(AssetType.Image))
       .select((eb) => eb.fn.countAll<number>().filterWhere('type', '=', AssetType.Video).as(AssetType.Video))
@@ -738,6 +805,7 @@ export class AssetRepository {
 
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(date.as('date'))
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .where('ownerId', '=', asUuid(ownerId))
@@ -755,6 +823,7 @@ export class AssetRepository {
       .with('asset', (qb) =>
         qb
           .selectFrom('asset')
+          .$call(vaultAssetFilter('asset.id'))
           .select(truncatedDate<Date>(options.orderBy).as('timeBucket'))
           .$if(!!options.isTrashed, (qb) => qb.where('asset.status', '!=', AssetStatus.Deleted))
           .where('asset.deletedAt', options.isTrashed ? 'is not' : 'is', null)
@@ -764,6 +833,7 @@ export class AssetRepository {
 
             const withBoundingCircle = qb
               .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+              .$call(vaultAssetFilter('asset_exif.assetId'))
               .where(
                 sql`earth_box(ll_to_earth_public(${circle.centerLatitude}, ${circle.centerLongitude}), ${circle.radius})`,
                 '@>',
@@ -777,6 +847,7 @@ export class AssetRepository {
           .$if(!!options.albumId, (qb) =>
             qb
               .innerJoin('album_asset', 'asset.id', 'album_asset.assetId')
+              .$call(vaultAssetFilter('album_asset.assetId'))
               .where('album_asset.albumId', '=', asUuid(options.albumId!)),
           )
           .$if(!!options.personId, (qb) => hasPeople(qb, [options.personId!]))
@@ -785,6 +856,7 @@ export class AssetRepository {
               .leftJoin('stack', (join) =>
                 join.onRef('stack.id', '=', 'asset.stackId').onRef('stack.primaryAssetId', '=', 'asset.id'),
               )
+              .$call(vaultAssetFilter('stack.primaryAssetId'))
               .where((eb) => eb.or([eb('asset.stackId', 'is', null), eb(eb.table('stack'), 'is not', null)])),
           )
           .$if(!!options.userIds, (qb) =>
@@ -818,7 +890,9 @@ export class AssetRepository {
       .with('cte', (qb) =>
         qb
           .selectFrom('asset')
+          .$call(vaultAssetFilter('asset.id'))
           .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+          .$call(vaultAssetFilter('asset_exif.assetId'))
           .select((eb) => [
             'asset.duration',
             'asset.id',
@@ -873,6 +947,7 @@ export class AssetRepository {
               eb.exists(
                 eb
                   .selectFrom('album_asset')
+                  .$call(vaultAssetFilter('album_asset.assetId'))
                   .whereRef('album_asset.assetId', '=', 'asset.id')
                   .where('album_asset.albumId', '=', asUuid(options.albumId!)),
               ),
@@ -893,6 +968,7 @@ export class AssetRepository {
                   eb.exists(
                     eb
                       .selectFrom('stack')
+                      .$call(vaultAssetFilter('stack.primaryAssetId'))
                       .whereRef('stack.id', '=', 'asset.stackId')
                       .whereRef('stack.primaryAssetId', '!=', 'asset.id'),
                   ),
@@ -902,6 +978,7 @@ export class AssetRepository {
                 (eb) =>
                   eb
                     .selectFrom('asset as stacked')
+                    .$call(vaultAssetFilter('stacked.id'))
                     .select(sql`array[stacked."stackId"::text, count('stacked')::text]`.as('stack'))
                     .whereRef('stacked.stackId', '=', 'asset.stackId')
                     .where('stacked.deletedAt', 'is', null)
@@ -976,13 +1053,16 @@ export class AssetRepository {
       .with('cities', (qb) =>
         qb
           .selectFrom('asset_exif')
+          .$call(vaultAssetFilter('asset_exif.assetId'))
           .select('city')
           .where('city', 'is not', null)
           .groupBy('city')
           .having((eb) => eb.fn('count', [eb.ref('assetId')]), '>=', minAssetsPerField),
       )
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .innerJoin('cities', 'asset_exif.city', 'cities.city')
       .distinctOn('asset_exif.city')
       .select(['assetId as data', 'asset_exif.city as value'])
@@ -1001,6 +1081,7 @@ export class AssetRepository {
   async getRecentlyCreatedAssetIds(ownerId: string, maxAssets: number) {
     const items = await this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['id as data', 'createdAt as value'])
       .where('ownerId', '=', asUuid(ownerId))
       .where('asset.visibility', '=', AssetVisibility.Timeline)
@@ -1064,6 +1145,7 @@ export class AssetRepository {
   }): Promise<void> {
     await this.db
       .deleteFrom('asset_file')
+      .$call(vaultAssetMutationFilter('asset_file.assetId'))
       .where('assetId', '=', asUuid(assetId))
       .where('type', '=', type)
       .$if(edited !== undefined, (qb) => qb.where('isEdited', '=', edited!))
@@ -1077,6 +1159,7 @@ export class AssetRepository {
 
     await this.db
       .deleteFrom('asset_file')
+      .$call(vaultAssetMutationFilter('asset_file.assetId'))
       .where('id', '=', anyUuid(files.map((file) => file.id)))
       .execute();
   }
@@ -1092,6 +1175,7 @@ export class AssetRepository {
 
     return this.db
       .updateTable('asset')
+      .$call(vaultAssetMutationFilter('asset.id'))
       .set({
         isOffline: true,
         deletedAt: new Date(),
@@ -1118,6 +1202,7 @@ export class AssetRepository {
           eb.exists(
             this.db
               .selectFrom('asset')
+              .$call(vaultAssetFilter('asset.id'))
               .select('originalPath')
               .whereRef('asset.originalPath', '=', eb.ref('path'))
               .where('libraryId', '=', asUuid(libraryId))
@@ -1133,6 +1218,7 @@ export class AssetRepository {
   async getLibraryAssetCount(libraryId: string): Promise<number> {
     const { count } = await this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .where('libraryId', '=', asUuid(libraryId))
       .executeTakeFirstOrThrow();
@@ -1143,6 +1229,7 @@ export class AssetRepository {
   private buildGetForOriginal(ids: string[], isEdited: boolean) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select('asset.id')
       .select('originalFileName')
       .where('asset.id', 'in', ids)
@@ -1154,6 +1241,7 @@ export class AssetRepository {
               .on('asset_file.isEdited', '=', true)
               .on('asset_file.type', '=', AssetFileType.FullSize),
           )
+          .$call(vaultAssetFilter('asset_file.assetId'))
           .select('asset_file.path as editedPath'),
       )
       .select('originalPath');
@@ -1173,10 +1261,12 @@ export class AssetRepository {
   async getForThumbnail(id: string, type: AssetFileType, isEdited: boolean) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.id', '=', id)
       .leftJoin('asset_file', (join) =>
         join.onRef('asset.id', '=', 'asset_file.assetId').on('asset_file.type', '=', type),
       )
+      .$call(vaultAssetFilter('asset_file.assetId'))
       .select(['asset.originalPath', 'asset.originalFileName', 'asset_file.path as path'])
       .orderBy('asset_file.isEdited', isEdited ? 'desc' : 'asc')
       .executeTakeFirstOrThrow();
@@ -1186,6 +1276,7 @@ export class AssetRepository {
   async getForVideo(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.originalPath'])
       .select((eb) => withFilePath(eb, AssetFileType.EncodedVideo).as('encodedVideoPath'))
       .where('asset.id', '=', id)
@@ -1197,9 +1288,11 @@ export class AssetRepository {
   async getForOcr(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.id', '=', id)
       .select(withEdits)
       .innerJoin('asset_exif', (join) => join.onRef('asset_exif.assetId', '=', 'asset.id'))
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select(['asset_exif.exifImageWidth', 'asset_exif.exifImageHeight', 'asset_exif.orientation'])
       .executeTakeFirst();
   }
@@ -1208,9 +1301,11 @@ export class AssetRepository {
   async getForEdit(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select(['asset.type', 'asset.livePhotoVideoId', 'asset.originalPath', 'asset.originalFileName'])
       .where('asset.id', '=', id)
       .innerJoin('asset_exif', (join) => join.onRef('asset_exif.assetId', '=', 'asset.id'))
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select([
         'asset_exif.exifImageWidth',
         'asset_exif.exifImageHeight',
@@ -1224,6 +1319,7 @@ export class AssetRepository {
   async getForMetadataExtractionTags(id: string) {
     return this.db
       .selectFrom('asset_exif')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select('asset_exif.tags')
       .where('asset_exif.assetId', '=', id)
       .executeTakeFirst();
@@ -1233,7 +1329,9 @@ export class AssetRepository {
   async getForFaces(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .innerJoin('asset_exif', (join) => join.onRef('asset_exif.assetId', '=', 'asset.id'))
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select(['asset_exif.exifImageHeight', 'asset_exif.exifImageWidth', 'asset_exif.orientation'])
       .select(withEdits)
       .where('asset.id', '=', id)
@@ -1244,12 +1342,14 @@ export class AssetRepository {
   async getForUpdateTags(id: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select((eb) =>
         jsonArrayFrom(
           eb
             .selectFrom('tag')
             .select('tag.value')
             .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
+            .$call(vaultAssetFilter('tag_asset.assetId'))
             .whereRef('asset.id', '=', 'tag_asset.assetId'),
         ).as('tags'),
       )

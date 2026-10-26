@@ -108,6 +108,9 @@ export const Route = {
     return `/search` + asQueryString({ query });
   },
 
+  // fork: find similar
+  findSimilar: (params?: { albumId?: string; ref?: string }) => '/find-similar' + asQueryString(params),
+
   // sharing
   sharing: () => '/sharing',
 

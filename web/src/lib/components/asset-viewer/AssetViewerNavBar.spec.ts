@@ -65,6 +65,10 @@ describe('AssetViewerNavBar component', () => {
 
       const { getByLabelText } = renderWithTooltips(AssetViewerNavBar, { asset, ...additionalProps });
       expect(getByLabelText('delete')).toBeInTheDocument();
+      const actions = getByLabelText('delete').closest('[data-testid="asset-viewer-navbar-actions"]')!;
+      expect(actions.querySelectorAll('button[aria-label="delete"]')).toHaveLength(1);
+      expect(actions.querySelector('button')).toHaveAttribute('aria-label', 'delete');
+      expect(actions.querySelector('button[aria-label="share"]')).not.toBeInTheDocument();
     });
   });
 });

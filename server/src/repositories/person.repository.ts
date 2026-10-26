@@ -23,6 +23,13 @@ import { PersonTable } from 'src/schema/tables/person.table.js';
 import { anyUuid, dummy, inSharedAlbum, removeUndefinedKeys, withFilePath } from 'src/utils/database.js';
 import { isLeapDayObserved } from 'src/utils/date.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
+import {
+  vaultAssetFilter,
+  vaultAssetMutationFilter,
+  vaultPersonFilter,
+  vaultPersonThumbnailPredicate,
+  withVaultPersonMutation,
+} from 'src/utils/vault-access.js';
 
 export interface PersonFilterOptions {
   sharedById?: string;
@@ -107,6 +114,7 @@ const withSharing = (userId: string) => (eb: ExpressionBuilder<DB, 'person'>) =>
   jsonArrayFrom(
     eb
       .selectFrom('person as other')
+      .$call(vaultPersonFilter('other'))
       .innerJoin('person_user', (join) =>
         join
           .onRef('person_user.personGroupId', '=', 'other.personGroupId')
@@ -171,6 +179,7 @@ const withPerson = ({ viewingUserId }: WithPersonOptions) => {
     jsonObjectFrom(
       eb
         .selectFrom('person')
+        .$call(vaultPersonFilter('person'))
         .selectAll('person')
         .select(withSharing(viewingUserId))
         .whereRef('person.personGroupId', '=', 'asset_face.personGroupId')
@@ -190,24 +199,32 @@ export class PersonRepository {
 
   @GenerateSql({ params: [{ oldPersonGroupId: DummyValue.UUID, newPersonGroupId: DummyValue.UUID }] })
   async reassignFaces({ oldPersonGroupId, faceIds, ownerId, newPersonGroupId }: UpdateFacesData): Promise<number> {
-    const result = await this.db
-      .updateTable('asset_face')
-      .from('asset')
-      .whereRef('asset_face.assetId', '=', 'asset.id')
-      .set({ personGroupId: newPersonGroupId })
-      .$if(!!oldPersonGroupId, (qb) => qb.where('asset_face.personGroupId', '=', oldPersonGroupId!))
-      .$if(!!faceIds, (qb) => qb.where('asset_face.id', 'in', faceIds!))
-      .$if(!!ownerId, (qb) => qb.where('asset.ownerId', '=', ownerId!))
-      .executeTakeFirst();
+    const result = await withVaultPersonMutation(
+      this.db,
+      [oldPersonGroupId, newPersonGroupId].flatMap((id) => (id ? [id] : [])),
+      ownerId,
+      (tx) =>
+        tx
+          .updateTable('asset_face')
+          .$call(vaultAssetMutationFilter('asset_face.assetId'))
+          .from('asset')
+          .whereRef('asset_face.assetId', '=', 'asset.id')
+          .set({ personGroupId: newPersonGroupId })
+          .$if(!!oldPersonGroupId, (qb) => qb.where('asset_face.personGroupId', '=', oldPersonGroupId!))
+          .$if(!!faceIds, (qb) => qb.where('asset_face.id', 'in', faceIds!))
+          .$if(!!ownerId, (qb) => qb.where('asset.ownerId', '=', ownerId!))
+          .executeTakeFirst(),
+    );
 
     return Number(result.numUpdatedRows ?? 0);
   }
 
   @GenerateSql({ params: [{ oldPersonGroupId: DummyValue.UUID, newPersonGroupId: DummyValue.UUID }] })
   updateGroupId({ oldPersonGroupId, ownerId, newPersonGroupId }: UpdateGroupIdData) {
-    return this.db.transaction().execute(async (trx) => {
+    return withVaultPersonMutation(this.db, [oldPersonGroupId, newPersonGroupId], ownerId, async (trx) => {
       await trx
         .updateTable('asset_face')
+        .$call(vaultAssetMutationFilter('asset_face.assetId'))
         .from('asset')
         .whereRef('asset_face.assetId', '=', 'asset.id')
         .set({ personGroupId: newPersonGroupId })
@@ -229,6 +246,7 @@ export class PersonRepository {
   async unassignFaces({ sourceType, clusterGroupId }: UnassignFacesOptions): Promise<void> {
     await this.db
       .updateTable('asset_face')
+      .$call(vaultAssetMutationFilter('asset_face.assetId'))
       .set({ personGroupId: null })
       .from('asset')
       .whereRef('asset_face.assetId', '=', 'asset.id')
@@ -246,12 +264,14 @@ export class PersonRepository {
       return [];
     }
 
-    return this.db
-      .deleteFrom('person')
-      .$if(!!ownerId, (qb) => qb.where('ownerId', '=', ownerId!))
-      .where('person.personGroupId', 'in', personGroupIds)
-      .returning(['personGroupId', 'ownerId', 'thumbnailPath'])
-      .execute();
+    return withVaultPersonMutation(this.db, personGroupIds, ownerId, (tx) =>
+      tx
+        .deleteFrom('person')
+        .$if(!!ownerId, (qb) => qb.where('ownerId', '=', ownerId!))
+        .where('person.personGroupId', 'in', personGroupIds)
+        .returning(['personGroupId', 'ownerId', 'thumbnailPath'])
+        .execute(),
+    );
   }
 
   @GenerateSql({ params: [[DummyValue.UUID]] })
@@ -261,7 +281,9 @@ export class PersonRepository {
       return;
     }
 
-    await this.db.deleteFrom('person_group').where('person_group.id', 'in', ids).execute();
+    await withVaultPersonMutation(this.db, ids, undefined, (tx) =>
+      tx.deleteFrom('person_group').where('person_group.id', 'in', ids).execute(),
+    );
   }
 
   @GenerateSql()
@@ -295,7 +317,11 @@ export class PersonRepository {
   }
 
   async deleteFaces({ sourceType }: DeleteFacesOptions): Promise<void> {
-    await this.db.deleteFrom('asset_face').where('asset_face.sourceType', '=', sourceType).execute();
+    await this.db
+      .deleteFrom('asset_face')
+      .$call(vaultAssetMutationFilter('asset_face.assetId'))
+      .where('asset_face.sourceType', '=', sourceType)
+      .execute();
   }
 
   @GenerateSql({
@@ -305,6 +331,7 @@ export class PersonRepository {
   getAllFaces(options: GetAllFacesOptions = {}) {
     return this.db
       .selectFrom('asset_face')
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .selectAll('asset_face')
       .$if(options.personGroupId === null, (qb) => qb.where('asset_face.personGroupId', 'is', null))
       .$if(!!options.personGroupId, (qb) => qb.where('asset_face.personGroupId', '=', options.personGroupId!))
@@ -313,6 +340,7 @@ export class PersonRepository {
       .$if(!!options.clusterGroupId, (qb) =>
         qb
           .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+          .$call(vaultAssetFilter('asset.id'))
           .innerJoin('user', 'user.id', 'asset.ownerId')
           .where('user.clusterGroupId', '=', options.clusterGroupId!),
       )
@@ -324,6 +352,7 @@ export class PersonRepository {
   getAll(options: GetAllPeopleOptions = {}) {
     return this.db
       .selectFrom('person')
+      .$call(vaultPersonFilter('person'))
       .selectAll('person')
       .$if(!!options.ownerId, (qb) => qb.where('person.ownerId', '=', options.ownerId!))
       .$if(options.thumbnailPath !== undefined, (qb) => qb.where('person.thumbnailPath', '=', options.thumbnailPath!))
@@ -342,6 +371,7 @@ export class PersonRepository {
 
     const people = await this.db
       .selectFrom('person')
+      .$call(vaultPersonFilter('person'))
       .select(['person.personGroupId', 'person.name'])
       .select(sql<number>`date_part('year', person."birthDate")::int`.as('birthYear'))
       .select(sql<number>`date_part('month', person."birthDate")::int`.as('birthMonth'))
@@ -373,6 +403,7 @@ export class PersonRepository {
   getFileSamples() {
     return this.db
       .selectFrom('person')
+      .$call(vaultPersonFilter('person'))
       .select(['ownerId', 'personGroupId', 'thumbnailPath'])
       .where('thumbnailPath', '!=', sql.lit(''))
       .limit(sql.lit(3))
@@ -393,9 +424,14 @@ export class PersonRepository {
   async getAllForUser(pagination: PaginationOptions, userId: string, options: PersonSearchOptions) {
     const ownerIds = anyUuid([userId, ...options.partnerIds]);
     const groupFaces = visibleFaces
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .select('asset_face.personGroupId')
       .where('asset_face.personGroupId', 'in', (eb) =>
-        eb.selectFrom('person').select('person.personGroupId').where('person.ownerId', '=', userId),
+        eb
+          .selectFrom('person')
+          .$call(vaultPersonFilter('person'))
+          .select('person.personGroupId')
+          .where('person.ownerId', '=', userId),
       );
 
     const { people, total, hidden } = await this.db
@@ -418,6 +454,7 @@ export class PersonRepository {
       .with('people', (db) =>
         db
           .selectFrom('person')
+          .$call(vaultPersonFilter('person'))
           .innerJoin('faces', 'faces.personGroupId', 'person.personGroupId')
           .selectAll('person')
           .select('faces.faceCount')
@@ -497,8 +534,10 @@ export class PersonRepository {
   getAllWithoutFaces() {
     return this.db
       .selectFrom('person')
+      .$call(vaultPersonFilter('person'))
       .selectAll('person')
       .leftJoin('asset_face', 'asset_face.personGroupId', 'person.personGroupId')
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .where('asset_face.deletedAt', 'is', null)
       .where((eb) => eb.or([eb('asset_face.isVisible', 'is', null), eb('asset_face.isVisible', '=', true)]))
       .having((eb) => eb.fn.count('asset_face.assetId'), '=', 0)
@@ -512,6 +551,7 @@ export class PersonRepository {
 
     return this.db
       .selectFrom('asset_face')
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .selectAll('asset_face')
       .select(withPerson({ viewingUserId }))
       .where('asset_face.assetId', '=', assetId)
@@ -526,6 +566,7 @@ export class PersonRepository {
     // TODO return null instead of find or fail
     return this.db
       .selectFrom('asset_face')
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .selectAll('asset_face')
       .select(withPerson({ viewingUserId }))
       .where('asset_face.id', '=', id)
@@ -537,11 +578,13 @@ export class PersonRepository {
   getFaceForFacialRecognitionJob(id: string) {
     return this.db
       .selectFrom('asset_face')
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .select(['asset_face.id', 'asset_face.personGroupId', 'asset_face.sourceType'])
       .select((eb) =>
         jsonObjectFrom(
           eb
             .selectFrom('asset')
+            .$call(vaultAssetFilter('asset.id'))
             .innerJoin('user', 'user.id', 'asset.ownerId')
             .select(['asset.ownerId', 'asset.visibility', 'asset.fileCreatedAt', 'user.clusterGroupId'])
             .whereRef('asset.id', '=', 'asset_face.assetId'),
@@ -557,11 +600,17 @@ export class PersonRepository {
   getDataForThumbnailGenerationJob({ ownerId, personGroupId }: PersonId) {
     return this.db
       .selectFrom('person')
+      .$call(vaultPersonFilter('person'))
       .innerJoin('asset_face', 'asset_face.id', 'person.faceAssetId')
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .innerJoin('asset', 'asset_face.assetId', 'asset.id')
+      .$call(vaultAssetFilter('asset.id'))
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select([
         'person.ownerId',
+        'asset_face.id as sourceFaceId',
+        'asset.id as sourceAssetId',
         'asset_face.boundingBoxX1 as x1',
         'asset_face.boundingBoxY1 as y1',
         'asset_face.boundingBoxX2 as x2',
@@ -583,6 +632,7 @@ export class PersonRepository {
   async reassignFace(assetFaceId: string, newPersonGroupId: string): Promise<number> {
     const result = await this.db
       .updateTable('asset_face')
+      .$call(vaultAssetMutationFilter('asset_face.assetId'))
       .set({ personGroupId: newPersonGroupId })
       .where('asset_face.id', '=', assetFaceId)
       .executeTakeFirst();
@@ -594,6 +644,7 @@ export class PersonRepository {
   getByGroupId({ ownerId, personGroupId }: PersonId) {
     return this.db
       .selectFrom('person')
+      .$call(vaultPersonFilter('person'))
       .selectAll('person')
       .select(withSharing(ownerId))
       .where('person.personGroupId', '=', personGroupId)
@@ -609,17 +660,23 @@ export class PersonRepository {
         // TODO-DANIEL I would've done a left join of person_user and sorted by person.ownerId = ownerId desc.
         // should probably discuss with Mert which approach is more efficient.
         selectFrom('person')
+          .$call(vaultPersonFilter('person'))
+          .where('person.faceAssetId', 'is not', null)
+          .where(vaultPersonThumbnailPredicate('person'))
           .select('person.thumbnailPath')
           .whereRef('person.personGroupId', '=', 'person_group.id')
           .where('person.ownerId', '=', ownerId)
           .as('thumbnailPath'),
         selectFrom('person')
+          .$call(vaultPersonFilter('person'))
           .innerJoin('person_user', (join) =>
             join
               .onRef('person_user.personGroupId', '=', 'person.personGroupId')
               .onRef('person_user.sharedById', '=', 'person.ownerId')
               .on('person_user.sharedWithId', '=', ownerId),
           )
+          .where('person.faceAssetId', 'is not', null)
+          .where(vaultPersonThumbnailPredicate('person'))
           .select('person.thumbnailPath')
           .whereRef('person.personGroupId', '=', 'person_group.id')
           .where('person.thumbnailPath', '!=', '')
@@ -634,6 +691,7 @@ export class PersonRepository {
   getByName(userId: string, personName: string, { withHidden }: PersonNameSearchOptions) {
     return this.db
       .selectFrom('person')
+      .$call(vaultPersonFilter('person'))
       .selectAll('person')
       .select(withSharing(userId))
       .where('person.ownerId', '=', userId)
@@ -648,6 +706,7 @@ export class PersonRepository {
   getDistinctNames(userId: string, { withHidden }: PersonNameSearchOptions): Promise<PersonNameResponse[]> {
     return this.db
       .selectFrom('person')
+      .$call(vaultPersonFilter('person'))
       .select(['person.personGroupId', 'person.name'])
       .distinctOn((eb) => eb.fn('lower', ['person.name']))
       .where((eb) => eb.and([eb('person.ownerId', '=', userId), eb('person.name', '!=', '')]))
@@ -661,7 +720,10 @@ export class PersonRepository {
     { ownerId, partnerIds }: { ownerId: string; partnerIds: string[] },
   ): Promise<PersonStatistics> {
     const ownerIds = anyUuid([ownerId, ...partnerIds]);
-    const groupFaces = visibleFaces.select('asset_face.assetId').where('asset_face.personGroupId', '=', personGroupId);
+    const groupFaces = visibleFaces
+      .$call(vaultAssetFilter('asset_face.assetId'))
+      .select('asset_face.assetId')
+      .where('asset_face.personGroupId', '=', personGroupId);
     return this.db
       .selectFrom(
         groupFaces
@@ -821,6 +883,7 @@ export class PersonRepository {
       (query as any) = query.with('removed', (db) =>
         db
           .deleteFrom('asset_face')
+          .$call(vaultAssetMutationFilter('asset_face.assetId'))
           .where('asset_face.id', '=', (eb) => eb.fn.any(eb.val(faceIdsToRemove)))
           // ensure insert happens first to prevent deadlock on concurrent updates
           .$if(facesToAdd.length > 0, (qb) => qb.where(sql<SqlBool>`exists (select from added)`)),
@@ -837,12 +900,32 @@ export class PersonRepository {
   async update(person: Updateable<PersonTable> & PersonId) {
     return this.db
       .updateTable('person')
-      .set(person)
+      .set({
+        ...person,
+        ...(person.faceAssetId !== undefined && { thumbnailPath: '', thumbnailSourceAssetId: null }),
+        ...(person.thumbnailPath !== undefined && person.faceAssetId === undefined && { thumbnailSourceAssetId: null }),
+      })
       .where('person.ownerId', '=', person.ownerId)
       .where('person.personGroupId', '=', person.personGroupId)
       .returningAll()
       .returning(withSharing(person.ownerId))
       .executeTakeFirstOrThrow();
+  }
+
+  async publishThumbnail({
+    ownerId,
+    personGroupId,
+    sourceFaceId,
+    sourceAssetId,
+    thumbnailPath,
+  }: PersonId & { sourceFaceId: string; sourceAssetId: string; thumbnailPath: string }) {
+    return this.db
+      .updateTable('person')
+      .set({ thumbnailPath, thumbnailSourceAssetId: sourceAssetId })
+      .where('ownerId', '=', ownerId)
+      .where('personGroupId', '=', personGroupId)
+      .where('faceAssetId', '=', sourceFaceId)
+      .executeTakeFirst();
   }
 
   @GenerateSql({ params: [{ userId: DummyValue.UUID, personGroupId: DummyValue.UUID }, { name: DummyValue.STRING }] })
@@ -866,30 +949,38 @@ export class PersonRepository {
   }
 
   async updateAll(people: Insertable<PersonTable>[]): Promise<void> {
-    if (people.length === 0) {
-      return;
+    // Preserve per-row patch semantics when native callers mix supplied fields.
+    // Provenance invalidation must not depend on whether thumbnailPath was supplied.
+    for (const person of people) {
+      await this.db
+        .insertInto('person')
+        .values(person)
+        .onConflict((oc) =>
+          oc.columns(['ownerId', 'personGroupId']).doUpdateSet((eb) => ({
+            ...removeUndefinedKeys(
+              {
+                name: eb.ref('excluded.name'),
+                birthDate: eb.ref('excluded.birthDate'),
+                thumbnailPath: eb.ref('excluded.thumbnailPath'),
+                faceAssetId: eb.ref('excluded.faceAssetId'),
+                isHidden: eb.ref('excluded.isHidden'),
+                isFavorite: eb.ref('excluded.isFavorite'),
+                color: eb.ref('excluded.color'),
+              },
+              person,
+            ),
+            ...(person.faceAssetId !== undefined && {
+              thumbnailPath: sql<string>`CASE WHEN person."faceAssetId" IS DISTINCT FROM excluded."faceAssetId" THEN '' ELSE person."thumbnailPath" END`,
+              thumbnailSourceAssetId: sql<
+                string | null
+              >`CASE WHEN person."faceAssetId" IS DISTINCT FROM excluded."faceAssetId" THEN NULL ELSE person."thumbnailSourceAssetId" END`,
+            }),
+            ...(person.thumbnailPath !== undefined &&
+              person.faceAssetId === undefined && { thumbnailSourceAssetId: null }),
+          })),
+        )
+        .execute();
     }
-
-    await this.db
-      .insertInto('person')
-      .values(people)
-      .onConflict((oc) =>
-        oc.columns(['ownerId', 'personGroupId']).doUpdateSet((eb) =>
-          removeUndefinedKeys(
-            {
-              name: eb.ref('excluded.name'),
-              birthDate: eb.ref('excluded.birthDate'),
-              thumbnailPath: eb.ref('excluded.thumbnailPath'),
-              faceAssetId: eb.ref('excluded.faceAssetId'),
-              isHidden: eb.ref('excluded.isHidden'),
-              isFavorite: eb.ref('excluded.isFavorite'),
-              color: eb.ref('excluded.color'),
-            },
-            people[0],
-          ),
-        ),
-      )
-      .execute();
   }
 
   @GenerateSql({
@@ -910,6 +1001,7 @@ export class PersonRepository {
 
     return this.db
       .selectFrom('asset_face')
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .selectAll('asset_face')
       .select(withPerson({ viewingUserId }))
       .where('asset_face.assetId', 'in', assetIds)
@@ -922,6 +1014,7 @@ export class PersonRepository {
   getRandomFace(personGroupId: string) {
     return this.db
       .selectFrom('asset_face')
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .selectAll('asset_face')
       .where('asset_face.personGroupId', '=', personGroupId)
       .where('asset_face.deletedAt', 'is', null)
@@ -945,12 +1038,21 @@ export class PersonRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async deleteAssetFace(id: string): Promise<void> {
-    await this.db.deleteFrom('asset_face').where('asset_face.id', '=', id).execute();
+    await this.db
+      .deleteFrom('asset_face')
+      .$call(vaultAssetMutationFilter('asset_face.assetId'))
+      .where('asset_face.id', '=', id)
+      .execute();
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async softDeleteAssetFaces(id: string): Promise<void> {
-    await this.db.updateTable('asset_face').set({ deletedAt: new Date() }).where('asset_face.id', '=', id).execute();
+    await this.db
+      .updateTable('asset_face')
+      .$call(vaultAssetMutationFilter('asset_face.assetId'))
+      .set({ deletedAt: new Date() })
+      .where('asset_face.id', '=', id)
+      .execute();
   }
 
   @GenerateSql({ params: [[], []] })
@@ -963,6 +1065,7 @@ export class PersonRepository {
       if (visible.length > 0) {
         await trx
           .updateTable('asset_face')
+          .$call(vaultAssetMutationFilter('asset_face.assetId'))
           .set({ isVisible: true })
           .where(
             'asset_face.id',
@@ -975,6 +1078,7 @@ export class PersonRepository {
       if (hidden.length > 0) {
         await trx
           .updateTable('asset_face')
+          .$call(vaultAssetMutationFilter('asset_face.assetId'))
           .set({ isVisible: false })
           .where(
             'asset_face.id',
@@ -990,11 +1094,13 @@ export class PersonRepository {
   getForFeatureFaceUpdate({ personGroupId, assetId }: { personGroupId: string; assetId: string }) {
     return this.db
       .selectFrom('asset_face')
+      .$call(vaultAssetFilter('asset_face.assetId'))
       .select('asset_face.id')
       .where('asset_face.assetId', '=', assetId)
       .where('asset_face.personGroupId', '=', personGroupId)
       .where('asset_face.deletedAt', 'is', null)
       .innerJoin('asset', (join) => join.onRef('asset.id', '=', 'asset_face.assetId').on('asset.isOffline', '=', false))
+      .$call(vaultAssetFilter('asset.id'))
       .executeTakeFirst();
   }
 
@@ -1002,6 +1108,7 @@ export class PersonRepository {
   getForMergePerson(personGroupIds: string[]) {
     return this.db
       .selectFrom('person')
+      .$call(vaultPersonFilter('person'))
       .selectAll('person')
       .where('person.personGroupId', 'in', personGroupIds)
       .execute();

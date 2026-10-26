@@ -63,7 +63,7 @@ export const requirePersonAccess = async (access: AccessRepository, request: Acc
   }
 };
 
-export const checkPersonAccess = async (
+const checkNativePersonAccess = async (
   access: AccessRepository,
   { ids, auth, permission }: AccessPersonRequest,
 ): Promise<Set<PersonId>> => {
@@ -92,6 +92,14 @@ export const checkPersonAccess = async (
   }
 };
 
+export const checkPersonAccess = async (
+  access: AccessRepository,
+  request: AccessPersonRequest,
+): Promise<Set<PersonId>> => {
+  const granted = await checkNativePersonAccess(access, request);
+  return request.permission === Permission.PersonRead ? granted : access.filterVaultPersonAccess(request.auth, granted);
+};
+
 export const checkAccess = async (
   access: AccessRepository,
   { ids, auth, permission }: AccessRequest,
@@ -101,9 +109,12 @@ export const checkAccess = async (
     return new Set<string>();
   }
 
-  return auth.sharedLink
-    ? checkSharedLinkAccess(access, { sharedLink: auth.sharedLink, permission, ids: idSet })
-    : checkOtherAccess(access, { auth, permission, ids: idSet });
+  const granted = auth.sharedLink
+    ? await checkSharedLinkAccess(access, { sharedLink: auth.sharedLink, permission, ids: idSet })
+    : await checkOtherAccess(access, { auth, permission, ids: idSet });
+  // Run after every owner/partner/album/shared-link grant union. None grants
+  // authority to bypass a different owner's hidden-gallery protection.
+  return access.filterVaultAccess(auth, permission, granted);
 };
 
 const checkSharedLinkAccess = async (

@@ -28,6 +28,10 @@ export class GlobalExceptionFilter implements ExceptionFilter<Error> {
     }
 
     const { status, body } = this.fromError(error);
+    if (status === 429 && typeof body.retryAfter === 'number') {
+      res.setHeader('Retry-After', String(body.retryAfter));
+      delete body.retryAfter;
+    }
 
     res
       .header({

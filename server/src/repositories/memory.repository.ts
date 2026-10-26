@@ -18,6 +18,7 @@ import { type YearMonthDay } from 'src/repositories/asset.repository.js';
 import { DB } from 'src/schema/index.js';
 import { MemoryTable } from 'src/schema/tables/memory.table.js';
 import { asLocalTime } from 'src/utils/date.js';
+import { vaultAssetFilter, vaultAssetMutationFilter } from 'src/utils/vault-access.js';
 
 const asMakeDate = (eb: ExpressionBuilder<DB, 'asset'>, { year, month, day }: YearMonthDay) =>
   eb.fn('make_date', [sql`${year}::int`, sql`${month}::int`, sql`${day}::int`]);
@@ -29,6 +30,7 @@ export class MemoryRepository implements IBulkAsset {
   async cleanup() {
     await this.db
       .deleteFrom('memory_asset')
+      .$call(vaultAssetMutationFilter('memory_asset.assetId'))
       .using('asset')
       .whereRef('memory_asset.assetId', '=', 'asset.id')
       .where('asset.visibility', '!=', AssetVisibility.Timeline)
@@ -83,8 +85,10 @@ export class MemoryRepository implements IBulkAsset {
         jsonArrayFrom(
           eb
             .selectFrom('asset')
+            .$call(vaultAssetFilter('asset.id'))
             .selectAll('asset')
             .innerJoin('memory_asset', 'asset.id', 'memory_asset.assetId')
+            .$call(vaultAssetFilter('memory_asset.assetId'))
             .whereRef('memory_asset.memoriesId', '=', 'memory.id')
             .where('asset.visibility', '=', sql.lit(AssetVisibility.Timeline))
             .where('asset.deletedAt', 'is', null)
@@ -93,6 +97,7 @@ export class MemoryRepository implements IBulkAsset {
                 eb.exists(
                   eb
                     .selectFrom('asset_face')
+                    .$call(vaultAssetFilter('asset_face.assetId'))
                     .innerJoin('person', (join) =>
                       join
                         .onRef('person.personGroupId', '=', 'asset_face.personGroupId')
@@ -127,6 +132,7 @@ export class MemoryRepository implements IBulkAsset {
   private personAssets(ownerId: string, personGroupId: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.ownerId', '=', ownerId)
       .where('asset.visibility', '=', AssetVisibility.Timeline)
       .where('asset.deletedAt', 'is', null)
@@ -134,6 +140,7 @@ export class MemoryRepository implements IBulkAsset {
         eb.exists((qb) =>
           qb
             .selectFrom('asset_face')
+            .$call(vaultAssetFilter('asset_face.assetId'))
             .whereRef('asset_face.assetId', '=', 'asset.id')
             .where('asset_face.personGroupId', '=', personGroupId)
             .where('asset_face.deletedAt', 'is', null)
@@ -144,6 +151,7 @@ export class MemoryRepository implements IBulkAsset {
         eb.exists((qb) =>
           qb
             .selectFrom('asset_file')
+            .$call(vaultAssetFilter('asset_file.assetId'))
             .whereRef('asset_file.assetId', '=', 'asset.id')
             .where('asset_file.type', '=', AssetFileType.Preview),
         ),
@@ -222,6 +230,7 @@ export class MemoryRepository implements IBulkAsset {
 
     const results = await this.db
       .selectFrom('memory_asset')
+      .$call(vaultAssetFilter('memory_asset.assetId'))
       .select(['assetId'])
       .where('memoriesId', '=', id)
       .where('assetId', 'in', assetIds)
@@ -249,7 +258,12 @@ export class MemoryRepository implements IBulkAsset {
       return;
     }
 
-    await this.db.deleteFrom('memory_asset').where('memoriesId', '=', id).where('assetId', 'in', assetIds).execute();
+    await this.db
+      .deleteFrom('memory_asset')
+      .$call(vaultAssetMutationFilter('memory_asset.assetId'))
+      .where('memoriesId', '=', id)
+      .where('assetId', 'in', assetIds)
+      .execute();
   }
 
   private getByIdBuilder(id: string) {
@@ -260,8 +274,10 @@ export class MemoryRepository implements IBulkAsset {
         jsonArrayFrom(
           eb
             .selectFrom('asset')
+            .$call(vaultAssetFilter('asset.id'))
             .selectAll('asset')
             .innerJoin('memory_asset', 'asset.id', 'memory_asset.assetId')
+            .$call(vaultAssetFilter('memory_asset.assetId'))
             .whereRef('memory_asset.memoriesId', '=', 'memory.id')
             .orderBy('asset.fileCreatedAt', 'asc')
             .where('asset.visibility', '=', sql.lit(AssetVisibility.Timeline))

@@ -65,6 +65,9 @@ export class PersonTable {
   @Column({ default: '' })
   thumbnailPath!: Generated<string>;
 
+  @Column({ type: 'uuid', nullable: true })
+  thumbnailSourceAssetId!: string | null;
+
   @Column({ type: 'boolean', default: false })
   isHidden!: Generated<boolean>;
 

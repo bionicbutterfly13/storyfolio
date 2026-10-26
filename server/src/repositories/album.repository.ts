@@ -19,6 +19,14 @@ import { DB } from 'src/schema/index.js';
 import { AlbumTable } from 'src/schema/tables/album.table.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { asUuid, dummy, withDefaultVisibility } from 'src/utils/database.js';
+import {
+  vaultAlbumCoverFilter,
+  vaultAlbumCoverReturningFilter,
+  vaultAlbumFilter,
+  vaultAssetFilter,
+  vaultAssetMutationFilter,
+  withVaultAlbumMutation,
+} from 'src/utils/vault-access.js';
 
 export interface AlbumAssetCount {
   albumId: string;
@@ -57,12 +65,15 @@ const withAssets = (eb: ExpressionBuilder<DB, 'album'>) => {
     .selectFrom((eb) =>
       eb
         .selectFrom('asset')
+        .$call(vaultAssetFilter('asset.id'))
         .selectAll('asset')
         .leftJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+        .$call(vaultAssetFilter('asset_exif.assetId'))
         .select((eb) =>
           eb.table('asset_exif').$castTo<ShallowDehydrateObject<Selectable<AssetExifTable>>>().as('exifInfo'),
         )
         .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
+        .$call(vaultAssetFilter('album_asset.assetId'))
         .whereRef('album_asset.albumId', '=', 'album.id')
         .where('asset.deletedAt', 'is', null)
         .$call(withDefaultVisibility)
@@ -91,7 +102,9 @@ export class AlbumRepository {
     return this.db
       .with('album_user', (qb) => qb.selectFrom('album_user').selectAll().where('album_user.albumId', '=', id))
       .selectFrom('album')
+      .$call(vaultAlbumFilter('album.id'))
       .selectAll('album')
+      .$call(vaultAlbumCoverFilter('album'))
       .where('album.id', '=', id)
       .where('album.deletedAt', 'is', null)
       .select(withAlbumUsers(authUserId))
@@ -105,8 +118,11 @@ export class AlbumRepository {
   getByAssetId(ownerId: string, assetId: string) {
     return this.db
       .selectFrom('album')
+      .$call(vaultAlbumFilter('album.id', true))
       .selectAll('album')
+      .$call(vaultAlbumCoverFilter('album'))
       .innerJoin('album_asset', 'album_asset.albumId', 'album.id')
+      .$call(vaultAssetFilter('album_asset.assetId'))
       .where((eb) =>
         eb.exists(
           eb
@@ -131,8 +147,10 @@ export class AlbumRepository {
 
     const results = await this.db
       .selectFrom('album')
+      .$call(vaultAlbumFilter('album.id', true))
       .select('album.id')
       .innerJoin('album_asset', 'album_asset.albumId', 'album.id')
+      .$call(vaultAssetFilter('album_asset.assetId'))
       .where((eb) =>
         eb.exists(
           eb
@@ -168,8 +186,10 @@ export class AlbumRepository {
     return (
       this.db
         .selectFrom('asset')
+        .$call(vaultAssetFilter('asset.id'))
         .$call(withDefaultVisibility)
         .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
+        .$call(vaultAssetFilter('album_asset.assetId'))
         .select('album_asset.albumId as albumId')
         .select((eb) => eb.fn.min(sql<Date>`("asset"."localDateTime" AT TIME ZONE 'UTC'::text)::date`).as('startDate'))
         .select((eb) => eb.fn.max(sql<Date>`("asset"."localDateTime" AT TIME ZONE 'UTC'::text)::date`).as('endDate'))
@@ -186,6 +206,7 @@ export class AlbumRepository {
   private buildAlbumBaseQuery(ownerId: string, { isOwned, isShared }: { isOwned?: boolean; isShared?: boolean }) {
     return this.db
       .selectFrom('album')
+      .$call(vaultAlbumFilter('album.id', true))
       .innerJoin('album_user', (join) =>
         join.onRef('album_user.albumId', '=', 'album.id').on('album_user.userId', '=', ownerId),
       )
@@ -215,6 +236,7 @@ export class AlbumRepository {
   ): Promise<MapAlbumDto[]> {
     return this.buildAlbumBaseQuery(ownerId, options)
       .selectAll('album')
+      .$call(vaultAlbumCoverFilter('album'))
       .select(withAlbumUsers(ownerId))
       .select(withSharedLink)
       .$if(!!options.id, (qb) => qb.where('album.id', '=', options.id!))
@@ -241,13 +263,32 @@ export class AlbumRepository {
   }
 
   async deleteAll(userId: string): Promise<void> {
-    await this.db.deleteFrom('album').where(isAlbumOwned(userId)).execute();
+    await withVaultAlbumMutation(
+      this.db,
+      async (tx) => {
+        const albums = await tx.selectFrom('album').select('id').where(isAlbumOwned(userId)).execute();
+        return albums.map(({ id }) => id);
+      },
+      (tx) => tx.deleteFrom('album').where(isAlbumOwned(userId)).execute(),
+    );
   }
 
   @GenerateSql({ params: [[DummyValue.UUID]] })
   @Chunked()
   async removeAssetsFromAll(assetIds: string[]): Promise<void> {
-    await this.db.deleteFrom('album_asset').where('album_asset.assetId', 'in', assetIds).execute();
+    await withVaultAlbumMutation(
+      this.db,
+      async (tx) => {
+        const rows = await tx.selectFrom('album_asset').select('albumId').where('assetId', 'in', assetIds).execute();
+        return rows.map(({ albumId }) => albumId);
+      },
+      (tx) =>
+        tx
+          .deleteFrom('album_asset')
+          .$call(vaultAssetMutationFilter('album_asset.assetId'))
+          .where('album_asset.assetId', 'in', assetIds)
+          .execute(),
+    );
   }
 
   @Chunked({ paramIndex: 1 })
@@ -256,11 +297,14 @@ export class AlbumRepository {
       return;
     }
 
-    await this.db
-      .deleteFrom('album_asset')
-      .where('album_asset.albumId', '=', albumId)
-      .where('album_asset.assetId', 'in', assetIds)
-      .execute();
+    await withVaultAlbumMutation(this.db, [albumId], (tx) =>
+      tx
+        .deleteFrom('album_asset')
+        .$call(vaultAssetMutationFilter('album_asset.assetId'))
+        .where('album_asset.albumId', '=', albumId)
+        .where('album_asset.assetId', 'in', assetIds)
+        .execute(),
+    );
   }
 
   /**
@@ -279,6 +323,7 @@ export class AlbumRepository {
 
     return this.db
       .selectFrom('album_asset')
+      .$call(vaultAssetFilter('album_asset.assetId'))
       .selectAll()
       .where('album_asset.albumId', '=', albumId)
       .where('album_asset.assetId', 'in', assetIds)
@@ -292,13 +337,21 @@ export class AlbumRepository {
       return;
     }
 
-    await this.db
-      .insertInto('album_asset')
-      .expression((eb) =>
-        eb.selectFrom(dummy).select([asUuid(albumId).as('albumId'), sql`unnest(${assetIds}::uuid[])`.as('assetId')]),
-      )
-      .onConflict((oc) => oc.doNothing())
-      .execute();
+    await withVaultAlbumMutation(
+      this.db,
+      [albumId],
+      (tx) =>
+        tx
+          .insertInto('album_asset')
+          .expression((eb) =>
+            eb
+              .selectFrom(dummy)
+              .select([asUuid(albumId).as('albumId'), sql`unnest(${assetIds}::uuid[])`.as('assetId')]),
+          )
+          .onConflict((oc) => oc.doNothing())
+          .execute(),
+      assetIds,
+    );
   }
 
   @GenerateSql({
@@ -329,6 +382,7 @@ export class AlbumRepository {
           .expression((eb) =>
             eb
               .selectFrom('album')
+              .$call(vaultAlbumFilter('album.id'))
               .select(({ ref }) => [
                 ref('album.id').as('albumId'),
                 sql`unnest(${userIds}::uuid[])`.as('userId'),
@@ -343,13 +397,16 @@ export class AlbumRepository {
           .expression((eb) =>
             eb
               .selectFrom('album')
+              .$call(vaultAlbumFilter('album.id'))
               .select(({ ref }) => [ref('album.id').as('albumId'), sql`unnest(${assetIds}::uuid[])`.as('assetId')]),
           )
           .onConflict((oc) => oc.doNothing())
           .returning(['album_asset.albumId', 'album_asset.assetId']),
       )
       .selectFrom('album')
+      .$call(vaultAlbumFilter('album.id'))
       .selectAll('album')
+      .$call(vaultAlbumCoverFilter('album'))
       .select(withAlbumUsers(authUserId))
       .select(withAssets)
       .$narrowType<{ assets: NotNull }>()
@@ -359,18 +416,21 @@ export class AlbumRepository {
   }
 
   update(id: string, album: Updateable<AlbumTable>, authUserId: string) {
-    return this.db
-      .updateTable('album')
-      .set(album)
-      .where('album.id', '=', id)
-      .returningAll('album')
-      .returning(withSharedLink)
-      .returning(withAlbumUsers(authUserId))
-      .executeTakeFirstOrThrow();
+    return withVaultAlbumMutation(this.db, [id], (tx) =>
+      tx
+        .updateTable('album')
+        .set(album)
+        .where('album.id', '=', id)
+        .returningAll('album')
+        .$call(vaultAlbumCoverReturningFilter())
+        .returning(withSharedLink)
+        .returning(withAlbumUsers(authUserId))
+        .executeTakeFirstOrThrow(),
+    );
   }
 
   async delete(id: string): Promise<void> {
-    await this.db.deleteFrom('album').where('id', '=', id).execute();
+    await withVaultAlbumMutation(this.db, [id], (tx) => tx.deleteFrom('album').where('id', '=', id).execute());
   }
 
   @Chunked({ chunkSize: 30_000 })
@@ -378,12 +438,18 @@ export class AlbumRepository {
     if (values.length === 0) {
       return;
     }
-    await this.db
-      .insertInto('album_asset')
-      .values(values)
-      // Allow idempotent album sync without failing on existing album memberships.
-      .onConflict((oc) => oc.columns(['albumId', 'assetId']).doNothing())
-      .execute();
+    await withVaultAlbumMutation(
+      this.db,
+      values.map(({ albumId }) => albumId),
+      (tx) =>
+        tx
+          .insertInto('album_asset')
+          .values(values)
+          // Allow idempotent album sync without failing on existing album memberships.
+          .onConflict((oc) => oc.columns(['albumId', 'assetId']).doNothing())
+          .execute(),
+      values.map(({ assetId }) => assetId),
+    );
   }
 
   /**
@@ -445,7 +511,9 @@ export class AlbumRepository {
   getContributorCounts(id: string) {
     return this.db
       .selectFrom('album_asset')
+      .$call(vaultAssetFilter('album_asset.assetId'))
       .innerJoin('asset', 'asset.id', 'assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.deletedAt', 'is', sql.lit(null))
       .where('album_asset.albumId', '=', id)
       .select('asset.ownerId as userId')
@@ -462,6 +530,7 @@ export class AlbumRepository {
       .expression((eb) =>
         eb
           .selectFrom('album_asset')
+          .$call(vaultAssetFilter('album_asset.assetId'))
           .select((eb) => ['album_asset.albumId', eb.val(targetAssetId).as('assetId')])
           .where('album_asset.assetId', '=', sourceAssetId),
       )

@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
+import { sql } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { InjectKysely } from 'nestjs-kysely';
 import type { ExpressionBuilder, Insertable, Kysely, Updateable } from 'kysely';
@@ -7,6 +8,14 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { DB } from 'src/schema/index.js';
 import { StackTable } from 'src/schema/tables/stack.table.js';
 import { asUuid, withDefaultVisibility } from 'src/utils/database.js';
+import {
+  getVaultAccessContext,
+  lockVaultMutationContext,
+  vaultAssetFilter,
+  vaultAssetMutationFilter,
+  vaultAssetPredicate,
+  withVaultStackMutation,
+} from 'src/utils/vault-access.js';
 
 export interface StackSearch {
   ownerId: string;
@@ -17,11 +26,13 @@ const withAssets = (eb: ExpressionBuilder<DB, 'stack'>, withTags = false) => {
   return jsonArrayFrom(
     eb
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .selectAll('asset')
       .innerJoinLateral(
         (eb) =>
           eb
             .selectFrom('asset_exif')
+            .$call(vaultAssetFilter('asset_exif.assetId'))
             .select(columns.exif)
             .whereRef('asset_exif.assetId', '=', 'asset.id')
             .as('exifInfo'),
@@ -34,6 +45,7 @@ const withAssets = (eb: ExpressionBuilder<DB, 'stack'>, withTags = false) => {
               .selectFrom('tag')
               .select(columns.tag)
               .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
+              .$call(vaultAssetFilter('tag_asset.assetId'))
               .whereRef('tag_asset.assetId', '=', 'asset.id'),
           ).as('tags'),
         ),
@@ -54,6 +66,7 @@ export class StackRepository {
   search(query: StackSearch) {
     return this.db
       .selectFrom('stack')
+      .$call(vaultAssetFilter('stack.primaryAssetId'))
       .selectAll('stack')
       .select(withAssets)
       .where('stack.ownerId', '=', query.ownerId)
@@ -63,6 +76,26 @@ export class StackRepository {
 
   async create(entity: Omit<Insertable<StackTable>, 'primaryAssetId'>, assetIds: string[]) {
     return this.db.transaction().execute(async (tx) => {
+      const context = getVaultAccessContext();
+      if (context) {
+        await lockVaultMutationContext(tx, context);
+        const blocked = await tx
+          .selectFrom('asset')
+          .select('asset.id')
+          .where((eb) =>
+            eb.or([
+              eb('asset.id', 'in', assetIds),
+              eb(
+                'asset.stackId',
+                'in',
+                eb.selectFrom('stack').select('stack.id').where('stack.primaryAssetId', 'in', assetIds),
+              ),
+            ]),
+          )
+          .where(sql<boolean>`NOT (${vaultAssetPredicate('asset.id', context)})`)
+          .executeTakeFirst();
+        if (blocked) throw new ForbiddenException('Stack contains unavailable media');
+      }
       const stacks = await tx
         .selectFrom('stack')
         .where('stack.ownerId', '=', entity.ownerId)
@@ -109,6 +142,7 @@ export class StackRepository {
 
       await tx
         .updateTable('asset')
+        .$call(vaultAssetMutationFilter('asset.id'))
         .set({
           stackId: newRecord.id,
           updatedAt: new Date(),
@@ -118,6 +152,7 @@ export class StackRepository {
 
       return tx
         .selectFrom('stack')
+        .$call(vaultAssetFilter('stack.primaryAssetId'))
         .selectAll('stack')
         .select(withAssets)
         .where('id', '=', newRecord.id)
@@ -127,27 +162,30 @@ export class StackRepository {
 
   @GenerateSql({ params: [DummyValue.UUID] })
   async delete(id: string): Promise<void> {
-    await this.db.deleteFrom('stack').where('id', '=', asUuid(id)).execute();
+    await withVaultStackMutation(this.db, [id], (tx) => tx.deleteFrom('stack').where('id', '=', asUuid(id)).execute());
   }
 
   async deleteAll(ids: string[]): Promise<void> {
-    await this.db.deleteFrom('stack').where('id', 'in', ids).execute();
+    await withVaultStackMutation(this.db, ids, (tx) => tx.deleteFrom('stack').where('id', 'in', ids).execute());
   }
 
   update(id: string, entity: Updateable<StackTable>) {
-    return this.db
-      .updateTable('stack')
-      .set(entity)
-      .where('id', '=', asUuid(id))
-      .returningAll('stack')
-      .returning((eb) => withAssets(eb, true))
-      .executeTakeFirstOrThrow();
+    return withVaultStackMutation(this.db, [id], (tx) =>
+      tx
+        .updateTable('stack')
+        .set(entity)
+        .where('id', '=', asUuid(id))
+        .returningAll('stack')
+        .returning((eb) => withAssets(eb, true))
+        .executeTakeFirstOrThrow(),
+    );
   }
 
   @GenerateSql({ params: [DummyValue.UUID] })
   getById(id: string) {
     return this.db
       .selectFrom('stack')
+      .$call(vaultAssetFilter('stack.primaryAssetId'))
       .selectAll()
       .select((eb) => withAssets(eb, true))
       .where('id', '=', asUuid(id))
@@ -158,7 +196,9 @@ export class StackRepository {
   getForAssetRemoval(assetId: string) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .leftJoin('stack', 'stack.id', 'asset.stackId')
+      .$call(vaultAssetFilter('stack.primaryAssetId'))
       .select(['stackId as id', 'stack.primaryAssetId'])
       .where('asset.id', '=', assetId)
       .executeTakeFirst();
@@ -166,6 +206,13 @@ export class StackRepository {
 
   @GenerateSql({ params: [{ sourceId: DummyValue.UUID, targetId: DummyValue.UUID }] })
   merge({ sourceId, targetId }: { sourceId: string; targetId: string }) {
-    return this.db.updateTable('asset').set({ stackId: targetId }).where('asset.stackId', '=', sourceId).execute();
+    return withVaultStackMutation(this.db, [sourceId, targetId], (tx) =>
+      tx
+        .updateTable('asset')
+        .$call(vaultAssetMutationFilter('asset.id'))
+        .set({ stackId: targetId })
+        .where('asset.stackId', '=', sourceId)
+        .execute(),
+    );
   }
 }

@@ -19,6 +19,7 @@ import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { SharedLinkTable } from 'src/schema/tables/shared-link.table.js';
 import { dummy } from 'src/utils/database.js';
+import { vaultAlbumCoverFilter, vaultAlbumFilter, vaultAssetFilter } from 'src/utils/vault-access.js';
 
 export type SharedLinkSearchOptions = {
   userId: string;
@@ -29,8 +30,10 @@ export type SharedLinkSearchOptions = {
 const withSharedAssets = (eb: ExpressionBuilder<DB, 'shared_link'>) => {
   return eb
     .selectFrom('shared_link_asset')
+    .$call(vaultAssetFilter('shared_link_asset.assetId'))
     .whereRef('shared_link.id', '=', 'shared_link_asset.sharedLinkId')
     .innerJoin('asset', 'asset.id', 'shared_link_asset.assetId')
+    .$call(vaultAssetFilter('asset.id'))
     .where('asset.deletedAt', 'is', null)
     .selectAll('asset')
     .orderBy('asset.fileCreatedAt', 'asc');
@@ -39,6 +42,7 @@ const withSharedAssets = (eb: ExpressionBuilder<DB, 'shared_link'>) => {
 export const withExifInfo = (eb: ExpressionBuilder<DB, 'asset'>) => {
   return eb
     .selectFrom('asset_exif')
+    .$call(vaultAssetFilter('asset_exif.assetId'))
     .select(columns.exif)
     .whereRef('asset_exif.assetId', '=', 'asset.id')
     .as('exifInfo');
@@ -60,7 +64,9 @@ const withAlbumOwner = (eb: ExpressionBuilder<DB, 'album'>) =>
 const withSharedLinkAlbum = (eb: ExpressionBuilder<DB, 'shared_link'>) => {
   return eb
     .selectFrom('album')
+    .$call(vaultAlbumFilter('album.id'))
     .selectAll('album')
+    .$call(vaultAlbumCoverFilter('album'))
     .whereRef('album.id', '=', 'shared_link.albumId')
     .where('album.deletedAt', 'is', null);
 };
@@ -85,10 +91,12 @@ export class SharedLinkRepository {
         (eb) =>
           withSharedLinkAlbum(eb)
             .leftJoin('album_asset', 'album_asset.albumId', 'album.id')
+            .$call(vaultAssetFilter('album_asset.assetId'))
             .leftJoinLateral(
               (eb) =>
                 eb
                   .selectFrom('asset')
+                  .$call(vaultAssetFilter('asset.id'))
                   .selectAll('asset')
                   .whereRef('album_asset.assetId', '=', 'asset.id')
                   .where('asset.deletedAt', 'is', null)
@@ -156,6 +164,7 @@ export class SharedLinkRepository {
     return this.db
       .selectFrom('shared_link')
       .leftJoin('album', 'album.id', 'shared_link.albumId')
+      .$call(vaultAlbumFilter('album.id'))
       .where('album.deletedAt', 'is', null)
       .select((eb) => [
         'shared_link.id',
@@ -233,10 +242,12 @@ export class SharedLinkRepository {
       .selectAll('shared_link')
       .where('shared_link.id', '=', id)
       .leftJoin('shared_link_asset', 'shared_link_asset.sharedLinkId', 'shared_link.id')
+      .$call(vaultAssetFilter('shared_link_asset.assetId'))
       .leftJoinLateral(
         (eb) =>
           eb
             .selectFrom('asset')
+            .$call(vaultAssetFilter('asset.id'))
             .whereRef('asset.id', '=', 'shared_link_asset.assetId')
             .selectAll('asset')
             .innerJoinLateral(withExifInfo, (join) => join.onTrue())

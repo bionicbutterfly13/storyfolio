@@ -4,6 +4,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { asUuid, withExif } from 'src/utils/database.js';
+import { vaultAssetFilter } from 'src/utils/vault-access.js';
 
 export class ViewRepository {
   constructor(@InjectKysely() private db: Kysely<DB>) {}
@@ -12,6 +13,7 @@ export class ViewRepository {
   async getUniqueOriginalPaths(userId: string) {
     const results = await this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select((eb) => eb.fn<string>('substring', ['asset.originalPath', eb.val('^(.*/)[^/]*$')]).as('directoryPath'))
       .distinct()
       .where('ownerId', '=', asUuid(userId))
@@ -32,6 +34,7 @@ export class ViewRepository {
 
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .selectAll('asset')
       .$call(withExif)
       .where('ownerId', '=', asUuid(userId))

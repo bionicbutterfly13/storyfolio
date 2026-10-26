@@ -1,6 +1,8 @@
 import {
   CanActivate,
   ExecutionContext,
+  HttpException,
+  Inject,
   Injectable,
   SetMetadata,
   applyDecorators,
@@ -8,12 +10,14 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ApiBearerAuth, ApiCookieAuth, ApiExtension, ApiOkResponse, ApiQuery, ApiSecurity } from '@nestjs/swagger';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { ApiCustomExtension, ImmichQuery, MetadataKey, Permission } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { VaultRepository } from 'src/repositories/vault.repository.js';
 import { AuthService, LoginDetails } from 'src/services/auth.service.js';
 import { getUserAgentDetails } from 'src/utils/request.js';
+import { setVaultAccessContext } from 'src/utils/vault-access.js';
 
 type AdminRoute = { admin?: true };
 type SharedLinkRoute = { sharedLink?: true };
@@ -92,11 +96,14 @@ export class AuthGuard implements CanActivate {
     private logger: LoggingRepository,
     private reflector: Reflector,
     private authService: AuthService,
+    @Inject(VaultRepository) private vaultRepository?: VaultRepository,
   ) {
     this.logger.setContext(AuthGuard.name);
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    setVaultAccessContext();
+    context.switchToHttp().getResponse<Response>()?.setHeader?.('Cache-Control', 'private, no-store');
     const options = getAuthenticatedOptions(this.reflector, context.getHandler());
     if (!options) {
       throw new Error(`Route ${context.getHandler().name} does not declare @Authenticated()`);
@@ -119,6 +126,15 @@ export class AuthGuard implements CanActivate {
       metadata: { adminRoute, sharedLinkRoute, permission, uri: request.path },
     });
 
+    setVaultAccessContext(request.user);
+    if (
+      /^\/(?:api\/)?sync(?:\/|$)/i.test(request.path) &&
+      (await this.vaultRepository?.hasAffectedHiddenAlbums(request.user.user.id))
+    ) {
+      // Incremental sync has no vault-revocation tombstones. Reject before its
+      // controller resets or advances any checkpoint, including while unlocked.
+      throw new HttpException('Sync is unavailable while hidden galleries affect this account', 423);
+    }
     return true;
   }
 }

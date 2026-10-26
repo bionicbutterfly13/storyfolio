@@ -8,6 +8,7 @@ import { AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { ActivityTable } from 'src/schema/tables/activity.table.js';
 import { asUuid, dummy } from 'src/utils/database.js';
+import { vaultAlbumFilter, vaultAssetFilter } from 'src/utils/vault-access.js';
 
 export interface ActivitySearch {
   albumId?: string;
@@ -26,6 +27,8 @@ export class ActivityRepository {
 
     return this.db
       .selectFrom('activity')
+      .$call(vaultAssetFilter('activity.assetId'))
+      .$call(vaultAlbumFilter('activity.albumId'))
       .selectAll('activity')
       .innerJoin('user as user2', (join) =>
         join.onRef('user2.id', '=', 'activity.userId').on('user2.deletedAt', 'is', null),
@@ -36,6 +39,7 @@ export class ActivityRepository {
       )
       .select((eb) => eb.fn.toJson('user').as('user'))
       .leftJoin('asset', 'asset.id', 'activity.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .$if(!!userId, (qb) => qb.where('activity.userId', '=', userId!))
       .$if(assetId === null, (qb) => qb.where('assetId', 'is', null))
       .$if(!!assetId, (qb) => qb.where('activity.assetId', '=', assetId!))
@@ -76,12 +80,15 @@ export class ActivityRepository {
   }): Promise<{ comments: number; likes: number }> {
     const result = await this.db
       .selectFrom('activity')
+      .$call(vaultAssetFilter('activity.assetId'))
+      .$call(vaultAlbumFilter('activity.albumId'))
       .select((eb) => [
         eb.fn.countAll<number>().filterWhere('activity.isLiked', '=', false).as('comments'),
         eb.fn.countAll<number>().filterWhere('activity.isLiked', '=', true).as('likes'),
       ])
       .innerJoin('user', (join) => join.onRef('user.id', '=', 'activity.userId').on('user.deletedAt', 'is', null))
       .leftJoin('asset', 'asset.id', 'activity.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .$if(!!assetId, (qb) => qb.where('activity.assetId', '=', assetId!))
       .where('activity.albumId', '=', albumId)
       .where(({ or, and, eb }) =>

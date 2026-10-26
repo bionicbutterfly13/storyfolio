@@ -22,6 +22,7 @@ import {
   withSearchOrder,
 } from 'src/utils/database.js';
 import { type PaginationOptions, paginationHelper } from 'src/utils/pagination.js';
+import { vaultAssetFilter, vaultPersonFilter } from 'src/utils/vault-access.js';
 
 export interface SearchAssetIdOptions {
   checksum?: Buffer;
@@ -327,6 +328,7 @@ export class SearchRepository {
       const items = await searchAssetBuilderLegacy(trx, options)
         .select(columns.searchAsset)
         .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
+        .$call(vaultAssetFilter('smart_search.assetId'))
         .orderBy(sql`smart_search.embedding <=> ${options.embedding}`)
         .orderBy('asset.id', 'asc')
         .limit(pagination.size + 1)
@@ -340,7 +342,12 @@ export class SearchRepository {
     params: [DummyValue.UUID],
   })
   async getEmbedding(assetId: string) {
-    return this.db.selectFrom('smart_search').selectAll().where('assetId', '=', assetId).executeTakeFirst();
+    return this.db
+      .selectFrom('smart_search')
+      .$call(vaultAssetFilter('smart_search.assetId'))
+      .selectAll()
+      .where('assetId', '=', assetId)
+      .executeTakeFirst();
   }
 
   @GenerateSql({
@@ -364,7 +371,9 @@ export class SearchRepository {
         .with('cte', (qb) =>
           qb
             .selectFrom('asset_face')
+            .$call(vaultAssetFilter('asset_face.assetId'))
             .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+            .$call(vaultAssetFilter('asset.id'))
             .innerJoin('face_search', 'face_search.faceId', 'asset_face.id')
             .select([
               'asset_face.id',
@@ -382,6 +391,7 @@ export class SearchRepository {
                   eb.exists(
                     eb
                       .selectFrom('person')
+                      .$call(vaultPersonFilter('person'))
                       .select('person.personGroupId')
                       .whereRef('person.personGroupId', '=', 'asset_face.personGroupId')
                       .where('person.birthDate', '>', minBirthDate!),
@@ -432,8 +442,10 @@ export class SearchRepository {
       .withRecursive('cte', (qb) => {
         const base = qb
           .selectFrom('asset_exif')
+          .$call(vaultAssetFilter('asset_exif.assetId'))
           .select(['city', 'assetId'])
           .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
+          .$call(vaultAssetFilter('asset.id'))
           .where('asset.ownerId', '=', anyUuid(userIds))
           .where('asset.visibility', '=', AssetVisibility.Timeline)
           .where('asset.type', '=', AssetType.Image)
@@ -448,8 +460,10 @@ export class SearchRepository {
             (qb) =>
               qb
                 .selectFrom('asset_exif')
+                .$call(vaultAssetFilter('asset_exif.assetId'))
                 .select(['city', 'assetId'])
                 .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
+                .$call(vaultAssetFilter('asset.id'))
                 .where('asset.ownerId', '=', anyUuid(userIds))
                 .where('asset.visibility', '=', AssetVisibility.Timeline)
                 .where('asset.type', '=', AssetType.Image)
@@ -464,7 +478,9 @@ export class SearchRepository {
         return sql<{ city: string; assetId: string }>`(${base} union all ${recursive})`;
       })
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .innerJoin('cte', 'asset.id', 'cte.assetId')
       .select(columns.searchAsset)
       .select((eb) =>
@@ -576,6 +592,7 @@ export class SearchRepository {
       const items = await searchAssetBuilder(trx, options, scope)
         .select(columns.searchAsset)
         .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
+        .$call(vaultAssetFilter('smart_search.assetId'))
         .orderBy(sql`smart_search.embedding <=> ${options.embedding}`)
         .orderBy('asset.id', 'asc')
         .limit(pagination.take + 1)
@@ -593,12 +610,109 @@ export class SearchRepository {
       .executeTakeFirstOrThrow();
   }
 
+  // fork: find similar (set-based CLIP search)
+  getReferenceEmbeddings(options: { assetIds?: string[]; albumId?: string }) {
+    return this.db
+      .selectFrom('smart_search')
+      .$call(vaultAssetFilter('smart_search.assetId'))
+      .innerJoin('asset', 'asset.id', 'smart_search.assetId')
+      .$call(vaultAssetFilter('asset.id'))
+      .select(['smart_search.assetId', 'smart_search.embedding'])
+      .where('asset.deletedAt', 'is', null)
+      .$if(!!options.assetIds, (qb) => qb.where('asset.id', '=', anyUuid(options.assetIds!)))
+      .$if(!!options.albumId, (qb) =>
+        qb.where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('album_asset')
+              .$call(vaultAssetFilter('album_asset.assetId'))
+              .whereRef('album_asset.assetId', '=', 'asset.id')
+              .where('album_asset.albumId', '=', options.albumId!),
+          ),
+        ),
+      )
+      .orderBy('asset.fileCreatedAt', 'asc')
+      .orderBy('asset.id', 'asc')
+      .execute();
+  }
+
+  // fork: find similar
+  async getAverageEmbedding(assetIds: string[]): Promise<string | undefined> {
+    if (assetIds.length === 0) {
+      return undefined;
+    }
+    const row = await this.db
+      .selectFrom('smart_search')
+      .$call(vaultAssetFilter('smart_search.assetId'))
+      .select(sql<string | null>`avg(smart_search.embedding)::text`.as('embedding'))
+      .where('smart_search.assetId', '=', anyUuid(assetIds))
+      .executeTakeFirst();
+    return row?.embedding ?? undefined;
+  }
+
+  // fork: find similar. Runs one nearest-neighbour query per embedding and returns each hit with its cosine distance.
+  searchNearestToEmbeddings(options: {
+    ownerId: string;
+    visibilities: AssetVisibility[];
+    type?: AssetType;
+    embeddings: string[];
+    excludeAssetIds: string[];
+    excludeAlbumId?: string;
+    take: number;
+  }) {
+    if (!z.int().min(1).max(1000).safeParse(options.take).success) {
+      throw new Error(`Invalid value for 'take': ${options.take}`);
+    }
+
+    return this.db.transaction().execute(async (trx) => {
+      await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Clip])}`.execute(trx);
+      const results: Array<Array<MapAsset & { distance: number }>> = [];
+      for (const embedding of options.embeddings) {
+        const items = await trx
+          .selectFrom('asset')
+          .$call(vaultAssetFilter('asset.id'))
+          .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
+          .$call(vaultAssetFilter('smart_search.assetId'))
+          .select(columns.searchAsset)
+          .select(sql<number>`smart_search.embedding <=> ${embedding}`.as('distance'))
+          .where('asset.ownerId', '=', options.ownerId)
+          .where('asset.visibility', 'in', options.visibilities)
+          .where('asset.deletedAt', 'is', null)
+          .$if(!!options.type, (qb) => qb.where('asset.type', '=', options.type!))
+          .$if(options.excludeAssetIds.length > 0, (qb) =>
+            qb.where((eb) => eb.not(eb('asset.id', '=', anyUuid(options.excludeAssetIds)))),
+          )
+          .$if(!!options.excludeAlbumId, (qb) =>
+            qb.where((eb) =>
+              eb.not(
+                eb.exists(
+                  eb
+                    .selectFrom('album_asset')
+                    .$call(vaultAssetFilter('album_asset.assetId'))
+                    .whereRef('album_asset.assetId', '=', 'asset.id')
+                    .where('album_asset.albumId', '=', options.excludeAlbumId!),
+                ),
+              ),
+            ),
+          )
+          .orderBy(sql`smart_search.embedding <=> ${embedding}`)
+          .orderBy('asset.id', 'asc')
+          .limit(options.take)
+          .execute();
+        results.push(items as unknown as Array<MapAsset & { distance: number }>);
+      }
+      return results;
+    });
+  }
+
   private getExifField(field: 'city' | 'state' | 'country' | 'make' | 'model' | 'lensModel', userIds: string[]) {
     return this.db
       .selectFrom('asset_exif')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select(field)
       .distinctOn(field)
       .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .where('ownerId', '=', anyUuid(userIds))
       .where('visibility', '=', AssetVisibility.Timeline)
       .where('deletedAt', 'is', null)

@@ -5,6 +5,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetFileType, IntegrityReport } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
+import { vaultAssetFilter, vaultIntegrityFilter, vaultPersonFilter } from 'src/utils/vault-access.js';
 
 export type ReportPaginationOptions = {
   cursor?: string;
@@ -33,6 +34,7 @@ export class IntegrityRepository {
   getById(id: string) {
     return this.db
       .selectFrom('integrity_report')
+      .$call(vaultIntegrityFilter())
       .selectAll('integrity_report')
       .where('id', '=', id)
       .executeTakeFirstOrThrow();
@@ -42,6 +44,7 @@ export class IntegrityRepository {
   async getIntegrityReportSummary() {
     const counts = await this.db
       .selectFrom('integrity_report')
+      .$call(vaultIntegrityFilter())
       .select(['type', this.db.fn.countAll<number>().as('count')])
       .groupBy('type')
       .execute();
@@ -55,6 +58,7 @@ export class IntegrityRepository {
   async getIntegrityReport(pagination: ReportPaginationOptions, type: IntegrityReport) {
     const items = await this.db
       .selectFrom('integrity_report')
+      .$call(vaultIntegrityFilter())
       .select(['id', 'type', 'path', 'assetId', 'fileAssetId', 'createdAt'])
       .where('type', '=', type)
       .$if(pagination.cursor !== undefined, (eb) => eb.where('id', '<=', pagination.cursor!))
@@ -72,9 +76,11 @@ export class IntegrityRepository {
   getAssetPathsByPaths(paths: string[]) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .leftJoin('asset_file', (join) =>
         join.onRef('asset.id', '=', 'asset_file.assetId').on('asset_file.type', '=', AssetFileType.EncodedVideo),
       )
+      .$call(vaultAssetFilter('asset_file.assetId'))
       .select(['asset.originalPath', 'asset_file.path as encodedVideoPath'])
       .where((eb) => eb.or([eb('originalPath', 'in', paths), eb('asset_file.path', 'in', paths)]))
       .execute();
@@ -82,13 +88,19 @@ export class IntegrityRepository {
 
   @GenerateSql({ params: [DummyValue.STRING] })
   getAssetFilePathsByPaths(paths: string[]) {
-    return this.db.selectFrom('asset_file').select('path').where('path', 'in', paths).execute();
+    return this.db
+      .selectFrom('asset_file')
+      .$call(vaultAssetFilter('asset_file.assetId'))
+      .select('path')
+      .where('path', 'in', paths)
+      .execute();
   }
 
   @GenerateSql({ params: [DummyValue.STRING] })
   getPersonThumbnailPathsByPaths(paths: string[]) {
     return this.db
       .selectFrom('person')
+      .$call(vaultPersonFilter('person'))
       .select('person.thumbnailPath')
       .where('person.thumbnailPath', 'in', paths)
       .execute();
@@ -116,6 +128,7 @@ export class IntegrityRepository {
   getAssetCount() {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .select((eb) => eb.fn.countAll<number>().as('count'))
       .executeTakeFirstOrThrow();
   }
@@ -124,16 +137,18 @@ export class IntegrityRepository {
   streamAllAssetPaths() {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .leftJoin('asset_file', (join) =>
         join.onRef('asset.id', '=', 'asset_file.assetId').on('asset_file.type', '=', AssetFileType.EncodedVideo),
       )
+      .$call(vaultAssetFilter('asset_file.assetId'))
       .select(['originalPath', 'asset_file.path as encodedVideoPath'])
       .stream();
   }
 
   @GenerateSql({ params: [], stream: true })
   streamAllAssetFilePaths() {
-    return this.db.selectFrom('asset_file').select(['path']).stream();
+    return this.db.selectFrom('asset_file').$call(vaultAssetFilter('asset_file.assetId')).select(['path']).stream();
   }
 
   @GenerateSql({ params: [], stream: true })
@@ -142,6 +157,7 @@ export class IntegrityRepository {
       .selectFrom((eb) =>
         eb
           .selectFrom('asset')
+          .$call(vaultAssetFilter('asset.id'))
           .where('asset.deletedAt', 'is', null)
           .select('asset.originalPath as path')
           .select((eb) => [
@@ -151,6 +167,7 @@ export class IntegrityRepository {
           .unionAll(
             eb
               .selectFrom('asset_file')
+              .$call(vaultAssetFilter('asset_file.assetId'))
               .select(['path'])
               .select((eb) => [
                 sql<string | null>`null::uuid`.as('assetId'),
@@ -181,6 +198,7 @@ export class IntegrityRepository {
   streamAssetChecksums(startMarker?: Date) {
     return this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.deletedAt', 'is', null)
       .leftJoin('integrity_report', (join) =>
         join
@@ -204,6 +222,7 @@ export class IntegrityRepository {
   streamIntegrityReports(type: IntegrityReport) {
     return this.db
       .selectFrom('integrity_report')
+      .$call(vaultIntegrityFilter())
       .select(['id', 'type', 'path', 'assetId', 'fileAssetId'])
       .where('type', '=', type)
       .orderBy('createdAt', 'desc')
@@ -214,10 +233,14 @@ export class IntegrityRepository {
   streamIntegrityReportsWithAssetChecksum(type: IntegrityReport) {
     return this.db
       .selectFrom('integrity_report')
+      .$call(vaultIntegrityFilter())
       .select(['integrity_report.id as reportId', 'integrity_report.path'])
       .where('integrity_report.type', '=', type)
       .$if(type === IntegrityReport.ChecksumFail, (eb) =>
-        eb.leftJoin('asset', 'integrity_report.path', 'asset.originalPath').select('asset.checksum'),
+        eb
+          .leftJoin('asset', 'integrity_report.path', 'asset.originalPath')
+          .$call(vaultAssetFilter('asset.id'))
+          .select('asset.checksum'),
       )
       .stream();
   }
@@ -226,6 +249,7 @@ export class IntegrityRepository {
   streamIntegrityReportsByProperty(property?: 'assetId' | 'fileAssetId', filterType?: IntegrityReport) {
     return this.db
       .selectFrom('integrity_report')
+      .$call(vaultIntegrityFilter())
       .select(['id', 'path', 'assetId', 'fileAssetId'])
       .$if(filterType !== undefined, (eb) => eb.where('type', '=', filterType!))
       .$if(property === undefined, (eb) => eb.where('assetId', 'is', null).where('fileAssetId', 'is', null))

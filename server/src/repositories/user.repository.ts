@@ -10,6 +10,7 @@ import { AssetType, AssetVisibility, UserStatus } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { UserTable } from 'src/schema/tables/user.table.js';
 import { asUuid } from 'src/utils/database.js';
+import { vaultAssetFilter } from 'src/utils/vault-access.js';
 
 export interface UserListFilter {
   id?: string;
@@ -233,7 +234,9 @@ export class UserRepository {
     return this.db
       .selectFrom('user')
       .leftJoin('asset', (join) => join.onRef('asset.ownerId', '=', 'user.id').on('asset.deletedAt', 'is', null))
+      .$call(vaultAssetFilter('asset.id'))
       .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select(['user.id as userId', 'user.name as userName', 'user.quotaSizeInBytes'])
       .select((eb) => [
         eb.fn
@@ -314,7 +317,9 @@ export class UserRepository {
         quotaUsageInBytes: (eb) =>
           eb
             .selectFrom('asset')
+            .$call(vaultAssetFilter('asset.id'))
             .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+            .$call(vaultAssetFilter('asset_exif.assetId'))
             .select((eb) => eb.fn.coalesce(eb.fn.sum<number>('asset_exif.fileSizeInByte'), eb.lit(0)).as('usage'))
             .where('asset.libraryId', 'is', null)
             .where('asset.ownerId', '=', eb.ref('user.id')),

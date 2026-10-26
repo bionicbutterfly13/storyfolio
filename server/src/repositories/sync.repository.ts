@@ -6,6 +6,7 @@ import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { MemoryType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
+import { vaultAlbumFilter, vaultAssetFilter } from 'src/utils/vault-access.js';
 
 export type SyncBackfillOptions = {
   nowId: string;
@@ -202,6 +203,7 @@ class AlbumAssetSync extends BaseSync {
   getBackfill(options: SyncBackfillOptions, albumId: string, userId: string) {
     return this.backfillQuery('album_asset', options)
       .innerJoin('asset', 'asset.id', 'album_asset.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .select(columns.syncAlbumAsset)
       .select((eb) =>
         eb
@@ -222,6 +224,7 @@ class AlbumAssetSync extends BaseSync {
     const userId = options.userId;
     return this.upsertQuery('asset', options)
       .innerJoin('album_asset', 'album_asset.assetId', 'asset.id')
+      .$call(vaultAssetFilter('album_asset.assetId'))
       .select(columns.syncAlbumAsset)
       .select((eb) =>
         eb
@@ -245,6 +248,7 @@ class AlbumAssetSync extends BaseSync {
     return this.upsertQuery('album_asset', options)
       .select('album_asset.updateId')
       .innerJoin('asset', 'asset.id', 'album_asset.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .select(columns.syncAlbumAsset)
       .select((eb) =>
         eb
@@ -266,6 +270,7 @@ class AlbumAssetExifSync extends BaseSync {
   getBackfill(options: SyncBackfillOptions, albumId: string) {
     return this.backfillQuery('album_asset', options)
       .innerJoin('asset_exif', 'asset_exif.assetId', 'album_asset.assetId')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select(columns.syncAssetExif)
       .select('album_asset.updateId')
       .where('album_asset.albumId', '=', albumId)
@@ -277,6 +282,7 @@ class AlbumAssetExifSync extends BaseSync {
     const userId = options.userId;
     return this.upsertQuery('asset_exif', options)
       .innerJoin('album_asset', 'album_asset.assetId', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('album_asset.assetId'))
       .select(columns.syncAssetExif)
       .select('asset_exif.updateId')
       .where('album_asset.updateId', '<=', albumToAssetAck.updateId) // Ensure we only send exif updates for assets that the client already knows about
@@ -291,8 +297,10 @@ class AlbumAssetExifSync extends BaseSync {
     return this.upsertQuery('album_asset', options)
       .select('album_asset.updateId')
       .innerJoin('asset_exif', 'asset_exif.assetId', 'album_asset.assetId')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
       .select(columns.syncAssetExif)
       .innerJoin('album', 'album.id', 'album_asset.albumId')
+      .$call(vaultAlbumFilter('album.id'))
       .leftJoin('album_user', 'album_user.albumId', 'album_asset.albumId')
       .where('album_user.userId', '=', userId)
       .stream();
@@ -468,6 +476,7 @@ class AssetFaceSync extends BaseSync {
     return this.auditQuery('asset_face_audit', options)
       .select(['asset_face_audit.id', 'assetFaceId'])
       .leftJoin('asset', 'asset.id', 'asset_face_audit.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.ownerId', '=', options.userId)
       .stream();
   }
@@ -477,6 +486,7 @@ class AssetFaceSync extends BaseSync {
     return this.auditQuery('asset_face_audit', options)
       .select(['asset_face_audit.id', 'assetFaceId'])
       .innerJoin('asset', 'asset.id', 'asset_face_audit.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .innerJoin('user as owner', 'owner.id', 'asset.ownerId')
       .where('owner.clusterGroupId', '=', ({ selectFrom }) =>
         selectFrom('user').select('user.clusterGroupId').where('user.id', '=', options.userId),
@@ -495,6 +505,7 @@ class AssetFaceSync extends BaseSync {
       .select(columns.syncAssetFace)
       .select('asset_face.updateId')
       .leftJoin('asset', 'asset.id', 'asset_face.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.ownerId', '=', options.userId)
       .stream();
   }
@@ -505,6 +516,7 @@ class AssetFaceSync extends BaseSync {
       .select(columns.syncAssetFace)
       .select('asset_face.updateId')
       .innerJoin('asset', 'asset.id', 'asset_face.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .innerJoin('user as owner', 'owner.id', 'asset.ownerId')
       .where('owner.clusterGroupId', '=', ({ selectFrom }) =>
         selectFrom('user').select('user.clusterGroupId').where('user.id', '=', options.userId),
@@ -519,7 +531,9 @@ class AssetExifSync extends BaseSync {
     return this.upsertQuery('asset_exif', options)
       .select(columns.syncAssetExif)
       .select('asset_exif.updateId')
-      .where('assetId', 'in', (eb) => eb.selectFrom('asset').select('id').where('ownerId', '=', options.userId))
+      .where('assetId', 'in', (eb) =>
+        eb.selectFrom('asset').$call(vaultAssetFilter('asset.id')).select('id').where('ownerId', '=', options.userId),
+      )
       .stream();
   }
 }
@@ -530,6 +544,7 @@ class AssetEditSync extends BaseSync {
     return this.auditQuery('asset_edit_audit', options)
       .select(['asset_edit_audit.id', 'editId'])
       .innerJoin('asset', 'asset.id', 'asset_edit_audit.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.ownerId', '=', options.userId)
       .stream();
   }
@@ -543,6 +558,7 @@ class AssetEditSync extends BaseSync {
     return this.upsertQuery('asset_edit', options)
       .select([...columns.syncAssetEdit, 'asset_edit.updateId'])
       .innerJoin('asset', 'asset.id', 'asset_edit.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.ownerId', '=', options.userId)
       .stream();
   }
@@ -699,6 +715,7 @@ class PartnerAssetExifsSync extends BaseSync {
       .select(columns.syncAssetExif)
       .select('asset_exif.updateId')
       .innerJoin('asset', 'asset.id', 'asset_exif.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.ownerId', '=', partnerId)
       .stream();
   }
@@ -711,6 +728,7 @@ class PartnerAssetExifsSync extends BaseSync {
       .where('assetId', 'in', (eb) =>
         eb
           .selectFrom('asset')
+          .$call(vaultAssetFilter('asset.id'))
           .select('id')
           .where('ownerId', 'in', (eb) =>
             eb.selectFrom('partner').select(['sharedById']).where('sharedWithId', '=', options.userId),
@@ -819,6 +837,7 @@ class AssetMetadataSync extends BaseSync {
     return this.auditQuery('asset_metadata_audit', options)
       .select(['asset_metadata_audit.id', 'assetId', 'key'])
       .leftJoin('asset', 'asset.id', 'asset_metadata_audit.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.ownerId', '=', userId)
       .stream();
   }
@@ -832,6 +851,7 @@ class AssetMetadataSync extends BaseSync {
     return this.upsertQuery('asset_metadata', options)
       .select(['assetId', 'key', 'value', 'asset_metadata.updateId'])
       .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.ownerId', '=', userId)
       .stream();
   }
@@ -843,6 +863,7 @@ class AssetOcrSync extends BaseSync {
     return this.auditQuery('asset_ocr_audit', options)
       .select(['asset_ocr_audit.id', 'asset_ocr_audit.assetId', 'asset_ocr_audit.deletedAt'])
       .leftJoin('asset', 'asset.id', 'asset_ocr_audit.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.ownerId', '=', userId)
       .stream();
   }
@@ -856,6 +877,7 @@ class AssetOcrSync extends BaseSync {
     return this.upsertQuery('asset_ocr', options)
       .select(columns.syncAssetOcr)
       .innerJoin('asset', 'asset.id', 'asset_ocr.assetId')
+      .$call(vaultAssetFilter('asset.id'))
       .where('asset.ownerId', '=', userId)
       .stream();
   }

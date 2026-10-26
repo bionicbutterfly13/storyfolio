@@ -33,6 +33,7 @@ import { SearchService } from 'src/services/search.service.js';
 import { ServerService } from 'src/services/server.service.js';
 import { SessionService } from 'src/services/session.service.js';
 import { SharedLinkService } from 'src/services/shared-link.service.js';
+import { SimilarSearchService } from 'src/services/similar-search.service.js';
 import { SmartInfoService } from 'src/services/smart-info.service.js';
 import { StackService } from 'src/services/stack.service.js';
 import { StorageTemplateService } from 'src/services/storage-template.service.js';
@@ -47,12 +48,14 @@ import { TranscodingService } from 'src/services/transcoding.service.js';
 import { TrashService } from 'src/services/trash.service.js';
 import { UserAdminService } from 'src/services/user-admin.service.js';
 import { UserService } from 'src/services/user.service.js';
+import { VaultService } from 'src/services/vault.service.js';
 import { VersionService } from 'src/services/version.service.js';
 import { ViewService } from 'src/services/view.service.js';
 import { WorkflowExecutionService } from 'src/services/workflow-execution.service.js';
 import { WorkflowService } from 'src/services/workflow.service.js';
 
 export const services = [
+  VaultService,
   ApiKeyService,
   ActivityService,
   AlbumService,
@@ -85,6 +88,7 @@ export const services = [
   PluginService,
   QueueService,
   SearchService,
+  SimilarSearchService,
   ServerService,
   SessionService,
   SharedLinkService,

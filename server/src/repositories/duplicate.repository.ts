@@ -10,6 +10,7 @@ import { probes } from 'src/repositories/database.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { anyUuid, asUuid, withDefaultVisibility } from 'src/utils/database.js';
+import { vaultAssetFilter, vaultAssetMutationFilter } from 'src/utils/vault-access.js';
 
 // Maximum number of candidate duplicates to return from vector search
 const DUPLICATE_SEARCH_LIMIT = 64;
@@ -39,6 +40,7 @@ export class DuplicateRepository {
         .with('duplicates', (qb) =>
           qb
             .selectFrom('asset')
+            .$call(vaultAssetFilter('asset.id'))
             .$call(withDefaultVisibility)
             // Use innerJoinLateral to build a composite object per asset that includes
             // exifInfo and tags. This "asset2" object is then aggregated via jsonAgg.
@@ -48,6 +50,7 @@ export class DuplicateRepository {
               (qb) =>
                 qb
                   .selectFrom('asset_exif')
+                  .$call(vaultAssetFilter('asset_exif.assetId'))
                   .selectAll('asset')
                   .select((eb) =>
                     eb.fn
@@ -62,6 +65,7 @@ export class DuplicateRepository {
                         .selectFrom('tag')
                         .select(columns.tag)
                         .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
+                        .$call(vaultAssetFilter('tag_asset.assetId'))
                         .whereRef('tag_asset.assetId', '=', 'asset.id'),
                     ).as('tags'),
                   )
@@ -115,6 +119,7 @@ export class DuplicateRepository {
   async get(duplicateId: string): Promise<{ duplicateId: string; assets: MapAsset[] } | undefined> {
     const result = await this.db
       .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
       .$call(withDefaultVisibility)
       // Use innerJoinLateral to build a composite object per asset that includes
       // exifInfo and tags. This "asset2" object is then aggregated via jsonAgg.
@@ -124,6 +129,7 @@ export class DuplicateRepository {
         (qb) =>
           qb
             .selectFrom('asset_exif')
+            .$call(vaultAssetFilter('asset_exif.assetId'))
             .selectAll('asset')
             .select((eb) => eb.fn.toJson('asset_exif').as('exifInfo'))
             .select((eb) =>
@@ -132,6 +138,7 @@ export class DuplicateRepository {
                   .selectFrom('tag')
                   .select(columns.tag)
                   .innerJoin('tag_asset', 'tag.id', 'tag_asset.tagId')
+                  .$call(vaultAssetFilter('tag_asset.assetId'))
                   .whereRef('tag_asset.assetId', '=', 'asset.id'),
               ).as('tags'),
             )
@@ -158,6 +165,7 @@ export class DuplicateRepository {
   async delete(userId: string, id: string): Promise<void> {
     await this.db
       .updateTable('asset')
+      .$call(vaultAssetMutationFilter('asset.id'))
       .set({ duplicateId: null })
       .where('ownerId', '=', userId)
       .where('duplicateId', '=', id)
@@ -173,6 +181,7 @@ export class DuplicateRepository {
 
     await this.db
       .updateTable('asset')
+      .$call(vaultAssetMutationFilter('asset.id'))
       .set({ duplicateId: null })
       .where('ownerId', '=', userId)
       .where('duplicateId', 'in', ids)
@@ -197,6 +206,7 @@ export class DuplicateRepository {
         .with('cte', (qb) =>
           qb
             .selectFrom('asset')
+            .$call(vaultAssetFilter('asset.id'))
             .$call(withDefaultVisibility)
             .select([
               'asset.id as assetId',
@@ -204,6 +214,7 @@ export class DuplicateRepository {
               sql<number>`smart_search.embedding <=> ${embedding}`.as('distance'),
             ])
             .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
+            .$call(vaultAssetFilter('smart_search.assetId'))
             .where('asset.ownerId', '=', anyUuid(userIds))
             .where('asset.deletedAt', 'is', null)
             .where('asset.type', '=', type)
@@ -225,6 +236,7 @@ export class DuplicateRepository {
   async merge(options: DuplicateMergeOptions): Promise<void> {
     await this.db
       .updateTable('asset')
+      .$call(vaultAssetMutationFilter('asset.id'))
       .set({ duplicateId: options.targetId })
       .where((eb) =>
         eb.or([eb('duplicateId', '=', anyUuid(options.sourceIds)), eb('id', '=', anyUuid(options.assetIds))]),

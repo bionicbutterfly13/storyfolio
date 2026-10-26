@@ -5,6 +5,7 @@ import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { AssetPathType, type PathType } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { MoveTable } from 'src/schema/tables/move.table.js';
+import { vaultAssetFilter } from 'src/utils/vault-access.js';
 
 @Injectable()
 export class MoveRepository {
@@ -45,7 +46,11 @@ export class MoveRepository {
         eb(
           'move_history.entityId',
           'not in',
-          eb.selectFrom('asset').select('id').whereRef('asset.id', '=', 'move_history.entityId'),
+          eb
+            .selectFrom('asset')
+            .$call(vaultAssetFilter('asset.id'))
+            .select('id')
+            .whereRef('asset.id', '=', 'move_history.entityId'),
         ),
       )
       .where('move_history.pathType', '=', sql.lit(AssetPathType.Original))

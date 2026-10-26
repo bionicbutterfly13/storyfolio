@@ -277,6 +277,8 @@ export type EmailImageAttachment = {
 };
 
 export interface IEmailJob {
+  vaultAlbumId?: string;
+  vaultAssetId?: string;
   to: string;
   subject: string;
   html: string;

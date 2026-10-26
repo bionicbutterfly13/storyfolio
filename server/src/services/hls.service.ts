@@ -65,6 +65,7 @@ export class HlsService extends BaseService {
     await this.pendingSessions.wait(sessionId);
     this.trackSession(sessionId);
 
+    await this.requireAccess({ auth, permission: Permission.AssetView, ids: [assetId] });
     return this.generateMainPlaylist(sessionId, ffmpeg, asset);
   }
 
@@ -76,6 +77,7 @@ export class HlsService extends BaseService {
       throw new NotFoundException('Asset not found or metadata not yet ready for streaming');
     }
 
+    await this.requireAccess({ auth, permission: Permission.AssetView, ids: [assetId] });
     const segmentation = this.getSegmentation(asset);
     const hintedSegment = position === undefined ? undefined : this.positionToSegmentIndex(segmentation, position);
     this.prewarmVariant(assetId, sessionId, variantIndex, hintedSegment);
@@ -94,7 +96,7 @@ export class HlsService extends BaseService {
     await this.requireAccess({ auth, permission: Permission.AssetView, ids: [assetId] });
 
     const session = await this.videoStreamRepository.getSession(sessionId);
-    if (!session) {
+    if (!session || session.assetId !== assetId) {
       throw new NotFoundException('Session not found');
     }
 
@@ -111,18 +113,23 @@ export class HlsService extends BaseService {
     this.websocketRepository.serverSend('HlsHeartbeat', { sessionId, variantIndex, segmentIndex });
 
     if (await this.storageRepository.checkFileExists(path, constants.R_OK)) {
+      await this.requireAccess({ auth, permission: Permission.AssetView, ids: [session.assetId] });
       return response;
     }
 
     this.websocketRepository.serverSend('HlsSegmentRequest', { sessionId, assetId, variantIndex, segmentIndex });
     await this.pendingSegments.wait(this.getSegmentKey({ sessionId, variantIndex, segmentIndex }));
 
+    await this.requireAccess({ auth, permission: Permission.AssetView, ids: [session.assetId] });
     return response;
   }
 
   async endSession(auth: AuthDto, assetId: string, sessionId: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.AssetView, ids: [assetId] });
 
+    const session = await this.videoStreamRepository.getSession(sessionId);
+    if (!session || session.assetId !== assetId) throw new NotFoundException('Session not found');
+    await this.requireAccess({ auth, permission: Permission.AssetView, ids: [session.assetId] });
     this.websocketRepository.serverSend('HlsSessionEnd', { sessionId });
   }
 
