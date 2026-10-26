@@ -8,6 +8,7 @@ import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { PersonRepository } from 'src/repositories/person.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { VaultRepository } from 'src/repositories/vault.repository.js';
 import { BaseService } from 'src/services/base.service.js';
@@ -518,4 +519,49 @@ it('denies a protected motion companion through a shared album and marks both re
   expect(await vault.hasAffectedHiddenAlbums(viewer.user.id)).toBe(true);
   expect(await vault.hasAffectedHiddenAlbums(viewer.session.id)).toBe(true);
   expect(await vault.invalidationAudience(owner.user.id, hidden.id)).toContain(viewer.user.id);
+});
+
+it('does not rank people by similarity to a protected person or face while locked', async () => {
+  const { ctx, vault, actor, unlock } = setup();
+  const a = await actor();
+  // alphabetical order is the reverse of the order by similarity to Zed
+  const axes = { Zed: [1, 0], Mid: [1, 1], Abe: [0, 1] };
+  const people: Record<string, { personGroupId: string; faceId: string; assetId: string }> = {};
+  for (const [name, [x, y]] of Object.entries(axes)) {
+    const { result: person } = await ctx.newPerson({ ownerId: a.user.id, name });
+    const { asset } = await ctx.newAsset({ ownerId: a.user.id, type: AssetType.Image });
+    const { assetFace } = await ctx.newAssetFace({ assetId: asset.id, personGroupId: person.personGroupId });
+    const embedding = `[${[x, y, ...Array.from({ length: 510 }, () => 0)]}]`;
+    await db.insertInto('face_search').values({ faceId: assetFace.id, embedding }).execute();
+    await db
+      .updateTable('person')
+      .set({ faceAssetId: assetFace.id, thumbnailSourceAssetId: asset.id })
+      .where('personGroupId', '=', person.personGroupId)
+      .execute();
+    people[name] = { personGroupId: person.personGroupId, faceId: assetFace.id, assetId: asset.id };
+  }
+  const { album } = await ctx.newAlbum({ ownerId: a.user.id }, [people.Zed.assetId]);
+  await unlock(a.auth);
+  expect(await vault.setHidden(a.auth, album.id, true)).toBe(true);
+  await vault.lock(a.auth);
+
+  const sut = ctx.get(PersonRepository);
+  const names = (closest: { closestPersonId?: string; closestFaceAssetId?: string }) =>
+    ClsServiceManager.getClsService().run(async () => {
+      setVaultAccessContext(a.auth);
+      const { items } = await sut.getAllForUser({ take: 10, skip: 0 }, a.user.id, {
+        withHidden: false,
+        partnerIds: [],
+        ...closest,
+      });
+      return items.map(({ name }) => name);
+    });
+
+  expect(await names({})).toEqual(['Abe', 'Mid']);
+  // Similarity to the protected Zed would order Mid before Abe; the default order is alphabetical
+  await expect(names({ closestPersonId: people.Zed.personGroupId })).resolves.toEqual(['Abe', 'Mid']);
+  await expect(names({ closestFaceAssetId: people.Zed.faceId })).resolves.toEqual(['Abe', 'Mid']);
+  // A visible reference person still orders by similarity
+  await expect(names({ closestPersonId: people.Abe.personGroupId })).resolves.toEqual(['Abe', 'Mid']);
+  await expect(names({ closestPersonId: people.Mid.personGroupId })).resolves.toEqual(['Mid', 'Abe']);
 });

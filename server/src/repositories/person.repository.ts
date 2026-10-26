@@ -500,7 +500,11 @@ export class PersonRepository {
                       .innerJoin('person as closest', 'closest.faceAssetId', 'face_search.faceId')
                       .where('closest.ownerId', '=', userId)
                       .where('closest.personGroupId', '=', options.closestPersonId)
-                  : embedding.where('face_search.faceId', '=', options.closestFaceAssetId!),
+                      .$call(vaultPersonFilter('closest'))
+                  : embedding
+                      .innerJoin('asset_face as closest_face', 'closest_face.id', 'face_search.faceId')
+                      .where('face_search.faceId', '=', options.closestFaceAssetId!)
+                      .$call(vaultAssetFilter('closest_face.assetId')),
               );
             }),
           )

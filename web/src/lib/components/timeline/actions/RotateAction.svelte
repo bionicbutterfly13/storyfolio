@@ -1,3 +1,8 @@
+<script module lang="ts">
+  // Shared by every toolbar instance, so a save started before the toolbar was recreated still runs first
+  let queue: Promise<void> = Promise.resolve();
+</script>
+
 <script lang="ts">
   import { ProjectionType } from '$lib/constants';
   import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -14,8 +19,6 @@
 
   const CONCURRENCY = 4;
 
-  let queue: Promise<void> = Promise.resolve();
-
   // Same limits the server enforces for edits
   const canRotate = (asset: TimelineAsset) =>
     asset.isImage && !asset.livePhotoVideoId && asset.projectionType !== ProjectionType.EQUIRECTANGULAR;
@@ -26,10 +29,14 @@
     const nextEdits = addRotationToEdits(edits, angle);
 
     // Setup the websocket listener before sending the edit request
-    const editCompleted = waitForWebsocketEvent('AssetEditReadyV2', (event) => event.asset.id === id, 30_000);
+    const editCompleted = waitForWebsocketEvent('AssetEditReadyV2', (event) => event.asset.id === id, 30_000).then(
+      () => true,
+      () => false,
+    );
     await (nextEdits.length === 0
       ? removeAssetEdits({ id })
       : editAsset({ id, assetEditsCreateDto: { edits: nextEdits } }));
+    // The edit is saved at this point; a missed or slow event only delays the new thumbnail
     await editCompleted;
 
     eventManager.emit('AssetEditsApplied', id);

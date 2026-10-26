@@ -1,14 +1,17 @@
+import { AssetEditAction, type AssetEditsCreateDto, type AssetResponseDto } from '@immich/sdk';
+import { toastManager } from '@immich/ui';
+import { fireEvent, waitFor } from '@testing-library/svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import RotateAction from '$lib/components/timeline/actions/RotateAction.svelte';
 import { assetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
 import { waitForWebsocketEvent } from '$lib/stores/websocket';
-import { AssetEditAction, type AssetResponseDto } from '@immich/sdk';
-import { toastManager } from '@immich/ui';
-import { assetFactory, timelineAssetFactory } from '@test-data/factories/asset-factory';
+import { handleError } from '$lib/utils/handle-error';
 import { renderWithTooltips } from '$tests/helpers';
-import { fireEvent, waitFor } from '@testing-library/svelte';
+import { assetFactory, timelineAssetFactory } from '@test-data/factories/asset-factory';
+
+vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
 
 vi.mock('$lib/stores/websocket', () => ({
   waitForWebsocketEvent: vi.fn(),
@@ -24,6 +27,7 @@ const setup = (assets: TimelineAsset[]) => {
   assetMultiSelectManager.selectAssets(assets);
   const sut = renderWithTooltips(RotateAction, {});
   return {
+    unmount: () => sut.unmount(),
     left: () => fireEvent.click(sut.getByLabelText('editor_rotate_left')),
     right: () => fireEvent.click(sut.getByLabelText('editor_rotate_right')),
   };
@@ -36,7 +40,7 @@ describe('RotateAction', () => {
     vi.mocked(waitForWebsocketEvent).mockResolvedValue([] as never);
     sdkMock.getAssetEdits.mockImplementation(({ id }) => Promise.resolve({ assetId: id, edits: [] }));
     sdkMock.editAsset.mockImplementation(({ id }) => Promise.resolve({ assetId: id, edits: [] }));
-    sdkMock.removeAssetEdits.mockResolvedValue();
+    sdkMock.removeAssetEdits.mockResolvedValue(undefined as never);
     sdkMock.getAssetInfo.mockImplementation(({ id }) =>
       Promise.resolve(assetFactory.build({ id, thumbhash: `new-${id}`, width: 400, height: 200 })),
     );
@@ -115,20 +119,86 @@ describe('RotateAction', () => {
 
   it('applies rapid clicks in order so each one builds on the last save', async () => {
     const asset = image();
-    let saved: { action: AssetEditAction; parameters: object }[] = [];
+    let saved: AssetEditsCreateDto['edits'] = [];
     sdkMock.getAssetEdits.mockImplementation(() =>
       Promise.resolve({ assetId: asset.id, edits: saved.map((edit, i) => ({ id: `e${i}`, ...edit })) }),
     );
     // A slow save makes the second click land while the first is still in flight
     sdkMock.editAsset.mockImplementation(async ({ assetEditsCreateDto }) => {
       await new Promise((resolve) => setTimeout(resolve, 20));
-      saved = assetEditsCreateDto.edits as typeof saved;
+      saved = assetEditsCreateDto.edits;
       return { assetId: asset.id, edits: [] };
     });
 
     const { right } = setup([asset]);
     await right();
     await right();
+
+    await waitFor(() => expect(sdkMock.editAsset).toHaveBeenCalledTimes(2));
+    expect(saved).toEqual([rotate(180)]);
+  });
+
+  it('does not refresh the thumbnail until the edited thumbnail is ready', async () => {
+    const asset = image();
+    const original = asset.thumbhash;
+    let ready!: () => void;
+    vi.mocked(waitForWebsocketEvent).mockReturnValue(
+      new Promise((resolve) => (ready = () => resolve([] as never))) as never,
+    );
+    await setup([asset]).right();
+
+    await waitFor(() => expect(sdkMock.editAsset).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sdkMock.getAssetInfo).not.toHaveBeenCalled();
+    expect(asset.thumbhash).toBe(original);
+
+    ready();
+    await waitFor(() => expect(asset.thumbhash).toBe(`new-${asset.id}`));
+  });
+
+  it('counts a saved rotation as done and refreshes when the thumbnail event times out', async () => {
+    const asset = image();
+    vi.mocked(waitForWebsocketEvent).mockRejectedValue(new Error('Timeout'));
+    await setup([asset]).right();
+
+    await waitFor(() => expect(toastManager.primary).toHaveBeenCalledOnce());
+    expect(asset.thumbhash).toBe(`new-${asset.id}`);
+    expect(toastManager.warning).not.toHaveBeenCalled();
+    expect(handleError).not.toHaveBeenCalled();
+  });
+
+  // The unhandled-rejection guard on the thumbnail wait can't be observed here: Vitest attaches its own
+  // handler to promises returned by mocks. The wait settles to true/false in RotateAction instead.
+  it('reports a rejected edit as an error and not as rotated', async () => {
+    const asset = image();
+    vi.mocked(waitForWebsocketEvent).mockReturnValue(
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 10)) as never,
+    );
+    sdkMock.editAsset.mockRejectedValue(new Error('Editing GIF images is not supported'));
+    await setup([asset]).right();
+
+    await waitFor(() => expect(handleError).toHaveBeenCalledOnce());
+    expect(toastManager.primary).not.toHaveBeenCalled();
+    expect(sdkMock.getAssetInfo).not.toHaveBeenCalled();
+  });
+
+  it('keeps rotations in order when the toolbar is recreated mid-save', async () => {
+    const asset = image();
+    let saved: AssetEditsCreateDto['edits'] = [];
+    sdkMock.getAssetEdits.mockImplementation(() =>
+      Promise.resolve({ assetId: asset.id, edits: saved.map((edit, i) => ({ id: `e${i}`, ...edit })) }),
+    );
+    sdkMock.editAsset.mockImplementation(async ({ assetEditsCreateDto }) => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      saved = assetEditsCreateDto.edits;
+      return { assetId: asset.id, edits: [] };
+    });
+
+    const first = setup([asset]);
+    await first.right();
+    first.unmount();
+    assetMultiSelectManager.clear();
+    await setup([asset]).right();
 
     await waitFor(() => expect(sdkMock.editAsset).toHaveBeenCalledTimes(2));
     expect(saved).toEqual([rotate(180)]);
