@@ -1,4 +1,4 @@
-import type { MirrorParameters, RotateParameters } from '@immich/sdk';
+import { AssetEditAction, MirrorAxis, type MirrorParameters, type RotateParameters } from '@immich/sdk';
 import { compose, flipX, flipY, identity, rotate } from 'transformation-matrix';
 import type { EditActions } from '$lib/managers/edit/edit-manager.svelte';
 
@@ -41,3 +41,21 @@ export const buildAffineFromEdits = (edits: EditActions) =>
       }
     }),
   );
+
+// Adds a 90° step to existing edits, keeping crop first and mirror before rotate (same order as the editor)
+export const addRotationToEdits = (edits: EditActions, angle: number): EditActions => {
+  const crop = edits.filter((edit) => edit.action === AssetEditAction.Crop);
+  const transforms = edits.filter((edit) => edit.action !== AssetEditAction.Crop);
+  const normalized = normalizeTransformEdits(transforms);
+  const rotation = (((Math.round((normalized.rotation + angle) / 90) * 90) % 360) + 360) % 360;
+
+  const result: EditActions = crop.map(({ action, parameters }) => ({ action, parameters }));
+  if (normalized.mirrorVertical) {
+    result.push({ action: AssetEditAction.Mirror, parameters: { axis: MirrorAxis.Vertical } });
+  }
+  if (rotation !== 0) {
+    result.push({ action: AssetEditAction.Rotate, parameters: { angle: rotation } });
+  }
+
+  return result;
+};
