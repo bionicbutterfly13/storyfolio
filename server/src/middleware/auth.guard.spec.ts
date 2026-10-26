@@ -19,7 +19,10 @@ class TestController {
 const contextFor = (handler: () => void) =>
   ({
     getHandler: () => handler,
-    switchToHttp: () => ({ getRequest: () => ({ headers: {}, query: {}, path: '/' }) }),
+    switchToHttp: () => ({
+      getRequest: () => ({ headers: {}, query: {}, path: '/' }),
+      getResponse: () => ({ setHeader: vitest.fn() }), // fork: AuthGuard sets Cache-Control
+    }),
   }) as unknown as ExecutionContext;
 
 describe(AuthGuard.name, () => {

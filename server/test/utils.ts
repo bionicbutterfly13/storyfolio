@@ -70,6 +70,7 @@ import { TagRepository } from 'src/repositories/tag.repository.js';
 import { TelemetryRepository } from 'src/repositories/telemetry.repository.js';
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
+import { VaultRepository } from 'src/repositories/vault.repository.js'; // fork
 import { VersionHistoryRepository } from 'src/repositories/version-history.repository.js';
 import { VideoStreamRepository } from 'src/repositories/video-stream.repository.js';
 import { ViewRepository } from 'src/repositories/view-repository.js';
@@ -132,6 +133,8 @@ export const controllerSetup = async (controller: ControllerClass | ControllerCl
       { provide: LoggingRepository, useValue: LoggingRepository.create() },
       { provide: ClsService, useValue: { getId: vi.fn() } },
       { provide: AuthService, useValue: { authenticate: vi.fn(), requireSetupAvailable: vi.fn() } },
+      // fork: AuthGuard injects VaultRepository (hidden galleries); null skips the vault sync check like upstream
+      { provide: VaultRepository, useValue: null },
       ...providers,
     ],
   })
