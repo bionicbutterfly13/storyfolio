@@ -56,5 +56,11 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     getForMetadataExtractionTags: vitest.fn(),
     getForFaces: vitest.fn(),
     getForUpdateTags: vitest.fn(),
+    // fork: filtered-upload replace
+    hasReplaceHistory: vitest.fn(),
+    getExifForReplace: vitest.fn(),
+    getFacesForReplace: vitest.fn(),
+    replaceOriginal: vitest.fn(),
+    applyReplacedMetadata: vitest.fn(),
   };
 };

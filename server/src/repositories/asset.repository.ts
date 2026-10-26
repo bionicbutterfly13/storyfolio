@@ -33,6 +33,7 @@ import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import { AssetJobStatusTable } from 'src/schema/tables/asset-job-status.table.js';
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
+import { ASSET_REPLACE_HISTORY_KEY, EditRow, FaceBox } from 'src/utils/asset-replace.js'; // fork: filtered-upload replace
 import {
   anyUuid,
   asUuid,
@@ -1355,5 +1356,152 @@ export class AssetRepository {
       )
       .where('asset.id', '=', id)
       .executeTakeFirstOrThrow();
+  }
+
+  // fork: filtered-upload replace. Marks assets whose file was replaced (existing data wins on re-extraction).
+  async hasReplaceHistory(assetId: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('asset_metadata')
+      .select('asset_metadata.assetId')
+      .where('asset_metadata.assetId', '=', asUuid(assetId))
+      .where('asset_metadata.key', '=', ASSET_REPLACE_HISTORY_KEY)
+      .executeTakeFirst();
+    return !!row;
+  }
+
+  // fork: filtered-upload replace
+  getExifForReplace(assetId: string) {
+    return this.db
+      .selectFrom('asset_exif')
+      .selectAll('asset_exif')
+      .where('asset_exif.assetId', '=', asUuid(assetId))
+      .executeTakeFirst();
+  }
+
+  // fork: filtered-upload replace. Includes soft-deleted faces so a later restore keeps a correct box.
+  getFacesForReplace(assetId: string): Promise<FaceBox[]> {
+    return this.db
+      .selectFrom('asset_face')
+      .select([
+        'asset_face.id',
+        'asset_face.imageWidth',
+        'asset_face.imageHeight',
+        'asset_face.boundingBoxX1',
+        'asset_face.boundingBoxY1',
+        'asset_face.boundingBoxX2',
+        'asset_face.boundingBoxY2',
+      ])
+      .where('asset_face.assetId', '=', asUuid(assetId))
+      .execute();
+  }
+
+  // fork: filtered-upload replace. Swaps the file reference and records history in one transaction.
+  async replaceOriginal(options: {
+    id: string;
+    originalPath: string;
+    checksum: Buffer;
+    fileSizeInByte: number;
+    history: Record<string, unknown>;
+  }): Promise<boolean> {
+    const { id, originalPath, checksum, fileSizeInByte, history } = options;
+    return this.db.transaction().execute(async (trx) => {
+      const result = await trx
+        .updateTable('asset')
+        .$call(vaultAssetMutationFilter('asset.id'))
+        .set({ originalPath, checksum })
+        .where('asset.id', '=', asUuid(id))
+        .executeTakeFirst();
+      if (Number(result.numUpdatedRows) !== 1) {
+        return false;
+      }
+
+      await trx
+        .insertInto('asset_exif')
+        .values({ assetId: id, fileSizeInByte })
+        .onConflict((oc) => oc.column('assetId').doUpdateSet({ fileSizeInByte }))
+        .execute();
+
+      await trx
+        .insertInto('asset_metadata')
+        .values({ assetId: id, key: ASSET_REPLACE_HISTORY_KEY, value: history })
+        .onConflict((oc) => oc.columns(['assetId', 'key']).doUpdateSet({ value: history }))
+        .execute();
+
+      return true;
+    });
+  }
+
+  // fork: filtered-upload replace. Writes a fill-only metadata merge and rescaled geometry atomically.
+  async applyReplacedMetadata(options: {
+    assetId: string;
+    exif: Insertable<AssetExifTable>;
+    audio?: Insertable<AssetAudioTable>;
+    video?: Insertable<AssetVideoTable>;
+    keyframes?: Insertable<AssetKeyframeTable>;
+    removeMissingStreams: boolean;
+    asset: Updateable<AssetTable>;
+    faces: FaceBox[];
+    edits: EditRow[];
+  }): Promise<void> {
+    const { assetId, exif, audio, video, keyframes, removeMissingStreams, asset, faces, edits } = options;
+    await this.db.transaction().execute(async (trx) => {
+      const { assetId: _exifAssetId, ...exifUpdate } = exif;
+      await trx
+        .insertInto('asset_exif')
+        .values({ ...exif, assetId })
+        .onConflict((oc) => oc.column('assetId').doUpdateSet(exifUpdate))
+        .execute();
+
+      if (audio) {
+        const { assetId: _id, ...update } = audio;
+        await trx
+          .insertInto('asset_audio')
+          .values({ ...audio, assetId })
+          .onConflict((oc) => oc.column('assetId').doUpdateSet(update))
+          .execute();
+      } else if (removeMissingStreams) {
+        await trx.deleteFrom('asset_audio').where('assetId', '=', assetId).execute();
+      }
+
+      if (video) {
+        const { assetId: _id, ...update } = video;
+        await trx
+          .insertInto('asset_video')
+          .values({ ...video, assetId })
+          .onConflict((oc) => oc.column('assetId').doUpdateSet(update))
+          .execute();
+      } else if (removeMissingStreams) {
+        await trx.deleteFrom('asset_video').where('assetId', '=', assetId).execute();
+      }
+
+      if (keyframes) {
+        const { assetId: _id, ...update } = keyframes;
+        await trx
+          .insertInto('asset_keyframe')
+          .values({ ...keyframes, assetId })
+          .onConflict((oc) => oc.column('assetId').doUpdateSet(update))
+          .execute();
+      } else if (removeMissingStreams) {
+        await trx.deleteFrom('asset_keyframe').where('assetId', '=', assetId).execute();
+      }
+
+      const assetUpdate = omitBy(asset, isUndefined);
+      if (!isEmpty(assetUpdate)) {
+        await trx.updateTable('asset').set(assetUpdate).where('id', '=', asUuid(assetId)).execute();
+      }
+
+      for (const { id, ...box } of faces) {
+        await trx.updateTable('asset_face').set(box).where('id', '=', id).where('assetId', '=', assetId).execute();
+      }
+
+      for (const edit of edits) {
+        await trx
+          .updateTable('asset_edit')
+          .set({ parameters: edit.parameters })
+          .where('id', '=', edit.id)
+          .where('assetId', '=', assetId)
+          .execute();
+      }
+    });
   }
 }

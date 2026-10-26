@@ -29,6 +29,7 @@ import { ImmichTags } from 'src/repositories/metadata.repository.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetFaceTable } from 'src/schema/tables/asset-face.table.js';
 import { BaseService } from 'src/services/base.service.js';
+import { ReplacedMetadataInput, applyReplacedAssetMetadata } from 'src/utils/asset-replace-metadata.js'; // fork
 import { getAssetFiles } from 'src/utils/asset.util.js';
 import { isAssetChecksumConstraint } from 'src/utils/database.js';
 import { mergeTimeZone } from 'src/utils/date.js';
@@ -366,6 +367,20 @@ export class MetadataService extends BaseService {
     const isSidewards = exifTags.Orientation && this.isOrientationSidewards(exifTags.Orientation);
     const assetWidth = validate(isSidewards ? height : width);
     const assetHeight = validate(isSidewards ? width : height);
+
+    // fork: filtered-upload replace. On a replaced asset existing data always wins (fill-only merge).
+    if (data.source === 'replace' || (await this.assetRepository.hasReplaceHistory(asset.id))) {
+      await this.handleReplacedAssetMetadata(data, asset, {
+        exif: exifData,
+        audio: audioData,
+        video: videoData,
+        keyframes: keyframeData,
+        duration: this.getDuration(exifTags),
+        width: assetWidth,
+        height: assetHeight,
+      });
+      return;
+    }
 
     const tasks = new Tasks();
 
@@ -1171,5 +1186,44 @@ export class MetadataService extends BaseService {
         return null;
       }
     }
+  }
+
+  // fork: filtered-upload replace
+  private async handleReplacedAssetMetadata(
+    data: JobOf<JobName.AssetExtractMetadata>,
+    asset: {
+      id: string;
+      ownerId: string;
+      type: AssetType;
+      isEdited: boolean;
+      width: number | null;
+      height: number | null;
+    },
+    values: Omit<ReplacedMetadataInput, 'asset' | 'source'>,
+  ) {
+    const { filled } = await applyReplacedAssetMetadata(
+      { assetRepository: this.assetRepository, assetEditRepository: this.assetEditRepository },
+      { ...values, asset, source: data.source },
+    );
+    if (filled.includes('tags')) {
+      await this.applyTagList(asset);
+    }
+
+    await this.assetRepository.upsertJobStatus({ assetId: asset.id, metadataExtractedAt: new Date() });
+
+    if (data.source === 'replace') {
+      // continue the replace chain (storage template -> thumbnails -> ML), see AssetReplaceService
+      await this.jobRepository.queue({
+        name: JobName.StorageTemplateMigrationSingle,
+        data: { id: asset.id, source: 'replace' },
+      });
+      return;
+    }
+
+    await this.eventRepository.emit('AssetMetadataExtracted', {
+      assetId: asset.id,
+      userId: asset.ownerId,
+      source: data.source,
+    });
   }
 }

@@ -4,6 +4,7 @@ import { ApiKeyService } from 'src/services/api-key.service.js';
 import { ApiService } from 'src/services/api.service.js';
 import { AssetFileService } from 'src/services/asset-file.service.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
+import { AssetReplaceService } from 'src/services/asset-replace.service.js'; // fork
 import { AssetService } from 'src/services/asset.service.js';
 import { AuthAdminService } from 'src/services/auth-admin.service.js';
 import { AuthService } from 'src/services/auth.service.js';
@@ -62,6 +63,7 @@ export const services = [
   ApiService,
   AssetFileService,
   AssetMediaService,
+  AssetReplaceService, // fork
   AssetService,
   AuthService,
   AuthAdminService,

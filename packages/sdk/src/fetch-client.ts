@@ -1441,6 +1441,21 @@ export type AssetOcrResponseDto = {
     /** Normalized y coordinate of box corner 4 (0-1) */
     y4: number;
 };
+export type AssetReplaceDto = {
+    /** Replacement file data */
+    assetData: Blob;
+    /** Name of the uploaded file, used only for its extension. The asset keeps its original file name. */
+    filename?: string;
+};
+export type AssetReplaceResponseDto = {
+    /** Base64 encoded SHA1 checksum of the new file */
+    checksum: string;
+    /** Asset ID (unchanged) */
+    id: string;
+    /** Base64 encoded SHA1 checksum of the replaced file */
+    previousChecksum: string;
+    status: AssetReplaceStatus;
+};
 export type SignUpDto = {
     /** User email */
     email: string;
@@ -3236,6 +3251,25 @@ export type CreateProfileImageResponseDto = {
     profileImagePath: string;
     /** User ID */
     userId: string;
+};
+export type VaultStatusDto = {
+    configured: boolean;
+    expiresAt: string | null;
+    unlocked: boolean;
+};
+export type VaultActivityDto = {};
+export type VaultResetDto = {
+    nativePin?: string;
+    newPin: string;
+    password?: string;
+};
+export type VaultSetupDto = {
+    nativePin?: string;
+    password?: string;
+    pin: string;
+};
+export type VaultUnlockDto = {
+    pin: string;
 };
 export type WorkflowStepDto = {
     /** Step configuration */
@@ -5039,6 +5073,22 @@ export function downloadAsset({ edited, id, key, slug }: {
     }))}`, {
         ...opts
     }));
+}
+/**
+ * Replace asset file
+ */
+export function replaceAssetFile({ id, assetReplaceDto }: {
+    id: string;
+    assetReplaceDto: AssetReplaceDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetReplaceResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/replace`, oazapfts.multipart({
+        ...opts,
+        method: "PUT",
+        body: assetReplaceDto
+    })));
 }
 /**
  * View asset thumbnail
@@ -7842,6 +7892,95 @@ export function getProfileImage({ id }: {
         ...opts
     }));
 }
+export function getVaultStatus(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: VaultStatusDto;
+    }>("/vault", {
+        ...opts
+    }));
+}
+export function renewVaultActivity({ vaultActivityDto }: {
+    vaultActivityDto: VaultActivityDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: VaultStatusDto;
+    }>("/vault/activity", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: vaultActivityDto
+    })));
+}
+export function getVaultAlbums(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AlbumResponseDto[];
+    }>("/vault/albums", {
+        ...opts
+    }));
+}
+export function unhideVaultAlbum({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/vault/albums/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "DELETE"
+    }));
+}
+export function hideVaultAlbum({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchText(`/vault/albums/${encodeURIComponent(id)}`, {
+        ...opts,
+        method: "PUT"
+    }));
+}
+export function lockVault(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: VaultStatusDto;
+    }>("/vault/lock", {
+        ...opts,
+        method: "POST"
+    }));
+}
+export function resetVault({ vaultResetDto }: {
+    vaultResetDto: VaultResetDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: VaultStatusDto;
+    }>("/vault/reset", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: vaultResetDto
+    })));
+}
+export function setupVault({ vaultSetupDto }: {
+    vaultSetupDto: VaultSetupDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: VaultStatusDto;
+    }>("/vault/setup", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: vaultSetupDto
+    })));
+}
+export function unlockVault({ vaultUnlockDto }: {
+    vaultUnlockDto: VaultUnlockDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: VaultStatusDto;
+    }>("/vault/unlock", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: vaultUnlockDto
+    })));
+}
 /**
  * Retrieve assets by original path
  */
@@ -8369,6 +8508,9 @@ export enum AssetEditAction {
 export enum MirrorAxis {
     Horizontal = "horizontal",
     Vertical = "vertical"
+}
+export enum AssetReplaceStatus {
+    Replaced = "replaced"
 }
 export enum AssetMediaSize {
     Original = "original",
