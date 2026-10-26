@@ -3991,6 +3991,63 @@
         "x-immich-state": "Stable"
       }
     },
+    "/assets/classify": {
+      "post": {
+        "description": "Compares a candidate file with every photo and video the user can see (including archive, locked folder, hidden, trash and partner assets) and returns exact, smaller_or_same, larger_original, larger_other, edited or new, with the matched asset. The file is analysed and discarded, never stored.",
+        "operationId": "classifyAssetUpload",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetUploadClassifyDto"
+              }
+            }
+          },
+          "description": "Upload candidate",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetUploadClassifyResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Classify an upload candidate",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.5",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.5",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.upload",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/assets/copy": {
       "put": {
         "description": "Copy asset information like albums, tags, etc. from one asset to another.",
@@ -21995,6 +22052,156 @@
         "enum": [
           "accept",
           "reject"
+        ],
+        "type": "string"
+      },
+      "AssetUploadClassification": {
+        "description": "exact / smaller_or_same: skip. larger_original: replace the matched asset. larger_other / edited: review. new: upload.",
+        "enum": [
+          "exact",
+          "smaller_or_same",
+          "larger_original",
+          "larger_other",
+          "edited",
+          "new"
+        ],
+        "type": "string"
+      },
+      "AssetUploadClassifyDto": {
+        "properties": {
+          "assetData": {
+            "description": "Candidate file data. It is only analysed and never stored.",
+            "format": "binary",
+            "type": "string"
+          },
+          "filename": {
+            "description": "Original file name of the candidate (used for extension and name matching)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetData"
+        ],
+        "type": "object"
+      },
+      "AssetUploadClassifyFileDto": {
+        "properties": {
+          "fileSize": {
+            "description": "File size in bytes",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "height": {
+            "description": "Height in pixels (oriented)",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          },
+          "width": {
+            "description": "Width in pixels (oriented)",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "nullable": true,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fileSize",
+          "height",
+          "width"
+        ],
+        "type": "object"
+      },
+      "AssetUploadClassifyResponseDto": {
+        "properties": {
+          "assetId": {
+            "description": "Matched library asset",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "canReplace": {
+            "description": "Whether PUT /assets/{id}/replace can be used on the matched asset",
+            "type": "boolean"
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/AssetUploadClassifyFileDto",
+            "description": "Candidate file facts"
+          },
+          "checksum": {
+            "description": "Base64 encoded SHA1 checksum of the candidate",
+            "type": "string"
+          },
+          "classification": {
+            "$ref": "#/components/schemas/AssetUploadClassification"
+          },
+          "isOriginalLike": {
+            "description": "Candidate has full camera EXIF and no editor software tag",
+            "type": "boolean"
+          },
+          "isOwner": {
+            "description": "False when the matched asset belongs to a partner (skip only)",
+            "type": "boolean"
+          },
+          "isTrashed": {
+            "description": "Matched asset is in the trash",
+            "type": "boolean"
+          },
+          "livePhotoMotionMissing": {
+            "description": "Candidate is a live photo still whose matched library photo has no motion clip; attach the clip",
+            "type": "boolean"
+          },
+          "livePhotoStillAssetId": {
+            "description": "Candidate is a live photo motion clip; this library still has no clip and should be linked to it",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "match": {
+            "$ref": "#/components/schemas/AssetUploadClassifyFileDto",
+            "description": "Matched asset file facts"
+          },
+          "matchedBy": {
+            "$ref": "#/components/schemas/AssetUploadMatchSource"
+          },
+          "reason": {
+            "description": "Human readable explanation",
+            "type": "string"
+          },
+          "requiresUnlock": {
+            "description": "Matched asset is in the locked folder or a protected album; do not show its thumbnail without the PIN",
+            "type": "boolean"
+          },
+          "similarity": {
+            "description": "Visual similarity 0-1 (correlation)",
+            "format": "double",
+            "type": "number"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/AssetVisibility"
+          }
+        },
+        "required": [
+          "canReplace",
+          "candidate",
+          "checksum",
+          "classification",
+          "isOriginalLike",
+          "livePhotoMotionMissing",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "AssetUploadMatchSource": {
+        "description": "How the match was found",
+        "enum": [
+          "checksum",
+          "replace-history",
+          "visual",
+          "metadata"
         ],
         "type": "string"
       },

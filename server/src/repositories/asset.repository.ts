@@ -25,7 +25,9 @@ import {
   AssetType,
   AssetVisibility,
   CalendarHeatmapType,
+  VectorIndex, // fork: filtered-upload classify
 } from 'src/enum.js';
+import { probes } from 'src/repositories/database.repository.js'; // fork: filtered-upload classify
 import { DB } from 'src/schema/index.js';
 import { AssetAudioTable, AssetKeyframeTable, AssetVideoTable } from 'src/schema/tables/asset-av.table.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
@@ -56,7 +58,12 @@ import {
   withTags,
 } from 'src/utils/database.js';
 import { globToPostgresRegex } from 'src/utils/misc.js';
-import { vaultAssetFilter, vaultAssetMutationFilter } from 'src/utils/vault-access.js';
+import {
+  vaultAssetFilter,
+  vaultAssetMutationFilter,
+  vaultAssetPredicate, // fork: filtered-upload classify
+  vaultProtectedAssetPredicate, // fork: filtered-upload classify
+} from 'src/utils/vault-access.js';
 
 export type AssetStats = Record<AssetType, number>;
 
@@ -1503,5 +1510,215 @@ export class AssetRepository {
           .execute();
       }
     });
+  }
+
+  // fork: filtered-upload classify. Assets the user can see: all own assets (any visibility, trash included) and
+  // partner assets shown to them (timeline, not trashed, not vault-protected).
+  private classifyScope(scope: { ownerId: string; partnerIds: string[] }) {
+    return (eb: ExpressionBuilder<DB, 'asset'>) => {
+      const own = eb('asset.ownerId', '=', asUuid(scope.ownerId));
+      if (scope.partnerIds.length === 0) {
+        return own;
+      }
+      return eb.or([
+        own,
+        eb.and([
+          eb('asset.ownerId', '=', anyUuid(scope.partnerIds)),
+          eb('asset.deletedAt', 'is', null),
+          eb('asset.visibility', '=', sql.lit(AssetVisibility.Timeline)),
+          vaultAssetPredicate('asset.id'),
+        ]),
+      ]);
+    };
+  }
+
+  // fork: filtered-upload classify
+  getClassifyCandidates(scope: { ownerId: string; partnerIds: string[] }, ids: string[]) {
+    if (ids.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.db
+      .selectFrom('asset')
+      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .select([
+        'asset.id',
+        'asset.ownerId',
+        'asset.type',
+        'asset.deletedAt',
+        'asset.visibility',
+        'asset.libraryId',
+        'asset.isExternal',
+        'asset.originalPath',
+        'asset.originalFileName',
+        'asset.width',
+        'asset.height',
+        'asset.duration',
+        'asset.livePhotoVideoId',
+        'asset_exif.fileSizeInByte',
+        'asset_exif.exifImageWidth',
+        'asset_exif.exifImageHeight',
+        'asset_exif.orientation',
+        'asset_exif.livePhotoCID',
+      ])
+      .select((eb) =>
+        eb
+          .selectFrom('asset_file')
+          .select('asset_file.path')
+          .whereRef('asset_file.assetId', '=', 'asset.id')
+          .where('asset_file.type', '=', sql.lit(AssetFileType.Preview))
+          .where('asset_file.isEdited', '=', false)
+          .limit(1)
+          .as('previewPath'),
+      )
+      .select(vaultProtectedAssetPredicate('asset.id').as('isVaultProtected'))
+      .where('asset.id', '=', anyUuid(ids))
+      .where(this.classifyScope(scope))
+      .execute();
+  }
+
+  // fork: filtered-upload classify. Own matches first.
+  async getClassifyIdsByChecksum(scope: { ownerId: string; partnerIds: string[] }, checksum: Buffer) {
+    const rows = await this.db
+      .selectFrom('asset')
+      .select('asset.id')
+      .where('asset.checksum', '=', checksum)
+      .where(this.classifyScope(scope))
+      .orderBy(sql`asset."ownerId" = ${scope.ownerId}::uuid`, 'desc')
+      .limit(10)
+      .execute();
+    return rows.map(({ id }) => id);
+  }
+
+  // fork: filtered-upload. Own assets whose fork:replace-history lists one of these previous checksums (hex).
+  async getReplacedChecksumMatches(ownerId: string, hexChecksums: string[]) {
+    if (hexChecksums.length === 0) {
+      return [];
+    }
+    return this.db
+      .selectFrom('asset_metadata')
+      .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
+      .innerJoin(
+        sql<{ value: unknown }>`jsonb_array_elements(asset_metadata.value->'replacements')`.as('replacement'),
+        (join) => join.onTrue(),
+      )
+      .select([
+        'asset.id as assetId',
+        'asset.deletedAt',
+        sql<string>`replacement.value->>'previousChecksum'`.as('previousChecksum'),
+      ])
+      .where('asset_metadata.key', '=', ASSET_REPLACE_HISTORY_KEY)
+      .where('asset.ownerId', '=', asUuid(ownerId))
+      .where(sql`jsonb_typeof(asset_metadata.value->'replacements')`, '=', 'array')
+      .where(sql`replacement.value->>'previousChecksum'`, 'in', hexChecksums)
+      .execute();
+  }
+
+  // fork: filtered-upload classify. Same capture time (wall clock or instant) within the tolerance.
+  async getClassifyIdsByDate(
+    scope: { ownerId: string; partnerIds: string[] },
+    options: { type: AssetType; localDateTime?: Date; dateTimeOriginal?: Date; toleranceMs: number; limit: number },
+  ) {
+    const { type, localDateTime, dateTimeOriginal, toleranceMs, limit } = options;
+    if (!localDateTime && !dateTimeOriginal) {
+      return [];
+    }
+    const range = (date: Date) => [new Date(date.getTime() - toleranceMs), new Date(date.getTime() + toleranceMs)];
+    const rows = await this.db
+      .selectFrom('asset')
+      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .select('asset.id')
+      .where('asset.type', '=', type)
+      .where(this.classifyScope(scope))
+      .where((eb) =>
+        eb.or([
+          ...(localDateTime
+            ? [eb.between('asset.localDateTime', range(localDateTime)[0], range(localDateTime)[1])]
+            : []),
+          ...(dateTimeOriginal
+            ? [eb.between('asset_exif.dateTimeOriginal', range(dateTimeOriginal)[0], range(dateTimeOriginal)[1])]
+            : []),
+        ]),
+      )
+      .limit(limit)
+      .execute();
+    return rows.map(({ id }) => id);
+  }
+
+  // fork: filtered-upload classify. File name starts with the stem (copy/edit suffixes allowed).
+  async getClassifyIdsByFileName(
+    scope: { ownerId: string; partnerIds: string[] },
+    options: { type: AssetType; stem: string; limit: number },
+  ) {
+    const pattern = options.stem.replaceAll(/[\\%_]/g, String.raw`\$&`) + '%';
+    const rows = await this.db
+      .selectFrom('asset')
+      .select('asset.id')
+      .where('asset.type', '=', options.type)
+      .where(this.classifyScope(scope))
+      .where(sql`f_unaccent(asset."originalFileName")`, 'ilike', sql`f_unaccent(${pattern})`)
+      .limit(options.limit)
+      .execute();
+    return rows.map(({ id }) => id);
+  }
+
+  // fork: filtered-upload classify. Thumbhashes of images whose aspect ratio (orientation agnostic) is in range.
+  getClassifyThumbhashes(
+    scope: { ownerId: string; partnerIds: string[] },
+    options: { minRatio: number; maxRatio: number; limit: number },
+  ) {
+    return this.db
+      .selectFrom('asset')
+      .select(['asset.id', 'asset.thumbhash', 'asset.width', 'asset.height'])
+      .$narrowType<{ thumbhash: NotNull }>()
+      .where('asset.type', '=', AssetType.Image)
+      .where('asset.thumbhash', 'is not', null)
+      .where('asset.width', '>', 0)
+      .where('asset.height', '>', 0)
+      .where(this.classifyScope(scope))
+      .where((eb) =>
+        eb.between(
+          sql<number>`least(asset.width, asset.height)::float / greatest(asset.width, asset.height)`,
+          options.minRatio,
+          options.maxRatio,
+        ),
+      )
+      .limit(options.limit)
+      .execute();
+  }
+
+  // fork: filtered-upload classify. Nearest images by CLIP embedding.
+  getClassifyIdsByEmbedding(
+    scope: { ownerId: string; partnerIds: string[] },
+    options: { embedding: string; maxDistance: number; limit: number },
+  ) {
+    return this.db.transaction().execute(async (trx) => {
+      await sql`set local vchordrq.probes = ${sql.lit(probes[VectorIndex.Clip])}`.execute(trx);
+      const rows = await trx
+        .selectFrom('asset')
+        .innerJoin('smart_search', 'asset.id', 'smart_search.assetId')
+        .select(['asset.id', sql<number>`smart_search.embedding <=> ${options.embedding}`.as('distance')])
+        .where('asset.type', '=', AssetType.Image)
+        .where(this.classifyScope(scope))
+        .orderBy('distance')
+        .limit(options.limit)
+        .execute();
+      return rows.filter(({ distance }) => distance <= options.maxDistance);
+    });
+  }
+
+  // fork: filtered-upload classify. Own stills of a live photo whose motion clip is missing.
+  async getClassifyLivePhotoStills(ownerId: string, livePhotoCID: string) {
+    const rows = await this.db
+      .selectFrom('asset')
+      .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .select('asset.id')
+      .where('asset.ownerId', '=', asUuid(ownerId))
+      .where('asset.type', '=', AssetType.Image)
+      .where('asset.livePhotoVideoId', 'is', null)
+      .where('asset_exif.livePhotoCID', '=', livePhotoCID)
+      .orderBy('asset.deletedAt', 'desc')
+      .limit(5)
+      .execute();
+    return rows.map(({ id }) => id);
   }
 }

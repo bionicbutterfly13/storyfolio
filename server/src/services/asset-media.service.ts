@@ -48,7 +48,9 @@ export class AssetMediaService extends BaseService {
       return;
     }
 
-    const assetId = await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, fromChecksum(checksum));
+    const assetId =
+      (await this.assetRepository.getUploadAssetIdByChecksum(auth.user.id, fromChecksum(checksum))) ??
+      (await this.getReplacedAssetId(auth.user.id, fromChecksum(checksum))); // fork: filtered-upload
     if (!assetId) {
       return;
     }
@@ -138,6 +140,19 @@ export class AssetMediaService extends BaseService {
       });
 
       this.requireQuota(auth, file.size);
+
+      // fork: filtered-upload. A previous version of a replaced asset is a duplicate of that asset.
+      const replacedId = await this.getReplacedAssetId(auth.user.id, file.checksum);
+      if (replacedId) {
+        await this.jobRepository.queue({
+          name: JobName.FileDelete,
+          data: { files: [file.originalPath, sidecarFile?.originalPath] },
+        });
+        if (auth.sharedLink) {
+          await this.addToSharedLink(auth.sharedLink, replacedId);
+        }
+        return { status: AssetMediaStatus.DUPLICATE, id: replacedId };
+      }
 
       if (dto.livePhotoVideoId) {
         await onBeforeLink(
@@ -324,6 +339,14 @@ export class AssetMediaService extends BaseService {
       checksumMap[checksum.toString('hex')] = { id, isTrashed: !!deletedAt };
     }
 
+    // fork: filtered-upload. Previous checksums of replaced assets are duplicates too.
+    const unmatched = checksums.map((checksum) => checksum.toString('hex')).filter((hex) => !checksumMap[hex]);
+    const replaced =
+      unmatched.length > 0 ? await this.assetRepository.getReplacedChecksumMatches(auth.user.id, unmatched) : [];
+    for (const { assetId, deletedAt, previousChecksum } of replaced ?? []) {
+      checksumMap[previousChecksum] ??= { id: assetId, isTrashed: !!deletedAt };
+    }
+
     return {
       results: dto.assets.map(({ id, checksum }) => {
         const duplicate = checksumMap[fromChecksum(checksum).toString('hex')];
@@ -343,6 +366,12 @@ export class AssetMediaService extends BaseService {
         };
       }),
     };
+  }
+
+  // fork: filtered-upload
+  private async getReplacedAssetId(ownerId: string, checksum: Buffer) {
+    const matches = await this.assetRepository.getReplacedChecksumMatches(ownerId, [checksum.toString('hex')]);
+    return matches?.[0]?.assetId;
   }
 
   private async addToSharedLink(sharedLink: AuthSharedLink, assetId: string) {

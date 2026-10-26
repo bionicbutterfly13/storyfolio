@@ -2,6 +2,7 @@ import { ActivityController } from 'src/controllers/activity.controller.js';
 import { AlbumController } from 'src/controllers/album.controller.js';
 import { ApiKeyController } from 'src/controllers/api-key.controller.js';
 import { AppController } from 'src/controllers/app.controller.js';
+import { AssetClassifyController } from 'src/controllers/asset-classify.controller.js'; // fork
 import { AssetFilesController } from 'src/controllers/asset-file.controller.js';
 import { AssetMediaController } from 'src/controllers/asset-media.controller.js';
 import { AssetReplaceController } from 'src/controllers/asset-replace.controller.js'; // fork
@@ -58,6 +59,7 @@ export const controllers = [
   AssetFilesController,
   AssetMediaController,
   AssetReplaceController, // fork
+  AssetClassifyController, // fork
   AuthController,
   AuthAdminController,
   ClusterGroupController,

@@ -62,5 +62,14 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     getFacesForReplace: vitest.fn(),
     replaceOriginal: vitest.fn(),
     applyReplacedMetadata: vitest.fn(),
+    // fork: filtered-upload classify
+    getClassifyCandidates: vitest.fn().mockResolvedValue([]),
+    getClassifyIdsByChecksum: vitest.fn().mockResolvedValue([]),
+    getReplacedChecksumMatches: vitest.fn().mockResolvedValue([]),
+    getClassifyIdsByDate: vitest.fn().mockResolvedValue([]),
+    getClassifyIdsByFileName: vitest.fn().mockResolvedValue([]),
+    getClassifyThumbhashes: vitest.fn().mockResolvedValue([]),
+    getClassifyIdsByEmbedding: vitest.fn().mockResolvedValue([]),
+    getClassifyLivePhotoStills: vitest.fn().mockResolvedValue([]),
   };
 };

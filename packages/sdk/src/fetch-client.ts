@@ -1115,6 +1115,51 @@ export type AssetBulkUploadCheckResponseDto = {
     /** Upload check results */
     results: AssetBulkUploadCheckResult[];
 };
+export type AssetUploadClassifyDto = {
+    /** Candidate file data. It is only analysed and never stored. */
+    assetData: Blob;
+    /** Original file name of the candidate (used for extension and name matching) */
+    filename?: string;
+};
+export type AssetUploadClassifyFileDto = {
+    /** File size in bytes */
+    fileSize: number | null;
+    /** Height in pixels (oriented) */
+    height: number | null;
+    /** Width in pixels (oriented) */
+    width: number | null;
+};
+export type AssetUploadClassifyResponseDto = {
+    /** Matched library asset */
+    assetId?: string;
+    /** Whether PUT /assets/{id}/replace can be used on the matched asset */
+    canReplace: boolean;
+    /** Candidate file facts */
+    candidate: AssetUploadClassifyFileDto;
+    /** Base64 encoded SHA1 checksum of the candidate */
+    checksum: string;
+    classification: AssetUploadClassification;
+    /** Candidate has full camera EXIF and no editor software tag */
+    isOriginalLike: boolean;
+    /** False when the matched asset belongs to a partner (skip only) */
+    isOwner?: boolean;
+    /** Matched asset is in the trash */
+    isTrashed?: boolean;
+    /** Candidate is a live photo still whose matched library photo has no motion clip; attach the clip */
+    livePhotoMotionMissing: boolean;
+    /** Candidate is a live photo motion clip; this library still has no clip and should be linked to it */
+    livePhotoStillAssetId?: string;
+    /** Matched asset file facts */
+    match?: AssetUploadClassifyFileDto;
+    matchedBy?: AssetUploadMatchSource;
+    /** Human readable explanation */
+    reason: string;
+    /** Matched asset is in the locked folder or a protected album; do not show its thumbnail without the PIN */
+    requiresUnlock?: boolean;
+    /** Visual similarity 0-1 (correlation) */
+    similarity?: number;
+    visibility?: AssetVisibility;
+};
 export type AssetCopyDto = {
     /** Copy album associations */
     albums?: boolean;
@@ -4843,6 +4888,21 @@ export function checkBulkUpload({ assetBulkUploadCheckDto }: {
     })));
 }
 /**
+ * Classify an upload candidate
+ */
+export function classifyAssetUpload({ assetUploadClassifyDto }: {
+    assetUploadClassifyDto: AssetUploadClassifyDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AssetUploadClassifyResponseDto;
+    }>("/assets/classify", oazapfts.multipart({
+        ...opts,
+        method: "POST",
+        body: assetUploadClassifyDto
+    })));
+}
+/**
  * Copy asset
  */
 export function copyAsset({ assetCopyDto }: {
@@ -8482,6 +8542,20 @@ export enum AssetUploadAction {
 export enum AssetRejectReason {
     Duplicate = "duplicate",
     UnsupportedFormat = "unsupported-format"
+}
+export enum AssetUploadClassification {
+    Exact = "exact",
+    SmallerOrSame = "smaller_or_same",
+    LargerOriginal = "larger_original",
+    LargerOther = "larger_other",
+    Edited = "edited",
+    New = "new"
+}
+export enum AssetUploadMatchSource {
+    Checksum = "checksum",
+    ReplaceHistory = "replace-history",
+    Visual = "visual",
+    Metadata = "metadata"
 }
 export enum AssetJobName {
     RefreshFaces = "refresh-faces",
