@@ -28,3 +28,9 @@ vite.config.js.timestamp-*
 .devcontainer/.env*
 *.tsbuildinfo
 *.tsbuildInfo
+
+# Fork: private local files (planning, agent notes)
+/.hermes
+/.planning/
+/.vault-task/
+/AGENTS.md
