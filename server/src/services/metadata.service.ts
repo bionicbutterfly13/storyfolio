@@ -1198,15 +1198,26 @@ export class MetadataService extends BaseService {
       isEdited: boolean;
       width: number | null;
       height: number | null;
+      originalPath: string;
+      checksum: Buffer;
     },
     values: Omit<ReplacedMetadataInput, 'asset' | 'source'>,
   ) {
-    const { filled } = await applyReplacedAssetMetadata(
+    const { applied, filled } = await applyReplacedAssetMetadata(
       { assetRepository: this.assetRepository, assetEditRepository: this.assetEditRepository },
       { ...values, asset, source: data.source },
     );
+    if (!applied) {
+      // the job read a file the asset no longer uses (replaced meanwhile); the newer job does the work
+      this.logger.debug(`Skipping stale metadata extraction of replaced asset ${asset.id}`);
+      return;
+    }
+
     if (filled.includes('tags')) {
-      await this.applyTagList(asset);
+      // add only: tags already attached to the asset are never removed by a replaced file
+      const row = await this.assetRepository.getForMetadataExtractionTags(asset.id);
+      const results = await upsertTags(this.tagRepository, { userId: asset.ownerId, tags: row?.tags ?? [] });
+      await this.tagRepository.upsertAssetIds(results.map((tag) => ({ tagId: tag.id, assetId: asset.id })));
     }
 
     await this.assetRepository.upsertJobStatus({ assetId: asset.id, metadataExtractedAt: new Date() });

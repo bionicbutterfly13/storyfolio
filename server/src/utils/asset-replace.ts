@@ -1,5 +1,6 @@
 // fork: filtered-upload replace mechanism (pure helpers, no I/O).
 // See .planning/specs/filtered-upload-SPEC.md, "Replace mechanism".
+import { BadRequestException } from '@nestjs/common';
 import { Insertable, Selectable } from 'kysely';
 import { AssetEditAction, AssetEditActionItem } from 'src/dtos/editing.dto.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
@@ -11,9 +12,22 @@ export const ASSET_REPLACE_HISTORY_KEY = 'fork:replace-history';
 /** Folder name (directly under the media location) receiving replaced originals. */
 export const ASSET_REPLACE_QUARANTINE_FOLDER = 'quarantine';
 
+/** asset_metadata keys with this prefix are written by the server only (never by the metadata endpoints). */
+export const FORK_METADATA_KEY_PREFIX = 'fork:';
+
+export const isReservedMetadataKey = (key: string) => key.startsWith(FORK_METADATA_KEY_PREFIX);
+
+/** Guard for the public asset metadata endpoints: the replace history must not be edited or removed by clients. */
+export const requireUnreservedMetadataKeys = (keys: string[]) => {
+  const reserved = keys.find((key) => isReservedMetadataKey(key));
+  if (reserved !== undefined) {
+    throw new BadRequestException(`Metadata key "${reserved}" is reserved`);
+  }
+};
+
 export type AssetReplaceHistoryEntry = {
   replacedAt: string;
-  /** sha1 of the previous file, hex encoded */
+  /** sha1 of the previous file, base64 encoded like the API (older entries may be hex) */
   previousChecksum: string;
   previousWidth: number | null;
   previousHeight: number | null;
@@ -21,12 +35,38 @@ export type AssetReplaceHistoryEntry = {
   previousMimeType: string | null;
 };
 
-export type AssetReplaceHistory = { replacements: AssetReplaceHistoryEntry[] };
+export type AssetReplaceHistory = {
+  replacements: AssetReplaceHistoryEntry[];
+  /**
+   * Set by a replace, cleared in the same transaction that rescales faces and crops. Any guarded extraction
+   * that sees it performs the rescale from the last entry's previous dimensions (exactly once).
+   */
+  rescalePending?: boolean;
+};
 
 export const toReplaceHistory = (value: Record<string, unknown> | undefined | null): AssetReplaceHistory => {
   const replacements = value?.replacements;
-  return { replacements: Array.isArray(replacements) ? (replacements as AssetReplaceHistoryEntry[]) : [] };
+  const history: AssetReplaceHistory = {
+    replacements: Array.isArray(replacements) ? (replacements as AssetReplaceHistoryEntry[]) : [],
+  };
+  if (value?.rescalePending === true) {
+    history.rescalePending = true;
+  }
+  return history;
 };
+
+/** Dimensions of the file that faces/crops were made against, when a rescale is still pending. */
+export const getPendingRescaleSource = (history: AssetReplaceHistory): Dimensions | null => {
+  if (!history.rescalePending) {
+    return null;
+  }
+  const last = history.replacements.at(-1);
+  return last?.previousWidth && last.previousHeight ? { width: last.previousWidth, height: last.previousHeight } : null;
+};
+
+/** Decodes a stored previous checksum (base64, or hex in older entries). */
+export const decodeHistoryChecksum = (value: string): Buffer =>
+  /^[\da-f]{40}$/i.test(value) ? Buffer.from(value, 'hex') : Buffer.from(value, 'base64');
 
 type ExifColumn = Exclude<keyof AssetExifTable, 'assetId' | 'updatedAt' | 'updateId' | 'lockedProperties'>;
 type ExifRow = Selectable<AssetExifTable>;
@@ -70,6 +110,12 @@ export const REPLACE_PRESERVED_EXIF_FIELDS = [
   'tags',
 ] as const satisfies readonly ExifColumn[];
 
+/**
+ * Never filled: an empty value may have been cleared on purpose (before property locking existed there is no
+ * reliable signal), so a replacement file must not bring it back.
+ */
+export const REPLACE_NEVER_FILLED_FIELDS = ['description', 'rating'] as const satisfies readonly ExifColumn[];
+
 // compile-time guard: every exif column must be classified above
 type Classified =
   | (typeof REPLACE_BINARY_EXIF_FIELDS)[number]
@@ -104,9 +150,23 @@ export type ReplacedExifMerge = {
  * Merge exif freshly read from the replacement file into the existing row.
  * Original data wins: existing non-empty or locked values are never changed.
  */
-export const mergeReplacedExif = (existing: ExifRow | undefined, incoming: ExifInsert): ReplacedExifMerge => {
+export const mergeReplacedExif = (
+  existing: ExifRow | undefined,
+  incoming: ExifInsert,
+  options: {
+    /** the asset already has tags (tag_asset rows), whatever exif.tags says */
+    hasAssetTags?: boolean;
+  } = {},
+): ReplacedExifMerge => {
   if (!existing) {
-    return { exif: incoming, filled: [] };
+    const exif = { ...incoming };
+    for (const field of REPLACE_NEVER_FILLED_FIELDS) {
+      delete exif[field];
+    }
+    if (options.hasAssetTags) {
+      delete exif.tags;
+    }
+    return { exif, filled: [] };
   }
 
   const locked = new Set<string>(existing.lockedProperties);
@@ -135,12 +195,9 @@ export const mergeReplacedExif = (existing: ExifRow | undefined, incoming: ExifI
     result[field] = value === undefined || (value === null && keepWhenUnknown) ? existing[field] : value;
   }
 
-  const groups: [readonly ExifColumn[], readonly ExifColumn[]][] = [
-    [REPLACE_DATE_GROUP, ['dateTimeOriginal']],
-    [REPLACE_GEO_GROUP, ['latitude', 'longitude']],
-  ];
-  for (const [group, anchors] of groups) {
-    const isKept = group.some((field) => locked.has(field)) || anchors.some((field) => !isEmptyValue(existing[field]));
+  // any existing or locked member keeps the whole group (e.g. an existing time zone is never overwritten)
+  for (const group of [REPLACE_DATE_GROUP, REPLACE_GEO_GROUP] as readonly (readonly ExifColumn[])[]) {
+    const isKept = group.some((field) => locked.has(field) || !isEmptyValue(existing[field]));
     for (const field of group) {
       if (isKept) {
         keep(field);
@@ -150,8 +207,16 @@ export const mergeReplacedExif = (existing: ExifRow | undefined, incoming: ExifI
     }
   }
 
+  const neverFilled = new Set<string>(REPLACE_NEVER_FILLED_FIELDS);
+  // tags: only NULL (never set) on an asset without tag_asset rows; [] means the user removed them
+  const tagsFillable = existing.tags === null && !options.hasAssetTags;
   for (const field of REPLACE_PRESERVED_EXIF_FIELDS) {
-    if (locked.has(field) || !isEmptyValue(existing[field])) {
+    if (
+      locked.has(field) ||
+      neverFilled.has(field) ||
+      (field === 'tags' && !tagsFillable) ||
+      !isEmptyValue(existing[field])
+    ) {
       keep(field);
     } else {
       take(field);

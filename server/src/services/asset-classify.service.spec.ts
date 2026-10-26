@@ -146,7 +146,7 @@ describe(AssetClassifyService.name, { timeout: 300_000 }, () => {
   it('replace history: a previous version of a replaced asset is skipped', async () => {
     const file = upload('downscaled');
     mocks.asset.getReplacedChecksumMatches.mockResolvedValue([
-      { assetId, deletedAt: null, previousChecksum: file.checksum.toString('hex') },
+      { assetId, deletedAt: null, previousChecksum: file.checksum },
     ]);
     mocks.asset.getClassifyCandidates.mockImplementation((_scope, ids) =>
       Promise.resolve(ids.includes(assetId) ? [row()] : []),
@@ -154,7 +154,7 @@ describe(AssetClassifyService.name, { timeout: 300_000 }, () => {
 
     const result = await sut.classifyUpload(auth, {}, file);
 
-    expect(mocks.asset.getReplacedChecksumMatches).toHaveBeenCalledWith(auth.user.id, [file.checksum.toString('hex')]);
+    expect(mocks.asset.getReplacedChecksumMatches).toHaveBeenCalledWith(auth.user.id, [file.checksum]);
     expect(result).toMatchObject({
       classification: AssetUploadClassification.SmallerOrSame,
       assetId,
@@ -245,16 +245,24 @@ describe(AssetClassifyService.name, { timeout: 300_000 }, () => {
     });
   });
 
-  it.each(['upscaled', 'cropped'] as const)('partner: a %s match never leads to replace or review', async (name) => {
-    mocks.partner.getAll.mockResolvedValue([
-      { sharedById: partnerId, sharedWithId: auth.user.id, sharedBy: {}, sharedWith: {}, inTimeline: true } as any,
-    ]);
-    libraryHas(row({ ownerId: partnerId }));
-    mocks.metadata.readTags.mockResolvedValue(camera);
+  it.each(['upscaled', 'cropped'] as const)(
+    'partner: a %s match is a skip (never new, replace or review)',
+    async (name) => {
+      mocks.partner.getAll.mockResolvedValue([
+        { sharedById: partnerId, sharedWithId: auth.user.id, sharedBy: {}, sharedWith: {}, inTimeline: true } as any,
+      ]);
+      libraryHas(row({ ownerId: partnerId }));
+      mocks.metadata.readTags.mockResolvedValue(camera);
 
-    const result = await sut.classifyUpload(auth, {}, upload(name));
-    expect(result.classification).toBe(AssetUploadClassification.New);
-  });
+      const result = await sut.classifyUpload(auth, {}, upload(name));
+      // spec: partner photos can only cause a skip, never a duplicate upload
+      expect(result).toMatchObject({
+        classification: AssetUploadClassification.SmallerOrSame,
+        isOwner: false,
+        canReplace: false,
+      });
+    },
+  );
 
   it('prefers an own skip over an own replace when the library holds both sizes', async () => {
     const small = row({

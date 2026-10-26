@@ -92,9 +92,14 @@ describe('asset-classify', () => {
       );
     });
 
-    it('partner: larger or edited matches are ignored (never replace/review)', () => {
-      expect(decideClassification({ ...base, isOwner: false })).toBeNull();
-      expect(decideClassification({ ...base, isOwner: false, relation: 'edited' })).toBeNull();
+    it('partner: larger or edited matches are a skip too (never new, replace or review)', () => {
+      expect(decideClassification({ ...base, isOwner: false })).toBe(AssetUploadClassification.SmallerOrSame);
+      expect(decideClassification({ ...base, isOwner: false, relation: 'edited' })).toBe(
+        AssetUploadClassification.SmallerOrSame,
+      );
+      expect(decideClassification({ ...base, isOwner: false, library: { pixels: null, fileSize: null } })).toBe(
+        AssetUploadClassification.SmallerOrSame,
+      );
     });
   });
 

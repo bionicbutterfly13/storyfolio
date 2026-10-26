@@ -40,6 +40,7 @@ import {
 } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
+import { requireUnreservedMetadataKeys } from 'src/utils/asset-replace.js'; // fork: filtered-upload
 import {
   getAssetFiles,
   getDimensions,
@@ -419,6 +420,7 @@ export class AssetService extends BaseService {
   }
 
   async upsertBulkMetadata(auth: AuthDto, dto: AssetMetadataBulkUpsertDto): Promise<AssetMetadataBulkResponseDto[]> {
+    requireUnreservedMetadataKeys(dto.items.map(({ key }) => key)); // fork: filtered-upload
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: dto.items.map((item) => item.assetId) });
 
     const uniqueKeys = new Set<string>();
@@ -435,6 +437,7 @@ export class AssetService extends BaseService {
   }
 
   async upsertMetadata(auth: AuthDto, id: string, dto: AssetMetadataUpsertDto): Promise<AssetMetadataResponseDto[]> {
+    requireUnreservedMetadataKeys(dto.items.map(({ key }) => key)); // fork: filtered-upload
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [id] });
 
     const uniqueKeys = new Set<string>();
@@ -460,11 +463,13 @@ export class AssetService extends BaseService {
   }
 
   async deleteMetadataByKey(auth: AuthDto, id: string, key: string): Promise<void> {
+    requireUnreservedMetadataKeys([key]); // fork: filtered-upload
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: [id] });
     return this.assetRepository.deleteMetadataByKey(id, key);
   }
 
   async deleteBulkMetadata(auth: AuthDto, dto: AssetMetadataBulkDeleteDto) {
+    requireUnreservedMetadataKeys(dto.items.map(({ key }) => key)); // fork: filtered-upload
     await this.requireAccess({ auth, permission: Permission.AssetUpdate, ids: dto.items.map((item) => item.assetId) });
     await this.assetRepository.deleteBulkMetadata(dto.items);
   }

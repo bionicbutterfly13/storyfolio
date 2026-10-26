@@ -364,10 +364,13 @@ describe(`${AssetClassifyService.name} acceptance eval`, { timeout: 300_000 }, (
       });
     });
 
-    it('a higher-res camera original of a partner photo is never a replace -> new', async () => {
+    it('a higher-res camera original of a partner photo is never a replace or new -> skip', async () => {
       const cameraOriginal = await withTags(partnerScene, { ...cameraTags, DateTimeOriginal: '2018:01:01 10:00:00' });
       await expect(classify(cameraOriginal, 'p2.jpg')).resolves.toMatchObject({
-        classification: AssetUploadClassification.New,
+        classification: AssetUploadClassification.SmallerOrSame,
+        assetId: partnerAssetId,
+        isOwner: false,
+        canReplace: false,
       });
     });
 
@@ -400,7 +403,14 @@ describe(`${AssetClassifyService.name} acceptance eval`, { timeout: 300_000 }, (
       // piece 1: replace the low-res file with the better one
       const { sut: replace, ctx: replaceCtx } = newMediumService(AssetReplaceService, {
         database: defaultDatabase,
-        real: [AccessRepository, AssetRepository, AssetEditRepository, CryptoRepository, StorageRepository],
+        real: [
+          AccessRepository,
+          AssetRepository,
+          AssetEditRepository,
+          CryptoRepository,
+          StorageRepository,
+          UserRepository,
+        ],
         mock: [EventRepository, JobRepository, LoggingRepository],
       });
       replaceCtx.getMock(JobRepository).queue.mockResolvedValue();

@@ -307,4 +307,24 @@ export class StorageRepository {
     const extensions = `*{${mimeTypes.getSupportedFileExtensions().join(',')}}`;
     return `${escapedPath}/**/${extensions}`;
   }
+
+  // fork: filtered-upload replace. Hard link; fails with EEXIST instead of overwriting.
+  linkFile(source: string, target: string) {
+    return fs.link(source, target);
+  }
+
+  // fork: filtered-upload replace. Copy that fails with EEXIST instead of overwriting.
+  copyFileExclusive(source: string, target: string) {
+    return fs.copyFile(source, target, constants.COPYFILE_EXCL);
+  }
+
+  // fork: filtered-upload replace. Flushes a file (or a folder entry) to disk.
+  async fsync(filepath: string) {
+    const handle = await fs.open(filepath, 'r');
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  }
 }

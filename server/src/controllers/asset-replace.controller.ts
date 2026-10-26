@@ -27,7 +27,7 @@ export class AssetReplaceController {
     description:
       'Swaps the file of an owned asset for a better version. The asset keeps its ID, name, albums, people, ' +
       'tags, edits and every existing metadata value; the new file only fills empty metadata. The old file is ' +
-      'moved to the quarantine folder.',
+      'moved to the quarantine folder. Requires asset.upload in addition to asset.update.',
     history: new HistoryBuilder().added('v3.3.5').alpha('v3.3.5'),
   })
   replaceAssetFile(
@@ -36,7 +36,7 @@ export class AssetReplaceController {
     @UploadedFiles(new ParseFilePipe({ validators: [new FileNotEmptyValidator(['assetData'])] })) files: UploadFiles,
     @Body() dto: AssetReplaceDto,
   ): Promise<AssetReplaceResponseDto> {
-    const { file } = getFiles(files);
-    return this.service.replaceAsset(auth, id, dto, file);
+    const { file, sidecarFile } = getFiles(files);
+    return this.service.replaceAsset(auth, id, dto, file, sidecarFile);
   }
 }

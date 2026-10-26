@@ -340,11 +340,11 @@ export class AssetMediaService extends BaseService {
     }
 
     // fork: filtered-upload. Previous checksums of replaced assets are duplicates too.
-    const unmatched = checksums.map((checksum) => checksum.toString('hex')).filter((hex) => !checksumMap[hex]);
+    const unmatched = checksums.filter((checksum) => !checksumMap[checksum.toString('hex')]);
     const replaced =
       unmatched.length > 0 ? await this.assetRepository.getReplacedChecksumMatches(auth.user.id, unmatched) : [];
     for (const { assetId, deletedAt, previousChecksum } of replaced ?? []) {
-      checksumMap[previousChecksum] ??= { id: assetId, isTrashed: !!deletedAt };
+      checksumMap[previousChecksum.toString('hex')] ??= { id: assetId, isTrashed: !!deletedAt };
     }
 
     return {
@@ -370,7 +370,7 @@ export class AssetMediaService extends BaseService {
 
   // fork: filtered-upload
   private async getReplacedAssetId(ownerId: string, checksum: Buffer) {
-    const matches = await this.assetRepository.getReplacedChecksumMatches(ownerId, [checksum.toString('hex')]);
+    const matches = await this.assetRepository.getReplacedChecksumMatches(ownerId, [checksum]);
     return matches?.[0]?.assetId;
   }
 

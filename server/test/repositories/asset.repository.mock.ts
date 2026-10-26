@@ -58,6 +58,7 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     getForUpdateTags: vitest.fn(),
     // fork: filtered-upload replace
     hasReplaceHistory: vitest.fn(),
+    hasTagsForReplace: vitest.fn().mockResolvedValue(false),
     getExifForReplace: vitest.fn(),
     getFacesForReplace: vitest.fn(),
     replaceOriginal: vitest.fn(),

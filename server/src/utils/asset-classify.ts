@@ -400,7 +400,8 @@ export type ClassifyMatchInput = {
 };
 
 /**
- * The rules of the spec. Returns null when the match must be ignored (partner assets can only cause a skip).
+ * The rules of the spec. Partner assets can only cause a skip: any partner match (same, smaller, larger or edited)
+ * is a skip, never a new upload, replace or review.
  */
 export const decideClassification = ({
   relation,
@@ -409,17 +410,17 @@ export const decideClassification = ({
   candidate,
   library,
 }: ClassifyMatchInput): AssetUploadClassification | null => {
+  if (!isOwner) {
+    return AssetUploadClassification.SmallerOrSame;
+  }
+
   if (relation === 'edited') {
-    return isOwner ? AssetUploadClassification.Edited : null;
+    return AssetUploadClassification.Edited;
   }
 
   const libraryPixels = library.pixels ?? 0;
   if (libraryPixels > 0 && candidate.pixels <= libraryPixels * CLASSIFY_THRESHOLDS.largerPixelRatio) {
     return AssetUploadClassification.SmallerOrSame;
-  }
-
-  if (!isOwner) {
-    return null;
   }
 
   const largerFile = library.fileSize === null || candidate.fileSize > library.fileSize;

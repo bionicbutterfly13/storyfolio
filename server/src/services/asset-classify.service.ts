@@ -114,7 +114,7 @@ export class AssetClassifyService extends BaseService {
     }
 
     // 2. a previous version of an asset whose file was replaced by a better one
-    const [history] = await this.assetRepository.getReplacedChecksumMatches(ownerId, [file.checksum.toString('hex')]);
+    const [history] = await this.assetRepository.getReplacedChecksumMatches(ownerId, [file.checksum]);
     if (history) {
       const [row] = await this.assetRepository.getClassifyCandidates(scope, [history.assetId]);
       if (row) {
@@ -468,12 +468,16 @@ export class AssetClassifyService extends BaseService {
       !row.livePhotoVideoId &&
       classification !== AssetUploadClassification.Edited;
 
+    let skipReason = 'Same photo or video, not higher resolution';
+    if (!isOwner) {
+      skipReason = 'Partner photo or video; partner matches are always skipped';
+    } else if (matchedBy === AssetUploadMatchSource.ReplaceHistory) {
+      skipReason = 'Previous version of a library file that was replaced by a better one';
+    }
+
     const reasons: Record<AssetUploadClassification, string> = {
       [AssetUploadClassification.Exact]: 'Exact copy of a library file',
-      [AssetUploadClassification.SmallerOrSame]:
-        matchedBy === AssetUploadMatchSource.ReplaceHistory
-          ? 'Previous version of a library file that was replaced by a better one'
-          : 'Same photo or video, not higher resolution',
+      [AssetUploadClassification.SmallerOrSame]: skipReason,
       [AssetUploadClassification.LargerOriginal]: 'Higher resolution camera original',
       [AssetUploadClassification.LargerOther]: this.canReplace(row, auth.user.id)
         ? 'Higher resolution, but not an original-looking file'

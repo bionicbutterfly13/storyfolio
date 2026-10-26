@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import sharp from 'sharp';
+import { vi } from 'vitest';
 import type { UploadFile } from 'src/types.js';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { AssetEditAction } from 'src/dtos/editing.dto.js';
@@ -24,6 +25,7 @@ import { MetadataRepository } from 'src/repositories/metadata.repository.js';
 import { StorageRepository } from 'src/repositories/storage.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
+import { UserRepository } from 'src/repositories/user.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetReplaceService } from 'src/services/asset-replace.service.js';
 import { MetadataService } from 'src/services/metadata.service.js';
@@ -42,7 +44,7 @@ const sha1 = (data: Buffer) => createHash('sha1').update(data).digest();
 const setupReplace = () => {
   const { sut, ctx } = newMediumService(AssetReplaceService, {
     database: defaultDatabase,
-    real: [AccessRepository, AssetRepository, AssetEditRepository, CryptoRepository, StorageRepository],
+    real: [AccessRepository, AssetRepository, AssetEditRepository, CryptoRepository, StorageRepository, UserRepository],
     mock: [EventRepository, JobRepository, LoggingRepository],
   });
   ctx.getMock(JobRepository).queue.mockResolvedValue();
@@ -181,17 +183,29 @@ const createLibraryPhoto = async ({ withEdits = true }: { withEdits?: boolean } 
   return { user, auth, asset, originalPath, originalData, album, tag, person, assetFace, stack };
 };
 
-const createUpload = async (userId: string): Promise<{ file: UploadFile; data: Buffer }> => {
+const createUpload = async (
+  userId: string,
+  extraTags: Record<string, unknown> = {},
+): Promise<{ file: UploadFile; data: Buffer }> => {
   const uuid = factory.uuid();
   const path = join(mediaLocation, 'upload', userId, uuid.slice(0, 2), uuid.slice(2, 4), `${uuid}.png`);
   await writeImage(path, 400, 300, 'png');
-  await tagWriter.writeTags(path, replacementTags);
+  await tagWriter.writeTags(path, { ...replacementTags, ...extraTags });
   const data = await readFile(path);
   return {
     data,
     file: { uuid, checksum: sha1(data), originalPath: path, originalName: 'IMG_0001-large.png', size: data.length },
   };
 };
+
+const getTagValues = (assetId: string) =>
+  defaultDatabase
+    .selectFrom('tag_asset')
+    .innerJoin('tag', 'tag.id', 'tag_asset.tagId')
+    .select('tag.value')
+    .where('tag_asset.assetId', '=', assetId)
+    .execute()
+    .then((rows) => rows.map(({ value }) => value).toSorted());
 
 const getExif = (assetId: string) =>
   defaultDatabase.selectFrom('asset_exif').selectAll().where('assetId', '=', assetId).executeTakeFirstOrThrow();
@@ -272,10 +286,11 @@ describe(AssetReplaceService.name, { timeout: 120_000 }, () => {
 
     const history = await ctx.get(AssetRepository).getMetadataByKey(asset.id, ASSET_REPLACE_HISTORY_KEY);
     expect(history?.value).toEqual({
+      rescalePending: true,
       replacements: [
         {
           replacedAt: expect.any(String),
-          previousChecksum: sha1(originalData).toString('hex'),
+          previousChecksum: sha1(originalData).toString('base64'),
           previousWidth: 100,
           previousHeight: 75,
           previousFileSize: originalData.length,
@@ -286,6 +301,14 @@ describe(AssetReplaceService.name, { timeout: 120_000 }, () => {
     expect(JSON.stringify(history?.value)).not.toContain('quarantine');
     const exifAfter = await getExif(asset.id);
     expect(exifAfter.fileSizeInByte).toBe(file.size);
+
+    // quota usage follows the size difference, like an upload
+    const owner = await defaultDatabase
+      .selectFrom('user')
+      .select('quotaUsageInBytes')
+      .where('id', '=', user.id)
+      .executeTakeFirstOrThrow();
+    expect(Number(owner.quotaUsageInBytes)).toBe(file.size - originalData.length);
 
     expect(ctx.getMock(JobRepository).queue).toHaveBeenCalledWith({
       name: JobName.AssetExtractMetadata,
@@ -437,5 +460,140 @@ describe(AssetReplaceService.name, { timeout: 120_000 }, () => {
       name: JobName.FileDelete,
       data: { files: [file.originalPath] },
     });
+  });
+  it('original data wins: tags set in the UI (tag_asset) survive when exif.tags is NULL and the new file has keywords', async () => {
+    const { sut } = setupReplace();
+    const metadata = setupMetadata();
+    const { auth, user, asset } = await createLibraryPhoto();
+    // assets tagged before tags were mirrored into asset_exif have tag_asset rows and a NULL exif.tags
+    const exifBefore = await getExif(asset.id);
+    expect(exifBefore.tags).toBeNull();
+    expect(await getTagValues(asset.id)).toEqual(['family']);
+    const { file } = await createUpload(user.id, { TagsList: ['from-file'] });
+
+    await sut.replaceAsset(auth, asset.id, {}, file);
+    await metadata.sut.handleMetadataExtraction({ id: asset.id, source: 'replace' });
+    await metadata.sut.handleMetadataExtraction({ id: asset.id });
+
+    expect(await getTagValues(asset.id)).toEqual(['family']);
+  });
+
+  it('fills tags from the new file only when the asset has none (add only)', async () => {
+    const { sut } = setupReplace();
+    const metadata = setupMetadata();
+    const { auth, user, asset } = await createLibraryPhoto();
+    await defaultDatabase.deleteFrom('tag_asset').where('assetId', '=', asset.id).execute();
+    const { file } = await createUpload(user.id, { TagsList: ['from-file'] });
+
+    await sut.replaceAsset(auth, asset.id, {}, file);
+    await metadata.sut.handleMetadataExtraction({ id: asset.id, source: 'replace' });
+
+    expect(await getTagValues(asset.id)).toEqual(['from-file']);
+  });
+
+  it('rescales crops and faces exactly once even when a plain extraction runs before the replace job', async () => {
+    const { sut, ctx } = setupReplace();
+    const metadata = setupMetadata();
+    const { auth, user, asset } = await createLibraryPhoto();
+    const { file } = await createUpload(user.id);
+
+    await sut.replaceAsset(auth, asset.id, {}, file);
+    // e.g. a "Refresh metadata" racing the replace chain: it already updates exif dimensions to the new file
+    await metadata.sut.handleMetadataExtraction({ id: asset.id });
+    await metadata.sut.handleMetadataExtraction({ id: asset.id, source: 'replace' });
+    await metadata.sut.handleMetadataExtraction({ id: asset.id });
+
+    const edits = await metadata.ctx.get(AssetEditRepository).getAll(asset.id);
+    expect(edits[0]).toMatchObject({ action: 'crop', parameters: { x: 40, y: 60, width: 200, height: 160 } });
+    const [face] = await defaultDatabase.selectFrom('asset_face').selectAll().where('assetId', '=', asset.id).execute();
+    expect(face).toMatchObject({ imageWidth: 400, imageHeight: 300, boundingBoxX1: 40, boundingBoxX2: 120 });
+
+    const history = await ctx.get(AssetRepository).getMetadataByKey(asset.id, ASSET_REPLACE_HISTORY_KEY);
+    expect(history?.value).not.toHaveProperty('rescalePending');
+  });
+
+  it('a stale extraction that read the old file never writes old-file facts back', async () => {
+    const { sut } = setupReplace();
+    const metadata = setupMetadata();
+    const { auth, user, asset, originalPath, originalData } = await createLibraryPhoto({ withEdits: false });
+    const { file } = await createUpload(user.id);
+    const assetJobRepository = metadata.ctx.get(AssetJobRepository);
+    // job snapshot taken before the swap
+    const stale = await assetJobRepository.getForMetadataExtraction(asset.id);
+
+    await sut.replaceAsset(auth, asset.id, {}, file);
+    await metadata.sut.handleMetadataExtraction({ id: asset.id, source: 'replace' });
+    expect(await getExif(asset.id)).toMatchObject({ exifImageWidth: 400, exifImageHeight: 300 });
+
+    // the stale job still reads the old bytes (synthetic copy at the old path)
+    await writeFile(originalPath, originalData);
+    vi.spyOn(assetJobRepository, 'getForMetadataExtraction').mockResolvedValueOnce(stale);
+    await metadata.sut.handleMetadataExtraction({ id: asset.id });
+
+    expect(await getExif(asset.id)).toMatchObject({
+      exifImageWidth: 400,
+      exifImageHeight: 300,
+      fileSizeInByte: file.size,
+    });
+    expect(await getAsset(asset.id)).toMatchObject({ width: 400, height: 300, originalPath: file.originalPath });
+  });
+
+  it('never overwrites an existing quarantine file and removes the old path only after the swap', async () => {
+    const { sut } = setupReplace();
+    const { auth, user, asset, originalPath, originalData } = await createLibraryPhoto();
+    const { file } = await createUpload(user.id);
+    const folder = join(mediaLocation, 'quarantine', user.id);
+    const occupied = join(folder, `${sha1(originalData).toString('hex')}.jpg`);
+    await mkdir(folder, { recursive: true });
+    await writeFile(occupied, 'someone else');
+
+    await sut.replaceAsset(auth, asset.id, {}, file);
+
+    const occupiedData = await readFile(occupied);
+    expect(occupiedData.toString()).toBe('someone else');
+    const second = join(folder, `${sha1(originalData).toString('hex')}+1.jpg`);
+    expect(sha1(await readFile(second)).equals(sha1(originalData))).toBe(true);
+    expect(existsSync(originalPath)).toBe(false);
+  });
+
+  it('keeps the original in place and deletes only the quarantine copy when the database swap fails', async () => {
+    const { sut, ctx } = setupReplace();
+    const { auth, user, asset, originalPath, originalData } = await createLibraryPhoto();
+    const { file } = await createUpload(user.id);
+    vi.spyOn(ctx.get(AssetRepository), 'replaceOriginal').mockRejectedValueOnce(new Error('db down'));
+
+    await expect(sut.replaceAsset(auth, asset.id, {}, file)).rejects.toThrow('db down');
+
+    expect(sha1(await readFile(originalPath)).equals(sha1(originalData))).toBe(true);
+    expect(existsSync(join(mediaLocation, 'quarantine', user.id, `${sha1(originalData).toString('hex')}.jpg`))).toBe(
+      false,
+    );
+    const assetAfter = await getAsset(asset.id);
+    expect(assetAfter.originalPath).toBe(originalPath);
+  });
+
+  it('replace history lookup matches base64 (current) and hex (legacy) previous checksums', async () => {
+    const { ctx } = setupReplace();
+    const { user } = await ctx.newUser();
+    const { asset: current } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: legacy } = await ctx.newAsset({ ownerId: user.id });
+    const a = sha1(Buffer.from('previous-a'));
+    const b = sha1(Buffer.from('previous-b'));
+    await ctx.newMetadata({
+      assetId: current.id,
+      key: ASSET_REPLACE_HISTORY_KEY,
+      value: { replacements: [{ previousChecksum: a.toString('base64') }] },
+    });
+    await ctx.newMetadata({
+      assetId: legacy.id,
+      key: ASSET_REPLACE_HISTORY_KEY,
+      value: { replacements: [{ previousChecksum: b.toString('hex') }] },
+    });
+
+    const matches = await ctx.get(AssetRepository).getReplacedChecksumMatches(user.id, [a, b]);
+    const found = Object.fromEntries(matches.map(({ assetId, previousChecksum }) => [assetId, previousChecksum]));
+    expect(Object.keys(found)).toHaveLength(2);
+    expect(found[current.id].equals(a)).toBe(true);
+    expect(found[legacy.id].equals(b)).toBe(true);
   });
 });

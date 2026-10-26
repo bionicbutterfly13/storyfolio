@@ -76,5 +76,9 @@ export const newStorageRepositoryMock = (): Mocked<RepositoryInterface<StorageRe
     utimes: vitest.fn(),
     watch: vitest.fn().mockImplementation(makeMockWatcher({})),
     watchDir: vitest.fn().mockImplementation(() => ({ close: vitest.fn(), on: vitest.fn() })),
+    // fork: filtered-upload replace
+    linkFile: vitest.fn(),
+    copyFileExclusive: vitest.fn(),
+    fsync: vitest.fn(),
   };
 };

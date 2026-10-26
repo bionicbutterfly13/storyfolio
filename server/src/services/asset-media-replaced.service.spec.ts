@@ -17,10 +17,10 @@ describe(`${AssetMediaService.name} (fork: replace history dedupe)`, () => {
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(AssetMediaService));
-    mocks.asset.getReplacedChecksumMatches.mockImplementation((_ownerId, hexes) =>
+    mocks.asset.getReplacedChecksumMatches.mockImplementation((_ownerId, checksums) =>
       Promise.resolve(
-        hexes.includes(previous.toString('hex'))
-          ? [{ assetId, deletedAt: null, previousChecksum: previous.toString('hex') }]
+        checksums.some((checksum) => checksum.equals(previous))
+          ? [{ assetId, deletedAt: null, previousChecksum: previous }]
           : [],
       ),
     );
@@ -52,10 +52,7 @@ describe(`${AssetMediaService.name} (fork: replace history dedupe)`, () => {
     });
 
     // only checksums without a current match are looked up in the history
-    expect(mocks.asset.getReplacedChecksumMatches).toHaveBeenCalledWith(auth.user.id, [
-      previous.toString('hex'),
-      unrelated.toString('hex'),
-    ]);
+    expect(mocks.asset.getReplacedChecksumMatches).toHaveBeenCalledWith(auth.user.id, [previous, unrelated]);
   });
 
   it('bulkUploadCheck skips the history lookup when everything matched', async () => {

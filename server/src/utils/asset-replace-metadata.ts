@@ -10,15 +10,27 @@ import { AssetAudioTable, AssetKeyframeTable, AssetVideoTable } from 'src/schema
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import {
+  ASSET_REPLACE_HISTORY_KEY,
   EditRow,
   getOrientedDimensions,
+  getPendingRescaleSource,
   mergeReplacedExif,
   rescaleEdits,
   rescaleFace,
+  toReplaceHistory,
 } from 'src/utils/asset-replace.js';
 
 export type ReplacedMetadataInput = {
-  asset: { id: string; type: AssetType; isEdited: boolean; width: number | null; height: number | null };
+  asset: {
+    id: string;
+    type: AssetType;
+    isEdited: boolean;
+    width: number | null;
+    height: number | null;
+    /** file the job read, captured at job start: nothing is written if the asset has moved on since */
+    originalPath: string;
+    checksum: Buffer;
+  };
   source?: JobSource;
   /** exif as read from the current file by the normal extraction */
   exif: Insertable<AssetExifTable>;
@@ -42,18 +54,25 @@ const toLocalDateTime = (dateTimeOriginal: Date, timeZone: string | null | undef
 /**
  * Metadata extraction for an asset whose file was replaced. Unlike the normal path it never
  * overwrites existing values: the file can only fill empty fields (see mergeReplacedExif).
- * With source 'replace' it also rescales face boxes and crop edits to the new dimensions.
+ * While a rescale is pending (set by the replace) it also rescales face boxes and crop edits to the new
+ * dimensions, whichever extraction gets there first. Returns applied=false when the job read a file that is no
+ * longer the asset's (a concurrent replace): nothing is written then.
  */
 export const applyReplacedAssetMetadata = async (
   repos: { assetRepository: AssetRepository; assetEditRepository: AssetEditRepository },
   input: ReplacedMetadataInput,
-): Promise<{ filled: string[] }> => {
+): Promise<{ applied: boolean; filled: string[] }> => {
   const { assetRepository, assetEditRepository } = repos;
   const { asset, source, exif, audio, video, keyframes, duration, width, height } = input;
   const isReplace = source === 'replace';
 
-  const existing = await assetRepository.getExifForReplace(asset.id);
-  const { exif: merged, filled } = mergeReplacedExif(existing, exif);
+  const [existing, hasAssetTags, historyRow] = await Promise.all([
+    assetRepository.getExifForReplace(asset.id),
+    assetRepository.hasTagsForReplace(asset.id),
+    assetRepository.getMetadataByKey(asset.id, ASSET_REPLACE_HISTORY_KEY),
+  ]);
+  const { exif: merged, filled } = mergeReplacedExif(existing, exif, { hasAssetTags });
+  const history = toReplaceHistory(historyRow?.value);
 
   const assetUpdate: Updateable<AssetTable> = {
     // binary properties follow the file
@@ -76,9 +95,11 @@ export const applyReplacedAssetMetadata = async (
 
   let faces: Awaited<ReturnType<AssetRepository['getFacesForReplace']>> = [];
   let edits: EditRow[] = [];
-  if (isReplace) {
+  const rescalePending = !!history.rescalePending;
+  if (rescalePending) {
     const target = getOrientedDimensions(merged as Parameters<typeof getOrientedDimensions>[0]);
-    const previous = getOrientedDimensions(existing);
+    // dimensions recorded at replace time; the current exif may already describe the new file
+    const previous = getPendingRescaleSource(history);
     if (target) {
       const currentFaces = await assetRepository.getFacesForReplace(asset.id);
       faces = currentFaces.map((face) => rescaleFace(face, target)).filter((face) => face !== null);
@@ -92,18 +113,20 @@ export const applyReplacedAssetMetadata = async (
     }
   }
 
-  await assetRepository.applyReplacedMetadata({
+  const applied = await assetRepository.applyReplacedMetadata({
     assetId: asset.id,
+    expected: { originalPath: asset.originalPath, checksum: asset.checksum },
+    clearRescalePending: rescalePending,
     exif: merged,
     audio,
     video,
     keyframes,
     // stream info of the old file must not survive a replace (it would mislead transcoding/streaming)
-    removeMissingStreams: isReplace && asset.type === AssetType.Video,
+    removeMissingStreams: (isReplace || rescalePending) && asset.type === AssetType.Video,
     asset: assetUpdate,
     faces,
     edits,
   });
 
-  return { filled };
+  return { applied, filled: applied ? filled : [] };
 };

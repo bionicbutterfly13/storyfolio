@@ -35,7 +35,7 @@ import { AssetFileTable } from 'src/schema/tables/asset-file.table.js';
 import { AssetJobStatusTable } from 'src/schema/tables/asset-job-status.table.js';
 import { AssetMetadataTable } from 'src/schema/tables/asset-metadata.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
-import { ASSET_REPLACE_HISTORY_KEY, EditRow, FaceBox } from 'src/utils/asset-replace.js'; // fork: filtered-upload replace
+import { ASSET_REPLACE_HISTORY_KEY, EditRow, FaceBox, decodeHistoryChecksum } from 'src/utils/asset-replace.js'; // fork: filtered-upload replace
 import {
   anyUuid,
   asUuid,
@@ -1438,9 +1438,23 @@ export class AssetRepository {
     });
   }
 
-  // fork: filtered-upload replace. Writes a fill-only metadata merge and rescaled geometry atomically.
+  // fork: filtered-upload replace. The asset already has tags (tag_asset), whatever asset_exif.tags says.
+  async hasTagsForReplace(assetId: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom('tag_asset')
+      .select('tag_asset.assetId')
+      .where('tag_asset.assetId', '=', asUuid(assetId))
+      .limit(1)
+      .executeTakeFirst();
+    return !!row;
+  }
+
+  // fork: filtered-upload replace. Writes a fill-only metadata merge and rescaled geometry atomically, only while
+  // the asset still points at the file the job read (a stale job is a no-op). Returns whether it was applied.
   async applyReplacedMetadata(options: {
     assetId: string;
+    expected: { originalPath: string; checksum: Buffer };
+    clearRescalePending: boolean;
     exif: Insertable<AssetExifTable>;
     audio?: Insertable<AssetAudioTable>;
     video?: Insertable<AssetVideoTable>;
@@ -1449,9 +1463,31 @@ export class AssetRepository {
     asset: Updateable<AssetTable>;
     faces: FaceBox[];
     edits: EditRow[];
-  }): Promise<void> {
-    const { assetId, exif, audio, video, keyframes, removeMissingStreams, asset, faces, edits } = options;
-    await this.db.transaction().execute(async (trx) => {
+  }): Promise<boolean> {
+    const { assetId, expected, clearRescalePending, exif, audio, video, keyframes, removeMissingStreams } = options;
+    const { asset, faces, edits } = options;
+    return this.db.transaction().execute(async (trx) => {
+      const current = await trx
+        .selectFrom('asset')
+        .select('asset.id')
+        .where('asset.id', '=', asUuid(assetId))
+        .where('asset.originalPath', '=', expected.originalPath)
+        .where('asset.checksum', '=', expected.checksum)
+        .forUpdate()
+        .executeTakeFirst();
+      if (!current) {
+        return false;
+      }
+
+      if (clearRescalePending) {
+        await trx
+          .updateTable('asset_metadata')
+          .set({ value: sql`asset_metadata.value - 'rescalePending'` })
+          .where('asset_metadata.assetId', '=', asUuid(assetId))
+          .where('asset_metadata.key', '=', ASSET_REPLACE_HISTORY_KEY)
+          .execute();
+      }
+
       const { assetId: _exifAssetId, ...exifUpdate } = exif;
       await trx
         .insertInto('asset_exif')
@@ -1509,6 +1545,8 @@ export class AssetRepository {
           .where('assetId', '=', assetId)
           .execute();
       }
+
+      return true;
     });
   }
 
@@ -1589,12 +1627,14 @@ export class AssetRepository {
     return rows.map(({ id }) => id);
   }
 
-  // fork: filtered-upload. Own assets whose fork:replace-history lists one of these previous checksums (hex).
-  async getReplacedChecksumMatches(ownerId: string, hexChecksums: string[]) {
-    if (hexChecksums.length === 0) {
+  // fork: filtered-upload. Own assets whose fork:replace-history lists one of these previous checksums
+  // (stored base64; older entries hex).
+  async getReplacedChecksumMatches(ownerId: string, checksums: Buffer[]) {
+    if (checksums.length === 0) {
       return [];
     }
-    return this.db
+    const encoded = checksums.flatMap((checksum) => [checksum.toString('base64'), checksum.toString('hex')]);
+    const rows = await this.db
       .selectFrom('asset_metadata')
       .innerJoin('asset', 'asset.id', 'asset_metadata.assetId')
       .innerJoin(
@@ -1609,8 +1649,9 @@ export class AssetRepository {
       .where('asset_metadata.key', '=', ASSET_REPLACE_HISTORY_KEY)
       .where('asset.ownerId', '=', asUuid(ownerId))
       .where(sql`jsonb_typeof(asset_metadata.value->'replacements')`, '=', 'array')
-      .where(sql`replacement.value->>'previousChecksum'`, 'in', hexChecksums)
+      .where(sql`replacement.value->>'previousChecksum'`, 'in', encoded)
       .execute();
+    return rows.map((row) => ({ ...row, previousChecksum: decodeHistoryChecksum(row.previousChecksum) }));
   }
 
   // fork: filtered-upload classify. Same capture time (wall clock or instant) within the tolerance.

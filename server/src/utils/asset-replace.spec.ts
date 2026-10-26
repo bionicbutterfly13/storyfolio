@@ -106,8 +106,6 @@ describe('asset-replace utils', () => {
         model: '',
         lensModel: null,
         iso: null,
-        description: '  ',
-        rating: null,
         tags: null,
       };
       const incoming = incomingFile();
@@ -118,8 +116,6 @@ describe('asset-replace utils', () => {
         model: 'iPhone 15',
         lensModel: 'iPhone lens',
         iso: 800,
-        description: 'Exported from editor',
-        rating: 1,
         tags: ['export'],
         // still the originals
         fNumber: 1.8,
@@ -129,9 +125,45 @@ describe('asset-replace utils', () => {
         latitude: existing.latitude,
         city: 'Paris',
       });
-      expect(filled.toSorted()).toEqual(
-        ['make', 'model', 'lensModel', 'iso', 'description', 'rating', 'tags', 'projectionType'].toSorted(),
-      );
+      expect(filled.toSorted()).toEqual(['make', 'model', 'lensModel', 'iso', 'tags', 'projectionType'].toSorted());
+    });
+
+    it('never fills description or rating (an empty value may have been cleared by the user)', () => {
+      const existing = { ...fullExisting(), description: '', rating: null };
+      const { exif, filled } = mergeReplacedExif(existing, incomingFile());
+      expect(exif).toMatchObject({ description: '', rating: null });
+      expect(filled).not.toContain('description');
+      expect(filled).not.toContain('rating');
+
+      const { exif: fromNull } = mergeReplacedExif({ ...fullExisting(), description: null as any }, incomingFile());
+      expect(fromNull.description).toBeNull();
+    });
+
+    it('does not fill tags when the asset already has tags (tag_asset) but exif.tags is empty', () => {
+      const existing = { ...fullExisting(), tags: null };
+      const { exif, filled } = mergeReplacedExif(existing, incomingFile(), { hasAssetTags: true });
+      expect(exif.tags).toBeNull();
+      expect(filled).not.toContain('tags');
+    });
+
+    it('does not fill tags the user deliberately cleared (empty list, not null)', () => {
+      const { exif, filled } = mergeReplacedExif({ ...fullExisting(), tags: [] }, incomingFile());
+      expect(exif.tags).toEqual([]);
+      expect(filled).not.toContain('tags');
+    });
+
+    it('never overwrites an existing time zone, even without a date (date and zone are one group)', () => {
+      const existing = { ...fullExisting(), dateTimeOriginal: null };
+      const { exif, filled } = mergeReplacedExif(existing, incomingFile());
+      expect(exif.timeZone).toBe('Europe/Paris');
+      expect(exif.dateTimeOriginal).toBeNull();
+      expect(filled).not.toContain('timeZone');
+    });
+
+    it('never overwrites an existing city when coordinates are missing (geo is one group)', () => {
+      const existing = { ...fullExisting(), latitude: null, longitude: null };
+      const { exif } = mergeReplacedExif(existing, incomingFile());
+      expect(exif).toMatchObject({ latitude: null, longitude: null, city: 'Paris', state: 'Ile-de-France' });
     });
 
     it('keeps an empty value when the new file has nothing either', () => {

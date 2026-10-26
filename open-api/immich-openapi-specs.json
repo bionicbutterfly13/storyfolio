@@ -5082,7 +5082,7 @@
     },
     "/assets/{id}/replace": {
       "put": {
-        "description": "Swaps the file of an owned asset for a better version. The asset keeps its ID, name, albums, people, tags, edits and every existing metadata value; the new file only fills empty metadata. The old file is moved to the quarantine folder.",
+        "description": "Swaps the file of an owned asset for a better version. The asset keeps its ID, name, albums, people, tags, edits and every existing metadata value; the new file only fills empty metadata. The old file is moved to the quarantine folder. Requires asset.upload in addition to asset.update.",
         "operationId": "replaceAssetFile",
         "parameters": [
           {
@@ -21714,10 +21714,6 @@
           "assetData": {
             "description": "Replacement file data",
             "format": "binary",
-            "type": "string"
-          },
-          "filename": {
-            "description": "Name of the uploaded file, used only for its extension. The asset keeps its original file name.",
             "type": "string"
           }
         },
