@@ -5,6 +5,7 @@ import { AuthDto } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
 import { PersonResponseDto, mapPerson } from 'src/dtos/person.dto.js';
 import {
+  DescriptionSemanticSearchDto, // fork: page text
   LargeAssetSearchDto,
   MetadataSearchDto,
   PlacesResponseDto,
@@ -22,12 +23,12 @@ import {
   isNewShapeRequest,
   mapPlaces,
 } from 'src/dtos/search.dto.js';
-import { AssetOrder, AssetVisibility, Permission } from 'src/enum.js';
+import { AssetOrder, AssetVisibility, Permission, SystemMetadataKey } from 'src/enum.js'; // fork: page text
 import { AssetSearchScope } from 'src/repositories/search.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
-import { isSmartSearchEnabled } from 'src/utils/misc.js';
+import { isSmartSearchEnabled, isTextEmbeddingEnabled } from 'src/utils/misc.js'; // fork: page text
 import { decodeSearchCursor, encodeSearchCursor } from 'src/utils/search-cursor.js';
 import { applyLockedVisibilityPolicy, collectFilterIds } from 'src/utils/search-filter.js';
 
@@ -194,6 +195,50 @@ export class SearchService extends BaseService {
       },
     );
 
+    return this.mapResponse(items, { auth }, { nextPage: hasNextPage ? (page + 1).toString() : null });
+  }
+
+  // fork: page text
+  async searchDescriptionSemantic(auth: AuthDto, dto: DescriptionSemanticSearchDto): Promise<SearchResponseDto> {
+    if (dto.visibility === AssetVisibility.Locked) {
+      requireElevatedPermission(auth);
+    }
+
+    const { machineLearning } = await this.getConfig({ withCache: false });
+    if (!isTextEmbeddingEnabled(machineLearning)) {
+      throw new BadRequestException('Text embedding is not enabled');
+    }
+    const model = await this.systemMetadataRepository.get(SystemMetadataKey.DescriptionEmbeddingModel);
+    if (!model) {
+      throw new BadRequestException('Text embedding model is not initialized');
+    }
+
+    const userIds = await this.getUserIdsToSearch(auth, dto.visibility);
+    const key = JSON.stringify([
+      'description',
+      model.modelId,
+      model.dimension,
+      machineLearning.textEmbedding.url,
+      dto.query,
+    ]);
+    let embedding = this.embeddingCache.get(key);
+    if (!embedding) {
+      embedding = await this.textEmbeddingRepository.embed(machineLearning.textEmbedding.url, dto.query);
+      this.embeddingCache.set(key, embedding);
+    }
+    const page = dto.page ?? 1;
+    const size = dto.size;
+    // Same pattern as searchSmart: no lock; a model swap in flight surfaces as a transient query error.
+    const { hasNextPage, items } = await this.descriptionSearchRepository.search(
+      { page, size },
+      {
+        ...dto,
+        userIds,
+        viewingUserId: auth.user.id,
+        embedding,
+        visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+      },
+    );
     return this.mapResponse(items, { auth }, { nextPage: hasNextPage ? (page + 1).toString() : null });
   }
 

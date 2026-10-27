@@ -57,6 +57,12 @@ const AssetUploadClassifyResponseSchema = z
         'Matched asset is in the locked folder or a protected album; do not show its thumbnail without the PIN',
       ),
     similarity: z.number().optional().describe('Visual similarity 0-1 (correlation)').meta({ format: 'double' }),
+    // fork: rotation — Zod metadata feeds the OpenAPI response schema.
+    matchedRotation: z
+      .literal([0, 90, 180, 270])
+      .optional()
+      .describe('Clockwise rotation applied to the auto-oriented candidate to match the library image, in degrees')
+      .meta({ type: 'integer' }),
     isOriginalLike: z.boolean().describe('Candidate has full camera EXIF and no editor software tag'),
     candidate: FileFactsSchema.describe('Candidate file facts'),
     match: FileFactsSchema.optional().describe('Matched asset file facts'),

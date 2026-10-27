@@ -403,6 +403,13 @@ export class LargeAssetSearchDto extends createZodDto(LargeAssetSearchSchema) {}
 export class MetadataSearchDto extends createZodDto(MetadataSearchSchema) {}
 export class StatisticsSearchDto extends createZodDto(StatisticsSearchSchema) {}
 export class SmartSearchDto extends createZodDto(SmartSearchSchema) {}
+// fork: page text
+export const DescriptionSemanticSearchSchema = BaseSearchSchema.extend({
+  query: z.string().min(1).describe('Natural language search query for page descriptions'),
+  size: z.int().min(1).max(1000).default(100).describe('Number of results to return'),
+  page: z.int().min(1).optional().describe('Page number'),
+}).meta({ id: 'DescriptionSemanticSearchDto' });
+export class DescriptionSemanticSearchDto extends createZodDto(DescriptionSemanticSearchSchema) {}
 export class SearchPlacesDto extends createZodDto(SearchPlacesSchema) {}
 export class SearchPeopleDto extends createZodDto(SearchPeopleSchema) {}
 export class PlacesResponseDto extends createZodDto(PlacesResponseSchema) {}

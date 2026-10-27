@@ -54,6 +54,7 @@ export async function getVectorExtension(runner: Kysely<DB>): Promise<VectorExte
 export const probes: Record<VectorIndex, number> = {
   [VectorIndex.Clip]: 1,
   [VectorIndex.Face]: 1,
+  [VectorIndex.Description]: 1, // fork: page text
 };
 
 @Injectable()
@@ -145,10 +146,15 @@ export class DatabaseRepository {
     await Promise.all([
       this.db.schema.dropIndex(VectorIndex.Clip).ifExists().execute(),
       this.db.schema.dropIndex(VectorIndex.Face).ifExists().execute(),
+      this.db.schema.dropIndex(VectorIndex.Description).ifExists().execute(), // fork: page text
     ]);
 
     await sql`ALTER EXTENSION ${sql.raw(extension)} UPDATE TO ${sql.lit(targetVersion)}`.execute(this.db);
-    await Promise.all([this.reindexVectors(VectorIndex.Clip), this.reindexVectors(VectorIndex.Face)]);
+    await Promise.all([
+      this.reindexVectors(VectorIndex.Clip),
+      this.reindexVectors(VectorIndex.Face),
+      this.reindexVectors(VectorIndex.Description), // fork: page text - skips tables not yet migrated
+    ]);
   }
 
   async prewarm(index: VectorIndex): Promise<void> {
@@ -230,7 +236,8 @@ export class DatabaseRepository {
     lists ||= this.targetListCount(await this.getRowCount(table));
     await this.db.transaction().execute(async (tx) => {
       await sql`DROP INDEX IF EXISTS ${sql.raw(indexName)}`.execute(tx);
-      if (table === 'smart_search') {
+      // fork: page text - description_search uses the same dim_size_constraint as smart_search
+      if (table === 'smart_search' || table === 'description_search') {
         await sql`ALTER TABLE ${sql.raw(table)} DROP CONSTRAINT IF EXISTS dim_size_constraint`.execute(tx);
       }
       if (rows.every((row) => row.columnName !== 'embedding')) {
@@ -319,7 +326,9 @@ export class DatabaseRepository {
     return dimSize;
   }
 
-  async setDimensionSize(dimSize: number): Promise<void> {
+  // fork: page text - keep the default CLIP API and caller-owned dimension locking.
+  async setDimensionSize(dimSize: number, index: VectorIndex = VectorIndex.Clip): Promise<void> {
+    const table = VECTOR_INDEX_TABLES[index];
     if (
       !z
         .int()
@@ -327,37 +336,40 @@ export class DatabaseRepository {
         .max(2 ** 16)
         .safeParse(dimSize).success
     ) {
-      throw new Error(`Invalid CLIP dimension size: ${dimSize}`);
+      throw new Error(`Invalid ${index === VectorIndex.Clip ? 'CLIP' : index} dimension size: ${dimSize}`);
     }
 
     // this is done in two transactions to handle concurrent writes
     await this.db.transaction().execute(async (trx) => {
-      await sql`delete from ${sql.table('smart_search')}`.execute(trx);
-      await trx.schema.alterTable('smart_search').dropConstraint('dim_size_constraint').ifExists().execute();
-      await sql`alter table ${sql.table('smart_search')} add constraint dim_size_constraint check (array_length(embedding::real[], 1) = ${sql.lit(dimSize)})`.execute(
+      await sql`delete from ${sql.table(table)}`.execute(trx);
+      await trx.schema.alterTable(table).dropConstraint('dim_size_constraint').ifExists().execute();
+      await sql`alter table ${sql.table(table)} add constraint dim_size_constraint check (array_length(embedding::real[], 1) = ${sql.lit(dimSize)})`.execute(
         trx,
       );
     });
 
     const vectorExtension = await this.getVectorExtension();
     await this.db.transaction().execute(async (trx) => {
-      await sql`drop index if exists clip_index`.execute(trx);
+      await sql`drop index if exists ${sql.id(index)}`.execute(trx);
       await trx.schema
-        .alterTable('smart_search')
+        .alterTable(table)
         .alterColumn('embedding', (col) => col.setDataType(sql.raw(`vector(${dimSize})`)))
         .execute();
-      await sql
-        .raw(vectorIndexQuery({ vectorExtension, table: 'smart_search', indexName: VectorIndex.Clip }))
-        .execute(trx);
-      await trx.schema.alterTable('smart_search').dropConstraint('dim_size_constraint').ifExists().execute();
+      await sql.raw(vectorIndexQuery({ vectorExtension, table, indexName: index })).execute(trx);
+      await trx.schema.alterTable(table).dropConstraint('dim_size_constraint').ifExists().execute();
     });
-    probes[VectorIndex.Clip] = 1;
+    probes[index] = 1;
 
-    await sql`vacuum analyze ${sql.table('smart_search')}`.execute(this.db);
+    await sql`vacuum analyze ${sql.table(table)}`.execute(this.db);
   }
 
   async deleteAllSearchEmbeddings(): Promise<void> {
     await sql`truncate ${sql.table('smart_search')}`.execute(this.db);
+  }
+
+  // fork: page text
+  async deleteAllDescriptionEmbeddings(): Promise<void> {
+    await sql`truncate ${sql.table(VECTOR_INDEX_TABLES[VectorIndex.Description])}`.execute(this.db);
   }
 
   private targetListCount(count: number) {

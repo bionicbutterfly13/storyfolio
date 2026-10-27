@@ -245,6 +245,11 @@ export class QueueService extends BaseService {
         return this.jobRepository.queue({ name: JobName.DatabaseBackup, data: { force } });
       }
 
+      // fork: page text
+      case QueueName.DescriptionEmbedding: {
+        return this.jobRepository.queue({ name: JobName.DescriptionEmbeddingQueueAll, data: { force } });
+      }
+
       case QueueName.Ocr: {
         return this.jobRepository.queue({ name: JobName.OcrQueueAll, data: { force } });
       }

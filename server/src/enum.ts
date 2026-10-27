@@ -382,6 +382,7 @@ export enum SystemMetadataKey {
   VersionCheckState = 'version-check-state',
   License = 'license',
   IntegrityChecksumCheckpoint = 'integrity-checksum-checkpoint',
+  DescriptionEmbeddingModel = 'description-embedding-model', // fork: page text
 }
 
 export enum UserMetadataKey {
@@ -858,6 +859,7 @@ export enum QueueName {
   Workflow = 'workflow',
   IntegrityCheck = 'integrityCheck',
   Editor = 'editor',
+  DescriptionEmbedding = 'descriptionEmbedding', // fork: page text
 }
 
 export const QueueNameSchema = z.enum(QueueName).describe('Queue name').meta({ id: 'QueueName' });
@@ -947,6 +949,10 @@ export enum JobName {
   VersionCheck = 'VersionCheck',
 
   // OCR
+  // fork: page text
+  DescriptionEmbeddingQueueAll = 'DescriptionEmbeddingQueueAll',
+  DescriptionEmbedding = 'DescriptionEmbedding',
+
   OcrQueueAll = 'OcrQueueAll',
   Ocr = 'Ocr',
 
@@ -998,6 +1004,7 @@ export enum QueueCleanType {
 export enum VectorIndex {
   Clip = 'clip_index',
   Face = 'face_index',
+  Description = 'description_index', // fork: page text
 }
 
 export enum DatabaseLock {
@@ -1007,6 +1014,7 @@ export enum DatabaseLock {
   StorageTemplateMigration = 420,
   VersionHistory = 500,
   CLIPDimSize = 512,
+  DescriptionDimSize = 513, // fork: page text
   Library = 1337,
   NightlyJobs = 600,
   PluginImport = 666,

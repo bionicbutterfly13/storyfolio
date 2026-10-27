@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import type { ArgOf } from 'src/repositories/event.repository.js';
 import type { JobOf } from 'src/types.js';
+import { VECTOR_INDEX_DIMENSION_LOCKS } from 'src/constants.js'; // fork: page text
 import { OnEvent, OnJob } from 'src/decorators.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
 
-import { AssetVisibility, DatabaseLock, ImmichWorker, JobName, JobStatus, QueueName } from 'src/enum.js';
+import { AssetVisibility, ImmichWorker, JobName, JobStatus, QueueName, VectorIndex } from 'src/enum.js'; // fork: page text
 import { BaseService } from 'src/services/base.service.js';
 import { batched, getCLIPModelInfo, isSmartSearchEnabled } from 'src/utils/misc.js';
 
@@ -36,7 +37,8 @@ export class SmartInfoService extends BaseService {
       return;
     }
 
-    await this.databaseRepository.withLock(DatabaseLock.CLIPDimSize, async () => {
+    // fork: page text - resolve the lock from the registry while preserving caller-owned locking.
+    await this.databaseRepository.withLock(VECTOR_INDEX_DIMENSION_LOCKS[VectorIndex.Clip], async () => {
       const { dimSize } = getCLIPModelInfo(newConfig.machineLearning.clip.modelName);
       const dbDimSize = await this.databaseRepository.getDimensionSize('smart_search');
       this.logger.verbose(`Current database CLIP dimension size is ${dbDimSize}`);
@@ -102,9 +104,10 @@ export class SmartInfoService extends BaseService {
 
     const embedding = await this.machineLearningRepository.encodeImage(asset.files[0].path, machineLearning.clip);
 
-    if (this.databaseRepository.isBusy(DatabaseLock.CLIPDimSize)) {
+    const dimensionLock = VECTOR_INDEX_DIMENSION_LOCKS[VectorIndex.Clip]; // fork: page text
+    if (this.databaseRepository.isBusy(dimensionLock)) {
       this.logger.verbose(`Waiting for CLIP dimension size to be updated`);
-      await this.databaseRepository.wait(DatabaseLock.CLIPDimSize);
+      await this.databaseRepository.wait(dimensionLock);
     }
 
     const newConfig = await this.getConfig({ withCache: true });

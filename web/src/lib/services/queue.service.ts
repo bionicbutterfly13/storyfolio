@@ -208,6 +208,12 @@ export const asQueueItem = ($t: MessageFormatter, queue: { name: QueueName }): Q
       title: $t('admin.machine_learning_ocr'),
       subtitle: $t('admin.ocr_job_description'),
     },
+    // fork: page text
+    [QueueName.DescriptionEmbedding]: {
+      icon: mdiOcr,
+      title: $t('admin.description_embedding_job'),
+      subtitle: $t('admin.description_embedding_job_description'),
+    },
     [QueueName.VideoConversion]: {
       icon: mdiVideo,
       title: $t('admin.video_conversion_job'),

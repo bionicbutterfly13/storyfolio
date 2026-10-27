@@ -334,6 +334,34 @@
           />
         </div>
       </SettingAccordion>
+      <!-- fork: page text -->
+      <SettingAccordion
+        key="text-embedding"
+        title={$t('admin.machine_learning_text_embedding')}
+        subtitle={$t('admin.machine_learning_text_embedding_description')}
+      >
+        <div class="mt-4 ml-4 flex flex-col gap-4">
+          <SettingSwitch
+            title={$t('admin.machine_learning_text_embedding_enabled')}
+            subtitle={$t('admin.machine_learning_text_embedding_enabled_description')}
+            bind:checked={configToEdit.machineLearning.textEmbedding.enabled}
+            disabled={disabled || !configToEdit.machineLearning.enabled}
+          />
+
+          <hr />
+
+          <SettingInputField
+            inputType={SettingInputFieldType.TEXT}
+            label={$t('admin.machine_learning_text_embedding_url')}
+            description={$t('admin.machine_learning_text_embedding_url_description')}
+            bind:value={configToEdit.machineLearning.textEmbedding.url}
+            disabled={disabled ||
+              !configToEdit.machineLearning.enabled ||
+              !configToEdit.machineLearning.textEmbedding.enabled}
+            isEdited={configToEdit.machineLearning.textEmbedding.url !== config.machineLearning.textEmbedding.url}
+          />
+        </div>
+      </SettingAccordion>
       <SettingButtonsRow bind:configToEdit keys={['machineLearning']} {disabled} />
     </form>
   </div>

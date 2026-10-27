@@ -34,6 +34,7 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
+import { DescriptionSearchRepository } from 'src/repositories/description-search.repository.js'; // fork: page text
 import { DownloadRepository } from 'src/repositories/download.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
 import { EmailRepository } from 'src/repositories/email.repository.js';
@@ -68,6 +69,7 @@ import { SyncRepository } from 'src/repositories/sync.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { TelemetryRepository } from 'src/repositories/telemetry.repository.js';
+import { TextEmbeddingRepository } from 'src/repositories/text-embedding.repository.js'; // fork: page text
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { VaultRepository } from 'src/repositories/vault.repository.js'; // fork
@@ -85,12 +87,14 @@ import { IAccessRepositoryMock, newAccessRepositoryMock } from 'test/repositorie
 import { newAssetRepositoryMock } from 'test/repositories/asset.repository.mock.js';
 import { newConfigRepositoryMock } from 'test/repositories/config.repository.mock.js';
 import { newCryptoRepositoryMock } from 'test/repositories/crypto.repository.mock.js';
+import { newDescriptionSearchRepositoryMock } from 'test/repositories/description-search.repository.mock.js'; // fork: page text
 import { newJobRepositoryMock } from 'test/repositories/job.repository.mock.js';
 import { newMediaRepositoryMock } from 'test/repositories/media.repository.mock.js';
 import { newMetadataRepositoryMock } from 'test/repositories/metadata.repository.mock.js';
 import { newStorageRepositoryMock } from 'test/repositories/storage.repository.mock.js';
 import { newSystemMetadataRepositoryMock } from 'test/repositories/system-metadata.repository.mock.js';
 import { ITelemetryRepositoryMock, newTelemetryRepositoryMock } from 'test/repositories/telemetry.repository.mock.js';
+import { newTextEmbeddingRepositoryMock } from 'test/repositories/text-embedding.repository.mock.js'; // fork: page text
 
 export type ControllerContext = {
   authenticate: Mock;
@@ -254,6 +258,8 @@ export type ServiceOverrides = {
   cron: CronRepository;
   crypto: CryptoRepository;
   database: DatabaseRepository;
+  descriptionSearch: DescriptionSearchRepository; // fork: page text
+  textEmbedding: TextEmbeddingRepository; // fork: page text
   downloadRepository: DownloadRepository;
   duplicateRepository: DuplicateRepository;
   email: EmailRepository;
@@ -340,6 +346,8 @@ export const getMocks = () => {
     app: automock(AppRepository, { strict: false }),
     config: newConfigRepositoryMock(),
     database: databaseMock,
+    descriptionSearch: newDescriptionSearchRepositoryMock(), // fork: page text
+    textEmbedding: newTextEmbeddingRepositoryMock(), // fork: page text
     downloadRepository: automock(DownloadRepository, { strict: false }),
     duplicateRepository: automock(DuplicateRepository),
     email: automock(EmailRepository, { args: [loggerMock] }),
@@ -417,6 +425,8 @@ export const newTestService = <T extends BaseService>(
     overrides.cron || (mocks.cron as As<CronRepository>),
     overrides.crypto || (mocks.crypto as As<CryptoRepository>),
     overrides.database || (mocks.database as As<DatabaseRepository>),
+    overrides.descriptionSearch || (mocks.descriptionSearch as As<DescriptionSearchRepository>), // fork: page text
+    overrides.textEmbedding || (mocks.textEmbedding as As<TextEmbeddingRepository>), // fork: page text
     overrides.downloadRepository || (mocks.downloadRepository as As<DownloadRepository>),
     overrides.duplicateRepository || (mocks.duplicateRepository as As<DuplicateRepository>),
     overrides.email || (mocks.email as As<EmailRepository>),

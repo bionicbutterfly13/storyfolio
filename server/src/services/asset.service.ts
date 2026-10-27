@@ -171,6 +171,11 @@ export class AssetService extends BaseService {
       shouldWriteSidecar = true;
     }
 
+    // fork: page text - always queue removals too, even while embedding is disabled.
+    if (description !== undefined) {
+      await this.jobRepository.queueAll(ids.map((id) => ({ name: JobName.DescriptionEmbedding, data: { id } })));
+    }
+
     const extractedTimeZone = extractTimeZone(dateTimeOriginal);
 
     if (
@@ -543,6 +548,10 @@ export class AssetService extends BaseService {
       lockedPropertiesBehavior: 'append',
     });
     await this.jobRepository.queue({ name: JobName.SidecarWrite, data: { id } });
+    // fork: page text
+    if (description !== undefined) {
+      await this.jobRepository.queue({ name: JobName.DescriptionEmbedding, data: { id } });
+    }
     return true;
   }
 

@@ -24,6 +24,7 @@ import {
   isFacialRecognitionEnabled,
   isOcrEnabled,
   isSmartSearchEnabled,
+  isTextEmbeddingEnabled, // fork: page text
 } from 'src/utils/misc.js';
 
 @Injectable()
@@ -92,6 +93,7 @@ export class ServerService extends BaseService {
 
     return {
       smartSearch: isSmartSearchEnabled(machineLearning),
+      textEmbedding: isTextEmbeddingEnabled(machineLearning), // fork: page text
       facialRecognition: isFacialRecognitionEnabled(machineLearning),
       duplicateDetection: isDuplicateDetectionEnabled(machineLearning),
       map: map.enabled,

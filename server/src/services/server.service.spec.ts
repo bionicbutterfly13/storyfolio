@@ -135,6 +135,7 @@ describe(ServerService.name, () => {
     it('should respond the server features', async () => {
       await expect(sut.getFeatures()).resolves.toEqual({
         smartSearch: true,
+        textEmbedding: false, // fork: page text
         duplicateDetection: true,
         facialRecognition: true,
         importFaces: false,

@@ -396,6 +396,10 @@ export type JobItem =
   | { name: JobName.FacialRecognition; data: IDeferrableJob }
   | { name: JobName.PersonGenerateThumbnail; data: IPersonJob }
 
+  // fork: page text
+  | { name: JobName.DescriptionEmbeddingQueueAll; data: IBaseJob }
+  | { name: JobName.DescriptionEmbedding; data: IEntityJob }
+
   // Smart Search
   | { name: JobName.SmartSearchQueueAll; data: IBaseJob }
   | { name: JobName.SmartSearch; data: IEntityJob }
@@ -553,6 +557,7 @@ export type MemoriesState = {
 export type MediaLocation = { location: string };
 
 export interface SystemMetadata extends Record<SystemMetadataKey, Record<string, any>> {
+  [SystemMetadataKey.DescriptionEmbeddingModel]: { modelId: string; dimension: number }; // fork: page text
   [SystemMetadataKey.AdminOnboarding]: { isOnboarded: boolean };
   [SystemMetadataKey.FacialRecognitionState]: { lastRun?: string };
   [SystemMetadataKey.License]: { licenseKey: string; activationKey: string; activatedAt: Date };

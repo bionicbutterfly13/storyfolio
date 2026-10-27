@@ -89,6 +89,10 @@ export const getSearchTypeTitle = (type: string) => {
     case 'ocr': {
       return $t('ocr');
     }
+    // fork: page text
+    case 'pageText': {
+      return $t('page_text');
+    }
     default: {
       return;
     }
@@ -109,6 +113,10 @@ export const getSearchTypePlaceholder = (type: string) => {
     }
     case 'ocr': {
       return $t('search_by_ocr_example');
+    }
+    // fork: page text
+    case 'pageText': {
+      return $t('search_by_page_text_example');
     }
     case 'smart': {
       return $t('search_by_context_example');

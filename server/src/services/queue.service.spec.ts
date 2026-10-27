@@ -23,7 +23,7 @@ describe(QueueService.name, () => {
     it('should update concurrency', () => {
       sut.onConfigUpdate({ newConfig: defaults, oldConfig: {} as SystemConfig });
 
-      expect(mocks.job.setConcurrency).toHaveBeenCalledTimes(19);
+      expect(mocks.job.setConcurrency).toHaveBeenCalledTimes(20); // fork: page text
       expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(5, QueueName.FacialRecognition, 1);
       expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(7, QueueName.DuplicateDetection, 1);
       expect(mocks.job.setConcurrency).toHaveBeenNthCalledWith(8, QueueName.BackgroundTask, 5);
@@ -76,6 +76,7 @@ describe(QueueService.name, () => {
         [QueueName.Notification]: expected,
         [QueueName.BackupDatabase]: expected,
         [QueueName.Ocr]: expected,
+        [QueueName.DescriptionEmbedding]: expected, // fork: page text
         [QueueName.Workflow]: expected,
         [QueueName.IntegrityCheck]: expected,
         [QueueName.Editor]: expected,
@@ -144,6 +145,19 @@ describe(QueueService.name, () => {
       await sut.runCommandLegacy(QueueName.SmartSearch, { command: QueueCommand.Start, force: false });
 
       expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.SmartSearchQueueAll, data: { force: false } });
+    });
+
+    // fork: page text
+    it('should start description embedding and configure its concurrency', async () => {
+      mocks.job.isActive.mockResolvedValue(false);
+      mocks.job.getJobCounts.mockResolvedValue(factory.queueStatistics());
+      await sut.runCommandLegacy(QueueName.DescriptionEmbedding, { command: QueueCommand.Start, force: true });
+      expect(mocks.job.queue).toHaveBeenCalledWith({
+        name: JobName.DescriptionEmbeddingQueueAll,
+        data: { force: true },
+      });
+      sut.onConfigUpdate({ newConfig: defaults, oldConfig: {} as SystemConfig });
+      expect(mocks.job.setConcurrency).toHaveBeenCalledWith(QueueName.DescriptionEmbedding, 1);
     });
 
     it('should handle a start metadata extraction command', async () => {

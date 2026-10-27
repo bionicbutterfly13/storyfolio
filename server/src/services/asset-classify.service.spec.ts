@@ -7,7 +7,12 @@ import { join } from 'node:path';
 import type { UploadFile } from 'src/types.js';
 import { AssetType, AssetVisibility } from 'src/enum.js';
 import { AssetClassifyService } from 'src/services/asset-classify.service.js';
-import { AssetUploadClassification, AssetUploadMatchSource } from 'src/utils/asset-classify.js';
+import {
+  AssetUploadClassification,
+  AssetUploadMatchSource,
+  loadImageSignature,
+  thumbhashFromSignature,
+} from 'src/utils/asset-classify.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
 import { ClassifyFixtures, makeClassifyFixtures } from 'test/fixtures/classify-fixtures.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
@@ -211,6 +216,44 @@ describe(AssetClassifyService.name, { timeout: 300_000 }, () => {
 
     const result = await sut.classifyUpload(auth, {}, upload('original'));
     expect(result).toMatchObject({ classification: AssetUploadClassification.LargerOther, canReplace: false });
+  });
+
+  // fork: rotation — replacement cannot transform existing face boxes or crop coordinates.
+  it.each([
+    ['rotated90', 270],
+    ['rotated180', 180],
+  ] as const)('larger_other: larger camera original %s requires review', async (name, matchedRotation) => {
+    libraryHas(
+      row({ originalPath: paths.downscaled, width: 600, height: 450, fileSizeInByte: fixtures.downscaled.length }),
+    );
+    mocks.metadata.readTags.mockResolvedValue(camera);
+    expect(fixtures[name].length).toBeGreaterThan(fixtures.downscaled.length);
+
+    expect(await sut.classifyUpload(auth, {}, upload(name))).toMatchObject({
+      classification: AssetUploadClassification.LargerOther,
+      assetId,
+      matchedRotation,
+      isOriginalLike: true,
+      canReplace: true,
+    });
+  });
+
+  it.each([
+    ['rotated90', 270],
+    ['rotated180', 180],
+  ] as const)('thumbhash alone finds %s and skips the same-size copy', async (name, matchedRotation) => {
+    const thumbhash = await thumbhashFromSignature(await loadImageSignature(fixtures.original));
+    mocks.asset.getClassifyThumbhashes.mockResolvedValue([{ id: assetId, thumbhash, width: 1200, height: 900 }]);
+    mocks.asset.getClassifyCandidates.mockImplementation((_scope, ids) =>
+      Promise.resolve(ids.includes(assetId) ? [row()] : []),
+    );
+
+    expect(await sut.classifyUpload(auth, {}, upload(name))).toMatchObject({
+      classification: AssetUploadClassification.SmallerOrSame,
+      assetId,
+      matchedBy: AssetUploadMatchSource.Visual,
+      matchedRotation,
+    });
   });
 
   it.each(['cropped', 'colorEdited'] as const)('edited: %s copy', async (name) => {

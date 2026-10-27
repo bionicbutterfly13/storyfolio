@@ -131,6 +131,7 @@ const ServerConfigSchema = z
 
 const ServerFeaturesSchema = z
   .object({
+    textEmbedding: z.boolean().describe('Whether description semantic search is enabled'), // fork: page text
     smartSearch: z.boolean().describe('Whether smart search is enabled'),
     duplicateDetection: z.boolean().describe('Whether duplicate detection is enabled'),
     configFile: z.boolean().describe('Whether config file is available'),

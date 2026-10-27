@@ -8,7 +8,8 @@
 
   let queryType = $derived(searchManager.filter.queryType);
 
-  const setType = (type: 'smart' | 'metadata' | 'description' | 'fullPath' | 'ocr') => {
+  // fork: page text
+  const setType = (type: 'smart' | 'metadata' | 'description' | 'fullPath' | 'ocr' | 'pageText') => {
     searchManager.setQueryType(type);
   };
 </script>
@@ -34,6 +35,12 @@
       {#if featureFlagsManager.value.ocr}
         <SearchButton checked active={queryType === 'ocr'} onclick={() => setType('ocr')}>
           {getSearchTypeTitle('ocr')}
+        </SearchButton>
+      {/if}
+      <!-- fork: page text -->
+      {#if featureFlagsManager.value.textEmbedding}
+        <SearchButton checked active={queryType === 'pageText'} onclick={() => setType('pageText')}>
+          {getSearchTypeTitle('pageText')}
         </SearchButton>
       {/if}
     </div>

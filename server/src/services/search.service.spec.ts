@@ -1,13 +1,15 @@
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { beforeEach, vitest } from 'vitest';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
+import { defaults } from 'src/dtos/config.dto.js'; // fork: page text
 import { SearchSuggestionType } from 'src/dtos/search.dto.js';
-import { AssetVisibility } from 'src/enum.js';
+import { AssetVisibility, SystemMetadataKey } from 'src/enum.js'; // fork: page text
 import { SearchService } from 'src/services/search.service.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
+import { PartnerFactory } from 'test/factories/partner.factory.js'; // fork: page text
 import { authStub } from 'test/fixtures/auth.stub.js';
-import { getForAsset } from 'test/mappers.js';
+import { getForAsset, getForPartner } from 'test/mappers.js'; // fork: page text
 import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -292,6 +294,112 @@ describe(SearchService.name, () => {
         sut.searchMetadata(auth, { size: 250, filter: { or: [{ albumIds: { any: [albumId] } }] } }),
       ).resolves.toBeDefined();
       expect(mocks.search.searchMetadataV3).toHaveBeenCalled();
+    });
+  });
+
+  // fork: page text
+  describe('searchDescriptionSemantic', () => {
+    const dto = { size: 100, query: 'notebook thoughts' };
+    let model: { modelId: string; dimension: number } | null;
+    beforeEach(() => {
+      const config = structuredClone(defaults);
+      config.machineLearning.textEmbedding.enabled = true;
+      vi.spyOn(sut, 'getConfig').mockResolvedValue(config);
+      model = { modelId: 'local-model', dimension: 3 };
+      mocks.systemMetadata.get.mockImplementation((key) =>
+        Promise.resolve(key === SystemMetadataKey.DescriptionEmbeddingModel ? model : null),
+      );
+      mocks.textEmbedding.embed.mockResolvedValue('[1,2,3]');
+      mocks.descriptionSearch.search.mockResolvedValue({ items: [], hasNextPage: false });
+    });
+
+    it('rejects searches when disabled', async () => {
+      vi.mocked(sut.getConfig).mockResolvedValue(structuredClone(defaults));
+      await expect(sut.searchDescriptionSemantic(authStub.user1, dto)).rejects.toThrow('Text embedding is not enabled');
+      expect(mocks.textEmbedding.embed).not.toHaveBeenCalled();
+    });
+
+    it('requires an initialized model', async () => {
+      model = null;
+      await expect(sut.searchDescriptionSemantic(authStub.user1, dto)).rejects.toThrow(
+        'Text embedding model is not initialized',
+      );
+      expect(mocks.textEmbedding.embed).not.toHaveBeenCalled();
+    });
+
+    it('searches with the owner scope and defaults to excluding locked assets', async () => {
+      const result = await sut.searchDescriptionSemantic(authStub.user1, dto);
+      expect(mocks.textEmbedding.embed).toHaveBeenCalledWith('http://immich-text-embedding:80', dto.query);
+      expect(mocks.descriptionSearch.search).toHaveBeenCalledWith(
+        { page: 1, size: 100 },
+        {
+          ...dto,
+          embedding: '[1,2,3]',
+          userIds: [authStub.user1.user.id],
+          viewingUserId: authStub.user1.user.id,
+          visibility: 'not-locked',
+        },
+      );
+      expect(result.assets.nextPage).toBeNull();
+    });
+
+    it('maps assets and pagination', async () => {
+      const asset = AssetFactory.create();
+      mocks.descriptionSearch.search.mockResolvedValue({
+        items: [{ ...getForAsset(asset), exifInfo: undefined, faces: undefined }],
+        hasNextPage: true,
+      });
+      const result = await sut.searchDescriptionSemantic(authStub.user1, { ...dto, page: 2, size: 1 });
+      expect(result.assets.items).toEqual([mapAsset(getForAsset(asset), { auth: authStub.user1 })]);
+      expect(result.assets.nextPage).toBe('3');
+      expect(mocks.descriptionSearch.search).toHaveBeenCalledWith({ page: 2, size: 1 }, expect.any(Object));
+    });
+
+    it('caches query vectors per model and invalidates them when the model id changes', async () => {
+      await sut.searchDescriptionSemantic(authStub.user1, dto);
+      await sut.searchDescriptionSemantic(authStub.user1, dto);
+      expect(mocks.textEmbedding.embed).toHaveBeenCalledTimes(1);
+      model = { modelId: 'new-model', dimension: 3 };
+      await sut.searchDescriptionSemantic(authStub.user1, dto);
+      expect(mocks.textEmbedding.embed).toHaveBeenCalledTimes(2);
+    });
+
+    // fork: page text
+    it('does not take the dimension lock for a search (same as smart search)', async () => {
+      await sut.searchDescriptionSemantic(authStub.user1, dto);
+      expect(mocks.database.withLock).not.toHaveBeenCalled();
+      expect(mocks.descriptionSearch.search).toHaveBeenCalledOnce();
+    });
+
+    it('requires elevated permission for locked searches before embedding', async () => {
+      await expect(
+        sut.searchDescriptionSemantic(authStub.user1, { ...dto, visibility: AssetVisibility.Locked }),
+      ).rejects.toThrow();
+      expect(mocks.textEmbedding.embed).not.toHaveBeenCalled();
+      expect(mocks.descriptionSearch.search).not.toHaveBeenCalled();
+    });
+
+    // fork: page text
+    it('includes timeline partners for normal searches but only the owner for locked searches', async () => {
+      const auth = AuthFactory.from().session({ hasElevatedPermission: true }).build();
+      const partner = PartnerFactory.create({ sharedWithId: auth.user.id, inTimeline: true });
+      mocks.partner.getAll.mockResolvedValue([getForPartner(partner)]); // fork: page text
+      await sut.searchDescriptionSemantic(auth, dto);
+      expect(mocks.descriptionSearch.search).toHaveBeenLastCalledWith(
+        expect.any(Object),
+        expect.objectContaining({
+          userIds: [auth.user.id, partner.sharedById],
+          visibility: undefined,
+        }),
+      );
+      await sut.searchDescriptionSemantic(auth, { ...dto, visibility: AssetVisibility.Locked });
+      expect(mocks.descriptionSearch.search).toHaveBeenLastCalledWith(
+        expect.any(Object),
+        expect.objectContaining({
+          userIds: [auth.user.id],
+          visibility: AssetVisibility.Locked,
+        }),
+      );
     });
   });
 

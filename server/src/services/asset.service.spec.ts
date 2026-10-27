@@ -199,12 +199,33 @@ describe(AssetService.name, () => {
 
       await sut.update(authStub.admin, asset.id, { description: 'Test description' });
 
+      // fork: page text
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.DescriptionEmbedding, data: { id: asset.id } });
+
       expect(mocks.asset.upsertExif).toHaveBeenCalledWith(
         expect.objectContaining({
           exif: { assetId: asset.id, description: 'Test description', lockedProperties: ['description'] },
           lockedPropertiesBehavior: 'append',
         }),
       );
+    });
+
+    // fork: page text
+    it('queues description deletion when clearing text while embeddings are disabled', async () => {
+      const asset = AssetFactory.create();
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+      mocks.asset.getById.mockResolvedValue(getForAsset(asset));
+      mocks.asset.update.mockResolvedValue(getForAsset(asset));
+      await sut.update(authStub.admin, asset.id, { description: '' });
+      expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.DescriptionEmbedding, data: { id: asset.id } });
+    });
+
+    // fork: page text
+    it('queues each description after a bulk description edit while embeddings are disabled', async () => {
+      const asset = AssetFactory.create();
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([asset.id]));
+      await sut.updateAll(authStub.admin, { ids: [asset.id], description: '' });
+      expect(mocks.job.queueAll).toHaveBeenCalledWith([{ name: JobName.DescriptionEmbedding, data: { id: asset.id } }]);
     });
 
     it('should update the exif rating', async () => {

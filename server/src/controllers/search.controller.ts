@@ -5,6 +5,7 @@ import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { AssetResponseDto } from 'src/dtos/asset-response.dto.js';
 import { PersonResponseDto } from 'src/dtos/person.dto.js';
 import {
+  DescriptionSemanticSearchDto, // fork: page text
   LargeAssetSearchDto,
   MetadataSearchDto,
   PlacesResponseDto,
@@ -89,6 +90,23 @@ export class SearchController {
   })
   searchSmart(@Auth() auth: AuthDto, @Body() dto: SmartSearchDto): Promise<SearchResponseDto> {
     return this.service.searchSmart(auth, dto);
+  }
+
+  // fork: page text - method name is the OpenAPI operationId.
+  @Post('description-semantic')
+  @Authenticated({ permission: Permission.AssetRead })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Search page descriptions semantically',
+    description: 'Semantic search over asset descriptions (notebook page text) using the configured text embedding service.',
+    operationId: 'searchDescriptionSemantic',
+    history: new HistoryBuilder().added('v3.3.5').alpha('v3.3.5'),
+  }) // fork: page text
+  searchDescriptionSemantic(
+    @Auth() auth: AuthDto,
+    @Body() dto: DescriptionSemanticSearchDto,
+  ): Promise<SearchResponseDto> {
+    return this.service.searchDescriptionSemantic(auth, dto);
   }
 
   @Get('explore')

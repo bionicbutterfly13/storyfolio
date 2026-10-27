@@ -120,9 +120,12 @@ export class DatabaseService extends BaseService {
           preparation.push(this.databaseRepository.vacuum({ analyze: true }));
         }
       }
+      // fork: page text - the description table is introduced by migrations on existing installations.
+      await this.databaseRepository.reindexVectorsIfNeeded([VectorIndex.Description]);
       preparation.push(
         this.databaseRepository.prewarm(VectorIndex.Clip),
         this.databaseRepository.prewarm(VectorIndex.Face),
+        this.databaseRepository.prewarm(VectorIndex.Description), // fork: page text
       );
       await Promise.all(preparation);
     });

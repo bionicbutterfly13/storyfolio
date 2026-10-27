@@ -193,6 +193,7 @@ const AdminConfigSchemaWithVisibility = z
         library: AdminConfigJobSettingsSchema,
         notifications: AdminConfigJobSettingsSchema,
         ocr: AdminConfigJobSettingsSchema,
+        descriptionEmbedding: AdminConfigJobSettingsSchema, // fork: page text
         workflow: AdminConfigJobSettingsSchema,
         editor: AdminConfigJobSettingsSchema,
         integrityCheck: AdminConfigJobSettingsSchema,
@@ -215,6 +216,8 @@ const AdminConfigSchemaWithVisibility = z
             interval: z.int(),
           })
           .meta({ id: 'AdminConfigMachineLearningAvailabilityChecksDto' }),
+        // fork: page text
+        textEmbedding: z.object({ enabled: configBool, url: z.string() }).meta({ id: 'AdminConfigTextEmbeddingDto' }),
         clip: AdminConfigMachineLearningModelSchema.meta({ id: 'AdminConfigClipDto' }),
         duplicateDetection: AdminConfigMachineLearningTaskSchema.extend({
           maxDistance: z
@@ -608,6 +611,7 @@ export const defaults = Object.freeze<SystemConfig>({
     library: { concurrency: 5 },
     notifications: { concurrency: 5 },
     ocr: { concurrency: 1 },
+    descriptionEmbedding: { concurrency: 1 }, // fork: page text
     workflow: { concurrency: 5 },
     editor: { concurrency: 2 },
     integrityCheck: { concurrency: 1 },
@@ -618,6 +622,7 @@ export const defaults = Object.freeze<SystemConfig>({
   },
   machineLearning: {
     enabled: process.env.IMMICH_MACHINE_LEARNING_ENABLED !== 'false',
+    textEmbedding: { enabled: false, url: 'http://immich-text-embedding:80' }, // fork: page text
     urls: [process.env.IMMICH_MACHINE_LEARNING_URL || 'http://immich-machine-learning:3003'],
     availabilityChecks: {
       enabled: true,

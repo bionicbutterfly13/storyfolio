@@ -5,14 +5,17 @@ import {
   AssetUploadClassification,
   CLASSIFY_THRESHOLDS,
   ImageSignature,
+  compareFrames,
   compareImages,
   compareVideos,
   decideClassification,
+  frameRotations,
   getEditorSoftware,
   getFileNameStem,
   isOriginalLike,
   loadImageSignature,
   ncc,
+  rotateSignature,
   signatureFromThumbhash,
   thumbhashFromSignature,
   thumbhashSimilarity,
@@ -185,10 +188,20 @@ describe('asset-classify', () => {
     beforeAll(async () => {
       fixtures = await makeClassifyFixtures();
       library = await loadImageSignature(fixtures.original);
+      // fork: rotation — opt-in measurements from the exact signatures exercised by this eval.
+      if (process.env.CLASSIFY_MEASURE === '1') {
+        for (const name of ['rotated90', 'rotated180', 'unrelated', 'burst'] as const) {
+          const candidate = await sig(name);
+          const frames = frameRotations(candidate, library, CLASSIFY_THRESHOLDS.sameFrameAspectTolerance)
+            .map((rotation) => ({ rotation, ...compareFrames(rotateSignature(candidate, rotation), library) }))
+            .toSorted((a, b) => b.ncc - a.ncc);
+          console.info('rotation eval', name, JSON.stringify(frames[0]));
+        }
+      }
     }, 300_000);
 
     it('exact copy: same', async () => {
-      expect(compareImages(await sig('original'), library)?.relation).toBe('same');
+      expect(compareImages(await sig('original'), library)).toMatchObject({ relation: 'same', matchedRotation: 0 });
     });
 
     it('downscaled copy: same', async () => {
@@ -199,6 +212,30 @@ describe('asset-classify', () => {
 
     it('upscaled copy: same', async () => {
       expect(compareImages(await sig('upscaled'), library)?.relation).toBe('same');
+    });
+
+    // fork: rotation — report the clockwise correction applied to the candidate.
+    it.each([
+      ['rotated90', 270],
+      ['rotated180', 180],
+    ] as const)('%s: same with rotation %s', async (name, matchedRotation) => {
+      expect(compareImages(await sig(name), library)).toMatchObject({ relation: 'same', matchedRotation });
+    });
+
+    it('pixel-rotated 270 degree copy: same with rotation 90', async () => {
+      const rotated = await sharp(fixtures.original).rotate(270).jpeg({ quality: 92 }).toBuffer();
+      expect(compareImages(await loadImageSignature(rotated), library)).toMatchObject({
+        relation: 'same',
+        matchedRotation: 90,
+      });
+    });
+
+    it('rotated colour edit: edited with rotation 270', async () => {
+      const rotated = await sharp(fixtures.colorEdited).rotate(90).jpeg({ quality: 92 }).toBuffer();
+      expect(compareImages(await loadImageSignature(rotated), library)).toMatchObject({
+        relation: 'edited',
+        matchedRotation: 270,
+      });
     });
 
     it.each(['cropped', 'colorEdited', 'croppedColorEdited', 'grayscale'] as const)('%s: edited', async (name) => {
@@ -214,7 +251,7 @@ describe('asset-classify', () => {
     });
 
     it('burst-like near miss (camera moved, subject moved) is never "same"', async () => {
-      expect(compareImages(await sig('burst'), library)?.relation).not.toBe('same');
+      expect(compareImages(await sig('burst'), library)).toBeNull();
     });
 
     it('rotated EXIF orientation is honoured', async () => {
@@ -222,6 +259,7 @@ describe('asset-classify', () => {
       const rotated = await sharp(fixtures.original).rotate(270).withMetadata({ orientation: 6 }).jpeg().toBuffer();
       const result = compareImages(await loadImageSignature(rotated), library);
       expect(result?.relation).toBe('same');
+      expect(result).toMatchObject({ matchedRotation: 0 });
     });
 
     it('thumbhash pre-filter keeps copies and edits of the same frame', async () => {

@@ -38,6 +38,8 @@
     getTagById,
     type MetadataSearchDto,
     searchAssets,
+    // fork: page text
+    searchDescriptionSemantic,
     searchSmart,
     type SmartSearchDto,
   } from '@immich/sdk';
@@ -61,7 +63,8 @@
   let scrollY = $state(0);
   let scrollYHistory = 0;
 
-  type SearchTerms = MetadataSearchDto & Pick<SmartSearchDto, 'query' | 'queryAssetId'>;
+  // fork: page text
+  type SearchTerms = MetadataSearchDto & Pick<SmartSearchDto, 'query' | 'queryAssetId'> & { pageText?: string };
   let searchQuery = $derived(page.url.searchParams.get(QueryParameter.QUERY));
   let smartSearchEnabled = $derived(featureFlagsManager.value.smartSearch);
   let terms = $derived<SearchTerms>(searchQuery ? JSON.parse(searchQuery) : {});
@@ -139,12 +142,18 @@
     };
 
     try {
+      // fork: page text
+      const { pageText, ...otherFilters } = searchDto;
       const { albums, assets } =
-        ('query' in searchDto || 'queryAssetId' in searchDto) && smartSearchEnabled
-          ? await searchSmart({
-              smartSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, language: $lang },
+        pageText !== undefined
+          ? await searchDescriptionSemantic({
+              descriptionSemanticSearchDto: { visibility: AssetVisibility.Timeline, ...otherFilters, query: pageText },
             })
-          : await searchAssets({ metadataSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto } });
+          : ('query' in searchDto || 'queryAssetId' in searchDto) && smartSearchEnabled
+            ? await searchSmart({
+                smartSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, language: $lang },
+              })
+            : await searchAssets({ metadataSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto } });
 
       searchResultAlbums.push(...albums.items);
       searchResultAssets.push(...assets.items);
@@ -191,6 +200,8 @@
       description: $t('description'),
       queryAssetId: $t('query_asset_id'),
       ocr: $t('ocr'),
+      // fork: page text
+      pageText: $t('page_text'),
     };
     return keyMap[key] || key;
   }

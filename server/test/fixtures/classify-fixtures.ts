@@ -80,6 +80,9 @@ export type ClassifyFixtures = Record<
   | 'colorEdited'
   | 'croppedColorEdited'
   | 'grayscale'
+  // fork: rotation — pixel-rotated copies, without EXIF orientation.
+  | 'rotated90'
+  | 'rotated180'
   | 'burst'
   | 'unrelated',
   Buffer
@@ -103,7 +106,22 @@ export const makeClassifyFixtures = async (): Promise<ClassifyFixtures> => {
     .jpeg()
     .toBuffer();
   const grayscale = await sharp(original).grayscale().jpeg().toBuffer();
+  // fork: rotation
+  const rotated90 = await sharp(original).rotate(90).jpeg({ quality: 92 }).toBuffer();
+  const rotated180 = await sharp(original).rotate(180).jpeg({ quality: 92 }).toBuffer();
   const burst = await renderScene(1, 1200, 900, { shift: 0.04, moveShape: true }).jpeg({ quality: 92 }).toBuffer();
   const unrelated = await renderScene(2, 1200, 900).jpeg({ quality: 92 }).toBuffer();
-  return { original, downscaled, upscaled, cropped, colorEdited, croppedColorEdited, grayscale, burst, unrelated };
+  return {
+    original,
+    downscaled,
+    upscaled,
+    cropped,
+    colorEdited,
+    croppedColorEdited,
+    grayscale,
+    rotated90,
+    rotated180,
+    burst,
+    unrelated,
+  };
 };

@@ -21,6 +21,7 @@ import { ConfigRepository } from 'src/repositories/config.repository.js';
 import { CronRepository } from 'src/repositories/cron.repository.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
+import { DescriptionSearchRepository } from 'src/repositories/description-search.repository.js'; // fork: page text
 import { DownloadRepository } from 'src/repositories/download.repository.js';
 import { DuplicateRepository } from 'src/repositories/duplicate.repository.js';
 import { EmailRepository } from 'src/repositories/email.repository.js';
@@ -55,6 +56,7 @@ import { SyncRepository } from 'src/repositories/sync.repository.js';
 import { SystemMetadataRepository } from 'src/repositories/system-metadata.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
 import { TelemetryRepository } from 'src/repositories/telemetry.repository.js';
+import { TextEmbeddingRepository } from 'src/repositories/text-embedding.repository.js'; // fork: page text
 import { TrashRepository } from 'src/repositories/trash.repository.js';
 import { UserRepository } from 'src/repositories/user.repository.js';
 import { VersionHistoryRepository } from 'src/repositories/version-history.repository.js';
@@ -90,6 +92,8 @@ export const BASE_SERVICE_DEPENDENCIES = [
   CronRepository,
   CryptoRepository,
   DatabaseRepository,
+  DescriptionSearchRepository, // fork: page text
+  TextEmbeddingRepository, // fork: page text
   DownloadRepository,
   DuplicateRepository,
   EmailRepository,
@@ -153,6 +157,8 @@ export class BaseService {
     protected cronRepository: CronRepository,
     protected cryptoRepository: CryptoRepository,
     protected databaseRepository: DatabaseRepository,
+    protected descriptionSearchRepository: DescriptionSearchRepository, // fork: page text
+    protected textEmbeddingRepository: TextEmbeddingRepository, // fork: page text
     protected downloadRepository: DownloadRepository,
     protected duplicateRepository: DuplicateRepository,
     protected emailRepository: EmailRepository,
@@ -225,6 +231,8 @@ export class BaseService {
       ctx.cronRepository,
       ctx.cryptoRepository,
       ctx.databaseRepository,
+      ctx.descriptionSearchRepository, // fork: page text
+      ctx.textEmbeddingRepository, // fork: page text
       ctx.downloadRepository,
       ctx.duplicateRepository,
       ctx.emailRepository,

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import type { ArgOf } from 'src/repositories/event.repository.js'; // fork: page text
 import type { JobItem } from 'src/types.js';
 import { OnEvent } from 'src/decorators.js';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
@@ -96,6 +97,12 @@ export class JobService extends BaseService {
     } finally {
       await this.eventRepository.emit('JobComplete', queueName, job);
     }
+  }
+
+  // fork: page text - metadata extraction returns void; use its completion event for all sources.
+  @OnEvent({ name: 'AssetMetadataExtracted' })
+  async onAssetMetadataExtracted({ assetId }: ArgOf<'AssetMetadataExtracted'>) {
+    await this.jobRepository.queue({ name: JobName.DescriptionEmbedding, data: { id: assetId } });
   }
 
   /**

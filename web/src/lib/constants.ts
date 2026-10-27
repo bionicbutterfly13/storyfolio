@@ -97,6 +97,8 @@ export enum QueryType {
   DESCRIPTION = 'description',
   FULL_PATH = 'fullPath',
   OCR = 'ocr',
+  // fork: page text
+  PAGE_TEXT = 'pageText',
 }
 
 export const validQueryTypes = new Set([
@@ -105,6 +107,8 @@ export const validQueryTypes = new Set([
   QueryType.DESCRIPTION,
   QueryType.FULL_PATH,
   QueryType.OCR,
+  // fork: page text
+  QueryType.PAGE_TEXT,
 ]);
 
 export const locales = [

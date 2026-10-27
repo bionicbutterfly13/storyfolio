@@ -64,7 +64,9 @@ export type SearchLocationFilter = {
 export type SearchFilter = {
   query: string;
   ocr?: string;
-  queryType: 'smart' | 'metadata' | 'description' | 'fullPath' | 'ocr';
+  // fork: page text
+  pageText?: string;
+  queryType: 'smart' | 'metadata' | 'description' | 'fullPath' | 'ocr' | 'pageText';
   personIds: SvelteSet<string>;
   tagIds: SvelteSet<string> | null;
   location: SearchLocationFilter;

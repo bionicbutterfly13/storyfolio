@@ -266,13 +266,33 @@ describe(DatabaseService.name, () => {
       it(`should reindex ${extension} indices if needed`, async () => {
         await expect(sut.onBootstrap()).resolves.toBeUndefined();
 
-        expect(mocks.database.reindexVectorsIfNeeded).toHaveBeenCalledExactlyOnceWith([
+        // fork: page text - retain extension conversion before migrations, then check the new table.
+        expect(mocks.database.reindexVectorsIfNeeded).toHaveBeenNthCalledWith(1, [
           VectorIndex.Clip,
           VectorIndex.Face,
         ]);
-        expect(mocks.database.reindexVectorsIfNeeded).toHaveBeenCalledTimes(1);
+        expect(mocks.database.reindexVectorsIfNeeded).toHaveBeenNthCalledWith(2, [VectorIndex.Description]);
+        expect(mocks.database.reindexVectorsIfNeeded).toHaveBeenCalledTimes(2);
         expect(mocks.database.runMigrations).toHaveBeenCalledTimes(1);
+        const migrationOrder = mocks.database.runMigrations.mock.invocationCallOrder[0];
+        const descriptionReindexOrder = mocks.database.reindexVectorsIfNeeded.mock.invocationCallOrder[1];
+        expect(descriptionReindexOrder).toBeGreaterThan(migrationOrder);
+        expect(mocks.database.prewarm).toHaveBeenCalledTimes(3);
+        expect(mocks.database.prewarm).toHaveBeenCalledWith(VectorIndex.Description);
+        for (const order of mocks.database.prewarm.mock.invocationCallOrder) {
+          expect(order).toBeGreaterThan(descriptionReindexOrder);
+        }
         expect(mocks.logger.fatal).not.toHaveBeenCalled();
+      });
+
+      // fork: page text
+      it('should not check or prewarm description vectors when migrations fail', async () => {
+        mocks.database.runMigrations.mockRejectedValue(new Error('Migration failed'));
+
+        await expect(sut.onBootstrap()).rejects.toThrow('Migration failed');
+
+        expect(mocks.database.reindexVectorsIfNeeded).not.toHaveBeenCalledWith([VectorIndex.Description]);
+        expect(mocks.database.prewarm).not.toHaveBeenCalled();
       });
 
       it(`should throw an error if reindexing fails`, async () => {

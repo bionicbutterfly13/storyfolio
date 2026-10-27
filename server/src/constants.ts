@@ -5,6 +5,7 @@ import {
   ApiTag,
   AudioCodec,
   DatabaseExtension,
+  DatabaseLock, // fork: page text
   ExifOrientation,
   TranscodeHardwareAcceleration,
   VectorIndex,
@@ -39,6 +40,13 @@ export const VECTOR_EXTENSIONS = [DatabaseExtension.VectorChord, DatabaseExtensi
 export const VECTOR_INDEX_TABLES = {
   [VectorIndex.Clip]: 'smart_search',
   [VectorIndex.Face]: 'face_search',
+  [VectorIndex.Description]: 'description_search', // fork: page text
+} as const;
+
+// fork: page text - callers own dimension locks across model checks and dimension changes.
+export const VECTOR_INDEX_DIMENSION_LOCKS = {
+  [VectorIndex.Clip]: DatabaseLock.CLIPDimSize,
+  [VectorIndex.Description]: DatabaseLock.DescriptionDimSize,
 } as const;
 
 export const VECTORCHORD_LIST_SLACK_FACTOR = 1.2;

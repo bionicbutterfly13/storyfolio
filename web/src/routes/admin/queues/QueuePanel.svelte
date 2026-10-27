@@ -75,6 +75,12 @@
       missingText: $t('missing'),
       disabled: !featureFlags.ocr,
     },
+    // fork: page text
+    [QueueName.DescriptionEmbedding]: {
+      allText: $t('all'),
+      missingText: $t('missing'),
+      disabled: !featureFlags.textEmbedding,
+    },
     [QueueName.VideoConversion]: {
       allText: $t('all'),
       missingText: $t('missing'),

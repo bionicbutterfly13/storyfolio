@@ -52,6 +52,8 @@ import { AssetOcrTable } from 'src/schema/tables/asset-ocr.table.js';
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { ClusterGroupRequestTable } from 'src/schema/tables/cluster-group-request.table.js';
 import { ClusterGroupTable } from 'src/schema/tables/cluster-group.table.js';
+// fork: page text
+import { DescriptionSearchTable } from 'src/schema/tables/description-search.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
 import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
@@ -127,6 +129,8 @@ export class ImmichDatabase {
     AssetExifTable,
     ClusterGroupTable,
     ClusterGroupRequestTable,
+    // fork: page text
+    DescriptionSearchTable,
     FaceSearchTable,
     GeodataPlacesTable,
     IntegrityReportTable,
@@ -285,6 +289,8 @@ export interface DB {
   shared_link_asset: SharedLinkAssetTable;
 
   smart_search: SmartSearchTable;
+  // fork: page text
+  description_search: DescriptionSearchTable;
 
   stack: StackTable;
   stack_audit: StackAuditTable;

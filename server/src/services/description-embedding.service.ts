@@ -1,0 +1,162 @@
+import { Injectable } from '@nestjs/common';
+import type { ArgOf } from 'src/repositories/event.repository.js';
+import type { JobOf, SystemMetadata } from 'src/types.js';
+import { OnEvent, OnJob } from 'src/decorators.js';
+import { SystemConfig } from 'src/dtos/config.dto.js';
+import { DatabaseLock, ImmichWorker, JobName, JobStatus, QueueName, SystemMetadataKey, VectorIndex } from 'src/enum.js';
+import { BaseService } from 'src/services/base.service.js';
+import { batched, isTextEmbeddingEnabled } from 'src/utils/misc.js';
+
+type ModelInfo = SystemMetadata[SystemMetadataKey.DescriptionEmbeddingModel];
+const sameModel = (a: ModelInfo | null | undefined, b: ModelInfo) =>
+  a?.modelId === b.modelId && a.dimension === b.dimension;
+
+@Injectable()
+export class DescriptionEmbeddingService extends BaseService {
+  private initialized?: { url: string; model: ModelInfo; checkedAt: number };
+  // Re-read TEI /info at most this often so a model swapped behind the same URL is noticed.
+  private static readonly MODEL_RECHECK_MS = 60_000;
+
+  @OnEvent({ name: 'ConfigInit', workers: [ImmichWorker.Microservices] })
+  async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
+    await this.init(newConfig);
+  }
+
+  @OnEvent({ name: 'ConfigUpdate', workers: [ImmichWorker.Microservices], server: true })
+  async onConfigUpdate({ oldConfig, newConfig }: ArgOf<'ConfigUpdate'>) {
+    await this.init(newConfig, oldConfig);
+  }
+
+  private async init(newConfig: SystemConfig, oldConfig?: SystemConfig) {
+    this.initialized = undefined;
+    if (!isTextEmbeddingEnabled(newConfig.machineLearning)) {
+      return;
+    }
+
+    try {
+      await this.ensureModelInitialized(newConfig);
+    } catch (error) {
+      this.initialized = undefined;
+      this.logger.warn('Unable to initialize description embedding model', error);
+    }
+
+    if (oldConfig && !isTextEmbeddingEnabled(oldConfig.machineLearning)) {
+      try {
+        await this.jobRepository.queue({ name: JobName.DescriptionEmbeddingQueueAll, data: { force: true } });
+      } catch (error) {
+        this.logger.warn('Unable to queue description embeddings after enabling the feature', error);
+      }
+    }
+  }
+
+  private isCacheFresh(url: string) {
+    return (
+      this.initialized?.url === url &&
+      Date.now() - this.initialized.checkedAt < DescriptionEmbeddingService.MODEL_RECHECK_MS
+    );
+  }
+
+  private async ensureModelInitialized(config: SystemConfig): Promise<ModelInfo> {
+    const { url } = config.machineLearning.textEmbedding;
+    if (this.isCacheFresh(url)) {
+      return this.initialized!.model;
+    }
+
+    try {
+      return await this.databaseRepository.withLock(DatabaseLock.DescriptionDimSize, async () => {
+        if (this.isCacheFresh(url)) {
+          return this.initialized!.model;
+        }
+        const model = await this.textEmbeddingRepository.getInfo(url);
+        const stored = await this.systemMetadataRepository.get(SystemMetadataKey.DescriptionEmbeddingModel);
+        const dimension = await this.databaseRepository.getDimensionSize('description_search');
+        if (!sameModel(stored, model) || dimension !== model.dimension) {
+          await this.databaseRepository.setDimensionSize(model.dimension, VectorIndex.Description);
+          await this.systemMetadataRepository.set(SystemMetadataKey.DescriptionEmbeddingModel, model);
+          await this.jobRepository.queue({ name: JobName.DescriptionEmbeddingQueueAll, data: { force: true } });
+        }
+        this.initialized = { url, model, checkedAt: Date.now() };
+        return model;
+      });
+    } catch (error) {
+      this.initialized = undefined;
+      throw error;
+    }
+  }
+
+  @OnJob({ name: JobName.DescriptionEmbeddingQueueAll, queue: QueueName.DescriptionEmbedding })
+  async handleQueueAll({ force }: JobOf<JobName.DescriptionEmbeddingQueueAll>): Promise<JobStatus> {
+    const config = await this.getConfig({ withCache: false });
+    if (!isTextEmbeddingEnabled(config.machineLearning)) {
+      return JobStatus.Skipped;
+    }
+    try {
+      await this.ensureModelInitialized(config);
+    } catch (error) {
+      this.logger.warn('Unable to queue description embeddings: model initialization failed', error);
+      return JobStatus.Failed;
+    }
+
+    if (force) {
+      await this.databaseRepository.deleteAllDescriptionEmbeddings();
+    }
+    for await (const assets of batched(this.assetJobRepository.streamForDescriptionEmbedding(force))) {
+      await this.jobRepository.queueAll(assets.map(({ id }) => ({ name: JobName.DescriptionEmbedding, data: { id } })));
+    }
+    return JobStatus.Success;
+  }
+
+  @OnJob({ name: JobName.DescriptionEmbedding, queue: QueueName.DescriptionEmbedding })
+  async handleEmbed({ id }: JobOf<JobName.DescriptionEmbedding>): Promise<JobStatus> {
+    const asset = await this.assetJobRepository.getForDescriptionEmbedding(id);
+    if (!asset) {
+      return JobStatus.Failed;
+    }
+    if (!asset.description?.trim()) {
+      await this.descriptionSearchRepository.delete(id);
+      return JobStatus.Success;
+    }
+
+    const config = await this.getConfig({ withCache: true });
+    if (!isTextEmbeddingEnabled(config.machineLearning)) {
+      return JobStatus.Skipped;
+    }
+    try {
+      const model = await this.ensureModelInitialized(config);
+      const { url } = config.machineLearning.textEmbedding;
+      const embedding = await this.textEmbeddingRepository.embed(url, asset.description);
+
+      // Same pattern as SmartInfoService.handleEncodeClip: wait out an index rebuild, then re-validate the model.
+      if (this.databaseRepository.isBusy(DatabaseLock.DescriptionDimSize)) {
+        this.logger.verbose('Waiting for description embedding dimension size to be updated');
+        await this.databaseRepository.wait(DatabaseLock.DescriptionDimSize);
+      }
+      // A newer edit or clear may have landed while TEI was busy: never write a vector for stale text.
+      const latest = await this.assetJobRepository.getForDescriptionEmbedding(id);
+      if (!latest?.description?.trim()) {
+        await this.descriptionSearchRepository.delete(id);
+        return JobStatus.Skipped;
+      }
+      if (latest.description !== asset.description) {
+        return JobStatus.Skipped;
+      }
+
+      const stored = await this.systemMetadataRepository.get(SystemMetadataKey.DescriptionEmbeddingModel);
+      const latestConfig = await this.getConfig({ withCache: true });
+      if (
+        !sameModel(stored, model) ||
+        latestConfig.machineLearning.textEmbedding.url !== url ||
+        !isTextEmbeddingEnabled(latestConfig.machineLearning)
+      ) {
+        this.initialized = undefined;
+        return JobStatus.Skipped;
+      }
+
+      await this.descriptionSearchRepository.upsert(id, embedding);
+      return JobStatus.Success;
+    } catch (error) {
+      this.initialized = undefined;
+      throw error;
+    }
+  }
+}

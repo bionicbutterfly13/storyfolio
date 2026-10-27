@@ -248,6 +248,46 @@ export class AssetJobRepository {
       .stream();
   }
 
+  // fork: page text - page descriptions do not require a preview image.
+  @GenerateSql({ params: [false], stream: true }, { params: [true], stream: true })
+  streamForDescriptionEmbedding(force?: boolean) {
+    return this.db
+      .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
+      .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
+      .select('asset.id')
+      .where('asset.deletedAt', 'is', null)
+      .where('asset.visibility', '!=', AssetVisibility.Hidden)
+      .where(sql<string>`trim(asset_exif.description)`, '!=', '')
+      .$if(!force, (qb) =>
+        qb.where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('description_search')
+                .$call(vaultAssetFilter('description_search.assetId'))
+                .whereRef('description_search.assetId', '=', 'asset.id'),
+            ),
+          ),
+        ),
+      )
+      .stream();
+  }
+
+  // fork: page text
+  @GenerateSql({ params: [DummyValue.UUID] })
+  getForDescriptionEmbedding(id: string) {
+    return this.db
+      .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
+      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .$call(vaultAssetFilter('asset_exif.assetId'))
+      .select(['asset.id', 'asset_exif.description'])
+      .where('asset.id', '=', id)
+      .executeTakeFirst();
+  }
+
   @GenerateSql({ params: [DummyValue.UUID] })
   getForClipEncoding(id: string) {
     return this.db

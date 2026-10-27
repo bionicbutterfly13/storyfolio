@@ -19,6 +19,12 @@ describe(JobService.name, () => {
     expect(sut).toBeDefined();
   });
 
+  // fork: page text
+  it('queues description embedding after metadata extraction for every source', async () => {
+    await sut.onAssetMetadataExtracted({ assetId: 'asset-1', userId: 'owner-1', source: 'sidecar-write' });
+    expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.DescriptionEmbedding, data: { id: 'asset-1' } });
+  });
+
   describe('onJobRun', () => {
     it('should queue metadata extraction when sidecar discovery is skipped', async () => {
       const job: JobItem = { name: JobName.SidecarCheck, data: { id: 'asset-1', source: 'upload' } };

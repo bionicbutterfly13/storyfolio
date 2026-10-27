@@ -19,10 +19,12 @@ import {
   compareImages,
   compareVideos,
   decideClassification,
+  frameRotations,
   getFileNameStem,
   getImageDimensions,
   isOriginalLike,
   loadImageSignature,
+  rotateSignature,
   signatureFromThumbhash,
   thumbhashFromSignature,
   thumbhashSimilarity,
@@ -303,11 +305,14 @@ export class AssetClassifyService extends BaseService {
     for (const row of rows) {
       try {
         const other = await signatureFromThumbhash(row.thumbhash);
-        // the thumbhash keeps the orientation: a portrait never pre-matches a landscape
-        if (other.width >= other.height !== own.width >= own.height && other.width !== other.height) {
+        // fork: rotation — the repository ratio is already orientation-agnostic; score both frame shapes.
+        const rotations = frameRotations(own, other, t.thumbhashAspectTolerance);
+        if (rotations.length === 0) {
           continue;
         }
-        const score = thumbhashSimilarity(own, other);
+        const score = Math.max(
+          ...rotations.map((rotation) => thumbhashSimilarity(rotateSignature(own, rotation), other)),
+        );
         if (score >= t.thumbhashPrefilterNcc) {
           scored.push({ id: row.id, score });
         }
@@ -411,6 +416,8 @@ export class AssetClassifyService extends BaseService {
     const isOwner = row.ownerId === scope.ownerId;
     const classification = decideClassification({
       relation: relation.relation,
+      // fork: rotation
+      matchedRotation: relation.matchedRotation,
       isOwner,
       canReplace: this.canReplace(row, scope.ownerId),
       candidate: {
@@ -479,9 +486,12 @@ export class AssetClassifyService extends BaseService {
       [AssetUploadClassification.Exact]: 'Exact copy of a library file',
       [AssetUploadClassification.SmallerOrSame]: skipReason,
       [AssetUploadClassification.LargerOriginal]: 'Higher resolution camera original',
-      [AssetUploadClassification.LargerOther]: this.canReplace(row, auth.user.id)
-        ? 'Higher resolution, but not an original-looking file'
-        : 'Higher resolution, but the library file cannot be replaced (trash, external library or protected)',
+      // fork: rotation — explain why even a camera original needs review.
+      [AssetUploadClassification.LargerOther]: relation.matchedRotation
+        ? 'Higher resolution rotated copy; review required because replacement cannot rotate face boxes or crops'
+        : this.canReplace(row, auth.user.id)
+          ? 'Higher resolution, but not an original-looking file'
+          : 'Higher resolution, but the library file cannot be replaced (trash, external library or protected)',
       [AssetUploadClassification.Edited]: 'Edited version of a library photo or video',
       [AssetUploadClassification.New]: 'No matching photo or video',
     };
@@ -491,6 +501,8 @@ export class AssetClassifyService extends BaseService {
       classification,
       assetId: row.id,
       matchedBy,
+      // fork: rotation
+      matchedRotation: relation.matchedRotation,
       isOwner,
       canReplace: isOwner && this.canReplace(row, auth.user.id),
       isTrashed: !!row.deletedAt,

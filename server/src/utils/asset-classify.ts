@@ -77,7 +77,14 @@ export type ImageSignature = {
   luma: Float32Array;
 };
 
-export type VisualRelation = { relation: 'same' | 'edited'; similarity: number; detail: string };
+// fork: rotation — clockwise correction applied to the candidate after EXIF auto-orientation.
+export type MatchedRotation = 0 | 90 | 180 | 270;
+export type VisualRelation = {
+  relation: 'same' | 'edited';
+  similarity: number;
+  detail: string;
+  matchedRotation?: MatchedRotation;
+};
 
 export const toSignature = (width: number, height: number, rgb: Uint8Array): ImageSignature => {
   const luma = new Float32Array(width * height);
@@ -255,6 +262,47 @@ export const isSameFrame = (
   tolerance: number,
 ) => Math.abs(aspect(a) / aspect(b) - 1) <= tolerance;
 
+// fork: rotation — keep isSameFrame unchanged for video and crop semantics.
+export const frameRotations = (
+  candidate: { width: number; height: number },
+  library: { width: number; height: number },
+  tolerance: number,
+): MatchedRotation[] => {
+  const rotations: MatchedRotation[] = [];
+  if (isSameFrame(candidate, library, tolerance)) {
+    rotations.push(0, 180);
+  }
+  if (isSameFrame({ width: candidate.height, height: candidate.width }, library, tolerance)) {
+    rotations.push(90, 270);
+  }
+  return rotations;
+};
+
+/** Rotates both planes by a clockwise quarter turn, without interpolation or another decode. */
+export const rotateSignature = (signature: ImageSignature, rotation: MatchedRotation): ImageSignature => {
+  if (rotation === 0) {
+    return signature;
+  }
+  const swapped = rotation === 90 || rotation === 270;
+  const width = swapped ? signature.height : signature.width;
+  const height = swapped ? signature.width : signature.height;
+  const rgb = new Uint8Array(signature.rgb.length);
+  const luma = new Float32Array(signature.luma.length);
+  for (let y = 0; y < signature.height; y++) {
+    for (let x = 0; x < signature.width; x++) {
+      const dx = rotation === 90 ? signature.height - 1 - y : rotation === 180 ? signature.width - 1 - x : y;
+      const dy = rotation === 90 ? x : rotation === 180 ? signature.height - 1 - y : signature.width - 1 - x;
+      const source = y * signature.width + x;
+      const target = dy * width + dx;
+      luma[target] = signature.luma[source];
+      for (let channel = 0; channel < 3; channel++) {
+        rgb[target * 3 + channel] = signature.rgb[source * 3 + channel];
+      }
+    }
+  }
+  return { width, height, rgb, luma };
+};
+
 /** Frame-to-frame comparison of two signatures of (nearly) the same aspect ratio. */
 export const compareFrames = (a: ImageSignature, b: ImageSignature, size = 48) => {
   const la = grid(a, size, size);
@@ -322,24 +370,54 @@ export const findCrop = (outer: ImageSignature, inner: ImageSignature) => {
  */
 export const compareImages = (candidate: ImageSignature, library: ImageSignature): VisualRelation | null => {
   const t = CLASSIFY_THRESHOLDS;
-  if (isSameFrame(candidate, library, t.sameFrameAspectTolerance)) {
-    const frame = compareFrames(candidate, library);
+  // fork: rotation — scores must come from the same orientation; never mix NCC and colour across turns.
+  const frames = frameRotations(candidate, library, t.sameFrameAspectTolerance).map((matchedRotation) => ({
+    ...compareFrames(rotateSignature(candidate, matchedRotation), library),
+    matchedRotation,
+  }));
+  const matches: VisualRelation[] = [];
+  for (const frame of frames) {
+    const { matchedRotation } = frame;
     if (frame.std < t.minLumaStd) {
       // flat images: only colour can tell them apart
-      return frame.colorDiff <= t.sameColorDiff / 2
-        ? { relation: 'same', similarity: 1 - frame.colorDiff / 255, detail: 'flat image, same colour' }
-        : null;
+      if (frame.colorDiff <= t.sameColorDiff / 2) {
+        matches.push({
+          relation: 'same',
+          similarity: 1 - frame.colorDiff / 255,
+          detail: 'flat image, same colour',
+          matchedRotation,
+        });
+      }
+      continue;
     }
     if (frame.ncc >= t.sameNcc && frame.colorDiff <= t.sameColorDiff) {
-      return { relation: 'same', similarity: frame.ncc, detail: `frame ncc ${frame.ncc.toFixed(3)}` };
-    }
-    if (frame.ncc >= t.editedNcc) {
-      return {
+      matches.push({
+        relation: 'same',
+        similarity: frame.ncc,
+        detail: `frame ncc ${frame.ncc.toFixed(3)}`,
+        matchedRotation,
+      });
+    } else if (frame.ncc >= t.editedNcc) {
+      matches.push({
         relation: 'edited',
         similarity: frame.ncc,
         detail: `same frame, ncc ${frame.ncc.toFixed(3)}, colour diff ${frame.colorDiff.toFixed(1)}`,
-      };
+        matchedRotation,
+      });
     }
+  }
+  // A zero-turn "same" is sufficient: only matches requiring a turn must lose auto-replace eligibility.
+  const unrotatedSame = matches.find((match) => match.relation === 'same' && match.matchedRotation === 0);
+  const best =
+    unrotatedSame ??
+    matches.toSorted(
+      (a, b) => Number(b.relation === 'same') - Number(a.relation === 'same') || b.similarity - a.similarity,
+    )[0];
+  if (best) {
+    return best;
+  }
+  if (frames.length > 0 && frames.every((frame) => frame.std < t.minLumaStd)) {
+    return null;
   }
 
   // one is a crop of the other (either direction: the library may hold the crop)
@@ -351,6 +429,7 @@ export const compareImages = (candidate: ImageSignature, library: ImageSignature
       relation: 'edited',
       similarity: crop.ncc,
       detail: `crop ncc ${crop.ncc.toFixed(3)} at scale ${crop.scale.toFixed(2)}`,
+      matchedRotation: 0,
     };
   }
   return null;
@@ -393,6 +472,8 @@ export const isOriginalLike = (tags: Partial<ImmichTags>, isVideo: boolean) => {
 
 export type ClassifyMatchInput = {
   relation: 'same' | 'edited';
+  // fork: rotation — absent for metadata-only matches.
+  matchedRotation?: MatchedRotation;
   isOwner: boolean;
   canReplace: boolean;
   candidate: { pixels: number; fileSize: number; originalLike: boolean };
@@ -405,6 +486,7 @@ export type ClassifyMatchInput = {
  */
 export const decideClassification = ({
   relation,
+  matchedRotation = 0,
   isOwner,
   canReplace,
   candidate,
@@ -424,7 +506,8 @@ export const decideClassification = ({
   }
 
   const largerFile = library.fileSize === null || candidate.fileSize > library.fileSize;
-  if (libraryPixels > 0 && candidate.originalLike && largerFile && canReplace) {
+  // fork: rotation — replacement only rescales face boxes/crops; it cannot rotate their coordinates.
+  if (libraryPixels > 0 && candidate.originalLike && largerFile && canReplace && matchedRotation === 0) {
     return AssetUploadClassification.LargerOriginal;
   }
   return AssetUploadClassification.LargerOther;
