@@ -1,7 +1,9 @@
 // fork: browse order — each browse page passes the shared order (default oldest first) and offers the toggle.
 import { AssetOrder, type AssetResponseDto } from '@immich/sdk';
+import { mdiSortAlphabeticalAscending } from '@mdi/js';
 import { fireEvent, render, type RenderResult } from '@testing-library/svelte';
 import { flushSync, type Component } from 'svelte';
+import { init, register, waitLocale } from 'svelte-i18n';
 import { browseOrderManager } from '$lib/managers/browse-order-manager.svelte';
 import { TreeNode } from '$lib/utils/tree-utils';
 import { personFactory } from '@test-data/factories/person-factory';
@@ -47,15 +49,17 @@ const folderAssets = [
 ] as AssetResponseDto[];
 
 const meta = { title: 'Page' };
-const pages: Array<[string, () => RenderResult<Component>]> = [
-  ['favorites', () => render(FavoritesPage as Component, { data: { meta } })],
-  ['archive', () => render(ArchivePage as Component, { data: { meta } })],
+// Each page's timeline options exactly as they were before the fork; the fork only adds `order`.
+const pages: Array<[string, () => RenderResult<Component>, Record<string, unknown>]> = [
+  ['favorites', () => render(FavoritesPage as Component, { data: { meta } }), { isFavorite: true, withStacked: true }],
+  ['archive', () => render(ArchivePage as Component, { data: { meta } }), { visibility: 'archive' }],
   [
     'tags',
     () =>
       render(TagsPage as Component, {
         data: { meta, path: 'trip', tags: [{ id: 'tag-1', value: 'trip', name: 'trip' }] },
       }),
+    { deferInit: false, tagId: 'tag-1' },
   ],
   [
     'person',
@@ -63,20 +67,49 @@ const pages: Array<[string, () => RenderResult<Component>]> = [
       render(PersonPage as Component, {
         data: { meta, person: personFactory.build({ id: 'person-1' }), statistics: { assets: 3 } },
       }),
+    { visibility: 'timeline', personId: 'person-1', withPartners: true },
   ],
 ];
 
 const timelineOrder = (sut: RenderResult<Component>) => sut.getByTestId('timeline').dataset.order;
+const timelineOptions = (sut: RenderResult<Component>) => JSON.parse(sut.getByTestId('timeline').dataset.options!);
+const toggle = (sut: RenderResult<Component>) => sut.getByTestId('browse-order-toggle');
+const clickToggle = async (sut: RenderResult<Component>) => {
+  await fireEvent.click(toggle(sut));
+  flushSync();
+};
+
+beforeAll(async () => {
+  await init({ fallbackLocale: 'en-US' });
+  register('en-US', () => import('$i18n/en.json'));
+  await waitLocale('en-US');
+});
 
 beforeEach(() => {
   localStorage.clear();
   browseOrderManager.reload();
 });
 
-describe.each(pages)('%s page', (_, mount) => {
+describe.each(pages)('%s page', (_, mount, todaysOptions) => {
   it('passes oldest first to the timeline by default', () => {
     const sut = mount();
     expect(timelineOrder(sut)).toBe(AssetOrder.Asc);
+  });
+
+  it("passes today's timeline options unchanged plus order", async () => {
+    const sut = mount();
+    expect(timelineOptions(sut)).toEqual({ ...todaysOptions, order: AssetOrder.Asc });
+    await clickToggle(sut);
+    expect(timelineOptions(sut)).toEqual({ ...todaysOptions, order: AssetOrder.Desc });
+  });
+
+  it('labels the toggle with the current order and names the action (aria-label, tooltip)', async () => {
+    const sut = mount();
+    expect(toggle(sut)).toHaveTextContent('Oldest first');
+    expect(toggle(sut)).toHaveAttribute('aria-label', 'Switch to Newest first');
+    await clickToggle(sut);
+    expect(toggle(sut)).toHaveTextContent('Newest first');
+    expect(toggle(sut)).toHaveAttribute('aria-label', 'Switch to Oldest first');
   });
 
   it("passes newest first (today's order) when chosen", () => {
@@ -102,10 +135,19 @@ describe.each(pages)('%s page', (_, mount) => {
   });
 });
 
+describe('tags root page', () => {
+  it('hides the toggle when no tag is selected', () => {
+    const sut = render(TagsPage as Component, {
+      data: { meta, path: '', tags: [{ id: 'tag-1', value: 'trip', name: 'trip' }] },
+    });
+    expect(sut.queryByTestId('browse-order-toggle')).toBeNull();
+  });
+});
+
 describe('folders page', () => {
-  const mount = () => {
+  const mount = (pathAssets: AssetResponseDto[] | undefined = folderAssets) => {
     const tree = TreeNode.fromPaths(['/photos']).traverse('/photos');
-    return render(FoldersPage as Component, { data: { meta, tree, pathAssets: folderAssets } });
+    return render(FoldersPage as Component, { data: { meta, tree, pathAssets } });
   };
   const shown = (sut: RenderResult<Component>) =>
     [...sut.getByTestId('gallery').querySelectorAll('li')].map((li) => li.textContent);
@@ -121,5 +163,23 @@ describe('folders page', () => {
     await fireEvent.click(sut.getByTestId('browse-order-toggle'));
     flushSync();
     expect(shown(sut)).toEqual(['b.jpg', 'c.jpg', 'a.jpg']);
+  });
+
+  it("labels today's filename order as Name order, not Newest first", async () => {
+    const sut = mount();
+    expect(toggle(sut)).toHaveTextContent('Oldest first');
+    expect(toggle(sut)).toHaveAttribute('aria-label', 'Switch to Name order');
+    await clickToggle(sut);
+    expect(toggle(sut)).toHaveTextContent('Name order');
+    expect(toggle(sut)).not.toHaveTextContent('Newest first');
+    expect(toggle(sut).querySelector(`path[d="${CSS.escape(mdiSortAlphabeticalAscending)}"]`)).not.toBeNull();
+    expect(toggle(sut)).toHaveAttribute('aria-label', 'Switch to Oldest first');
+  });
+
+  it('hides the toggle when the folder has no assets', () => {
+    expect(mount([]).queryByTestId('browse-order-toggle')).toBeNull();
+    const tree = TreeNode.fromPaths(['/photos']).traverse('/photos');
+    const noAssets = render(FoldersPage as Component, { data: { meta, tree, pathAssets: undefined } });
+    expect(noAssets.queryByTestId('browse-order-toggle')).toBeNull();
   });
 });

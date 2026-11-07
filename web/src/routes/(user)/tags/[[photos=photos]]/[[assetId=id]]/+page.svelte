@@ -86,7 +86,7 @@
 <OnEvents onTagCreate={onRefresh} {onTagUpdate} {onTagDelete} />
 
 <UserPageLayout title={data.meta.title} actions={[Create, Update, Delete]}>
-  {#snippet buttons()}<BrowseOrderToggle />{/snippet}<!-- fork: browse order -->
+  {#snippet buttons()}{#if tag.hasAssets}<BrowseOrderToggle />{/if}{/snippet}<!-- fork: browse order -->
   {#snippet sidebar()}
     <Sidebar>
       <SkipLink target={`#${headerId}`} text={$t('skip_to_tags')} breakpoint="md" />

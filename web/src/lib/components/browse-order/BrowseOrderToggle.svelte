@@ -6,18 +6,31 @@
   import { mdiSortCalendarAscending, mdiSortCalendarDescending } from '@mdi/js';
   import { t } from 'svelte-i18n';
 
+  type Props = {
+    /** Label for the non-default (desc) choice when it is not "Newest first", e.g. folders' filename order. */
+    altLabel?: string;
+    altIcon?: string;
+  };
+
+  let { altLabel, altIcon }: Props = $props();
+
   const isAsc = $derived(browseOrderManager.order === AssetOrder.Asc);
+  const ascLabel = $derived($t('oldest_first'));
+  const descLabel = $derived(altLabel ?? $t('newest_first'));
+  const label = $derived(isAsc ? ascLabel : descLabel);
+  const action = $derived($t('switch_to_order', { values: { order: isAsc ? descLabel : ascLabel } }));
 </script>
 
 <Button
   variant="ghost"
   size="small"
   color="secondary"
-  leadingIcon={isAsc ? mdiSortCalendarAscending : mdiSortCalendarDescending}
+  leadingIcon={isAsc ? mdiSortCalendarAscending : (altIcon ?? mdiSortCalendarDescending)}
   data-testid="browse-order-toggle"
   data-order={browseOrderManager.order}
-  title={isAsc ? $t('newest_first') : $t('oldest_first')}
+  title={action}
+  aria-label={action}
   onclick={() => browseOrderManager.toggle()}
 >
-  {isAsc ? $t('oldest_first') : $t('newest_first')}
+  {label}
 </Button>
