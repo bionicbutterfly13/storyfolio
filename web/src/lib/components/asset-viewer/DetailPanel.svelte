@@ -5,6 +5,10 @@
   import DetailPanelLocation from '$lib/components/asset-viewer/DetailPanelLocation.svelte';
   import DetailPanelRating from '$lib/components/asset-viewer/DetailPanelStarRating.svelte';
   import DetailPanelTags from '$lib/components/asset-viewer/DetailPanelTags.svelte';
+  // fork: tag panel layout ("Tags" default, "Classic" = upstream panel)
+  import DetailPanelLayoutToggle from '$lib/components/asset-viewer/DetailPanelLayoutToggle.svelte';
+  import DetailPanelTagPanel from '$lib/components/asset-viewer/DetailPanelTagPanel.svelte';
+  import { detailPanelLayoutManager } from '$lib/managers/detail-panel-layout-manager.svelte';
   import { timeToLoadTheMap } from '$lib/constants';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -43,6 +47,12 @@
   let { asset, currentAlbum = null }: Props = $props();
 
   let isOwner = $derived(authManager.authenticated && authManager.user.id === asset.ownerId);
+  // fork: Tags layout (default) hides camera, lens and location/map in every detail view (owner or not, tags on or
+  // off, shared links). Any signed-in user can switch to Classic; shared-link visitors get Tags without the toggle.
+  let canToggleLayout = $derived(authManager.authenticated && !authManager.isSharedLink);
+  let classic = $derived(canToggleLayout && detailPanelLayoutManager.isClassic);
+  // the tag input itself is only for the owner with tags enabled
+  let showTagPanel = $derived(!classic && canToggleLayout && authManager.preferences.tags.enabled && isOwner);
   let latlng = $derived(
     (() => {
       const lat = asset.exifInfo?.latitude;
@@ -126,6 +136,9 @@
         variant="ghost"
       />
       <p class="text-lg text-immich-fg dark:text-immich-dark-fg">{$t('info')}</p>
+      {#if canToggleLayout}
+        <DetailPanelLayoutToggle /><!-- fork -->
+      {/if}
     </div>
 
     {#if asset.isOffline}
@@ -151,6 +164,10 @@
     {/if}
 
     <DetailPanelDescription {asset} {isOwner} />
+    <!-- fork: "Tags" layout puts the tag panel right below the description -->
+    {#if showTagPanel}
+      <DetailPanelTagPanel {asset} {isOwner} />
+    {/if}
     <DetailPanelRating {asset} {isOwner} />
     <DetailPanelPeople {asset} {isOwner} {previousRoute} />
 
@@ -210,7 +227,8 @@
         </div>
       </div>
 
-      {#if asset.exifInfo?.make || asset.exifInfo?.model || asset.exifInfo?.exposureTime || asset.exifInfo?.iso}
+      <!-- fork: camera, lens, location and map are hidden only in the Tags layout (classic = layout setting) -->
+      {#if classic && (asset.exifInfo?.make || asset.exifInfo?.model || asset.exifInfo?.exposureTime || asset.exifInfo?.iso)}
         <div class="flex gap-4 py-4">
           <div><Icon icon={mdiCamera} size="24" /></div>
 
@@ -244,7 +262,7 @@
         </div>
       {/if}
 
-      {#if asset.exifInfo?.lensModel || asset.exifInfo?.fNumber || asset.exifInfo?.focalLength}
+      {#if classic && (asset.exifInfo?.lensModel || asset.exifInfo?.fNumber || asset.exifInfo?.focalLength)}
         <div class="flex gap-4 py-4">
           <div><Icon icon={mdiCameraIris} size="24" /></div>
 
@@ -274,11 +292,13 @@
         </div>
       {/if}
 
-      <DetailPanelLocation {isOwner} {asset} />
+      {#if classic}
+        <DetailPanelLocation {isOwner} {asset} />
+      {/if}
     </div>
   </section>
 
-  {#if latlng && featureFlagsManager.value.map}
+  {#if classic && latlng && featureFlagsManager.value.map}
     <div class="h-90">
       {#await import('$lib/components/shared-components/map/Map.svelte')}
         {#await delay(timeToLoadTheMap) then}
@@ -375,7 +395,8 @@
     {/if}
   {/await}
 
-  {#if authManager.authenticated && authManager.preferences.tags.enabled}
+  <!-- fork: Classic layout keeps the upstream tag section at the bottom -->
+  {#if classic && authManager.authenticated && authManager.preferences.tags.enabled}
     <section class="relative px-2 pb-12 dark:bg-immich-dark-bg dark:text-immich-dark-fg">
       <DetailPanelTags {asset} {isOwner} />
     </section>

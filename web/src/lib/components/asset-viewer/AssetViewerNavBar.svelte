@@ -133,6 +133,8 @@
 
         <ActionMenuItem action={Actions.AddToAlbum} />
         <ActionMenuItem action={Actions.RemoveFromAlbum} />
+        <!-- fork: tag people from the overflow menu (same action as the "p" shortcut and the People "+" in the info panel) -->
+        <ActionMenuItem action={Actions.TagPeople} />
 
         <ActionMenuItem action={StackActions.AddUploads} />
         <ActionMenuItem action={StackActions.Unstack} />
