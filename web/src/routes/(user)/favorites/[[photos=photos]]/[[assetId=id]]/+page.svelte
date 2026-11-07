@@ -1,4 +1,6 @@
 <script lang="ts">
+  import BrowseOrderToggle from '$lib/components/browse-order/BrowseOrderToggle.svelte'; // fork: browse order
+  import { browseOrderManager } from '$lib/managers/browse-order-manager.svelte'; // fork: browse order
   import ActionMenuItem from '$lib/components/ActionMenuItem.svelte';
   import UserPageLayout from '$lib/components/layouts/UserPageLayout.svelte';
   import ButtonContextMenu from '$lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
@@ -30,7 +32,7 @@
   let { data }: Props = $props();
 
   let timelineManager = $state<TimelineManager>() as TimelineManager;
-  const options = { isFavorite: true, withStacked: true };
+  const options = $derived({ isFavorite: true, withStacked: true, order: browseOrderManager.order }); // fork: browse order
 
   const handleEscape = () => {
     if (!assetMultiSelectManager.selectionActive) {
@@ -48,6 +50,7 @@
 </script>
 
 <UserPageLayout hideNavbar={assetMultiSelectManager.selectionActive} title={data.meta.title} scrollbar={false}>
+  {#snippet buttons()}<BrowseOrderToggle />{/snippet}<!-- fork: browse order -->
   <Timeline
     enableRouting={true}
     withStacked={true}

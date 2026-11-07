@@ -1,4 +1,6 @@
 <script lang="ts">
+  import BrowseOrderToggle from '$lib/components/browse-order/BrowseOrderToggle.svelte'; // fork: browse order
+  import { browseOrderManager } from '$lib/managers/browse-order-manager.svelte'; // fork: browse order
   import { afterNavigate, goto, invalidateAll } from '$app/navigation';
   import { page } from '$app/stores';
   import { clickOutside } from '$lib/actions/click-outside';
@@ -76,7 +78,12 @@
   let thumbnailData = $derived(getPeopleThumbnailUrl(person));
 
   let timelineManager = $state<TimelineManager>() as TimelineManager;
-  const options = $derived({ visibility: AssetVisibility.Timeline, personId: data.person.id, withPartners: true });
+  const options = $derived({
+    visibility: AssetVisibility.Timeline,
+    personId: data.person.id,
+    withPartners: true,
+    order: browseOrderManager.order, // fork: browse order
+  });
 
   let viewMode: PersonPageViewMode = $state(PersonPageViewMode.VIEW_ASSETS);
   let isEditingName = $state(false);
@@ -518,6 +525,7 @@
     {#if viewMode === PersonPageViewMode.VIEW_ASSETS}
       <ControlAppBar backIcon={mdiArrowLeft} onClose={() => goto(previousRoute)}>
         {#snippet trailing()}
+          <BrowseOrderToggle /><!-- fork: browse order -->
           <ActionButton action={Access} />
           <ContextMenuButton
             items={[SelectFeaturePhoto, Edit, HidePerson, ShowPerson, Merge, Favorite, Unfavorite]}

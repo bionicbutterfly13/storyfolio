@@ -1,4 +1,6 @@
 <script lang="ts">
+  import BrowseOrderToggle from '$lib/components/browse-order/BrowseOrderToggle.svelte'; // fork: browse order
+  import { browseOrderManager, orderFolderAssets } from '$lib/managers/browse-order-manager.svelte'; // fork: browse order
   import { afterNavigate, beforeNavigate, goto, invalidateAll } from '$app/navigation';
   import { isAssetViewerRoute } from '$lib/utils/navigation';
   import ActionMenuItem from '$lib/components/ActionMenuItem.svelte';
@@ -87,6 +89,7 @@
 </script>
 
 <UserPageLayout title={data.meta.title}>
+  {#snippet buttons()}<BrowseOrderToggle />{/snippet}<!-- fork: browse order -->
   {#snippet sidebar()}
     <Sidebar>
       <SkipLink target={`#${headerId}`} text={$t('skip_to_folders')} breakpoint="md" />
@@ -115,7 +118,7 @@
     {#if data.pathAssets && data.pathAssets.length > 0}
       <div bind:clientHeight={viewport.height} bind:clientWidth={viewport.width} class="mt-2">
         <GalleryViewer
-          assets={data.pathAssets}
+          assets={orderFolderAssets(data.pathAssets, browseOrderManager.order)}
           assetInteraction={assetMultiSelectManager}
           {viewport}
           showAssetName={true}
