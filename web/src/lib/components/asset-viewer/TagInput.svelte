@@ -1,12 +1,14 @@
 <script lang="ts">
   // fork: single-line tag entry for the info panel ("Tags" layout). Comma-separated terms + Enter add tags to this
   // asset; a WordPress-style dropdown suggests existing tags. This component only ever ADDS tags.
+  import OnEvents from '$lib/components/OnEvents.svelte';
   import { handleTagAssets } from '$lib/services/asset.service';
   import { handleError } from '$lib/utils/handle-error';
   import {
     findExactTag,
     getCurrentTerm,
     getTagSuggestions,
+    normalizeTagValue,
     planTagTerms,
     replaceCurrentTerm,
     splitTagTerms,
@@ -24,7 +26,8 @@
 
   type Option = { kind: 'tag'; tag: TagResponseDto } | { kind: 'create'; value: string };
 
-  const listboxId = `tag-input-listbox-${Math.random().toString(36).slice(2)}`;
+  const uid = $props.id();
+  const listboxId = `tag-input-listbox-${uid}`;
 
   let allTags: TagResponseDto[] = $state([]);
   let value = $state('');
@@ -44,7 +47,8 @@
       term,
       assetTags.map((tag) => tag.id),
     ).map((tag) => ({ kind: 'tag', tag }));
-    const onAsset = assetTags.some((tag) => tag.value.toLowerCase() === term.toLowerCase());
+    const key = normalizeTagValue(term).toLowerCase();
+    const onAsset = assetTags.some((tag) => normalizeTagValue(tag.value).toLowerCase() === key);
     if (!onAsset && !findExactTag(allTags, term)) {
       result.push({ kind: 'create', value: term });
     }
@@ -52,10 +56,24 @@
   });
   let isOpen = $derived(focused && !dismissed && options.length > 0);
 
-  // cached once per panel open; refreshed after new tags are created
-  const refreshTags = async () => {
+  // the list can shrink under the highlight (tags added, list refreshed): never point past its end
+  $effect(() => {
+    if (highlighted >= options.length) {
+      highlighted = -1;
+    }
+  });
+
+  // loaded once per panel open; refreshed before creating (so "Travel" reuses an existing "travel"), after creating,
+  // and when assets are tagged elsewhere. Only the newest response is kept.
+  let tagsRequest = 0;
+  const refreshTags = async (): Promise<TagResponseDto[] | undefined> => {
+    const request = ++tagsRequest;
     try {
-      allTags = await getAllTags();
+      const tags = await getAllTags();
+      if (request === tagsRequest) {
+        allTags = tags;
+      }
+      return tags;
     } catch (error) {
       handleError(error, $t('errors.failed_to_load_tags'));
     }
@@ -65,6 +83,13 @@
     void refreshTags();
   });
 
+  const onAssetsTag = () => {
+    // our own commits refresh explicitly
+    if (!saving) {
+      void refreshTags();
+    }
+  };
+
   // drop an unsaved draft when the viewer moves to another asset
   let previousAssetId = assetId;
   $effect(() => {
@@ -72,47 +97,96 @@
       previousAssetId = assetId;
       value = '';
       highlighted = -1;
+      dismissed = false;
     }
   });
 
-  const commit = async (text: string) => {
+  /** After a successful save, remove only the text that was committed; keep anything typed since. */
+  const removeCommitted = (source: string) => {
+    if (value === source) {
+      value = '';
+    } else if (value.startsWith(source)) {
+      value = value.slice(source.length).replace(/^[\s,]+/, '');
+    }
+    highlighted = -1;
+  };
+
+  /**
+   * Add the tags in `text` to the asset shown when the commit started. `source` is the input text the commit came
+   * from. The target asset and its tags are captured up front, so moving to another asset mid-save can never send
+   * the tags there.
+   */
+  const commit = async (text: string, source: string = value) => {
     if (saving) {
       return;
     }
-    const { existingIds, toCreate } = planTagTerms(splitTagTerms(text), assetTags, allTags);
-    if (existingIds.length === 0 && toCreate.length === 0) {
-      value = '';
+    const targetId = assetId;
+    const targetTags = [...assetTags];
+    const terms = splitTagTerms(text);
+    let plan = planTagTerms(terms, targetTags, allTags);
+    if (plan.existingIds.length === 0 && plan.toCreate.length === 0) {
+      removeCommitted(source);
       return;
     }
 
+    const hadFocus = !!input && document.activeElement === input;
+    let added = false;
     saving = true;
     try {
-      const tagIds = [...existingIds];
-      if (toCreate.length > 0) {
-        const created = await upsertTags({ tagUpsertDto: { tags: toCreate } });
+      if (plan.toCreate.length > 0) {
+        // the cached list may be stale or still loading: re-plan against a fresh one before creating anything
+        const fresh = await refreshTags();
+        plan = planTagTerms(terms, targetTags, fresh ?? allTags);
+      }
+      const tagIds = [...plan.existingIds];
+      if (plan.toCreate.length > 0) {
+        const created = await upsertTags({ tagUpsertDto: { tags: plan.toCreate } });
         tagIds.push(...created.map((tag) => tag.id));
-        void refreshTags();
+        await refreshTags();
       }
-      if (await handleTagAssets([assetId], tagIds)) {
-        value = '';
-        highlighted = -1;
-      }
+      added = tagIds.length === 0 || (await handleTagAssets([targetId], tagIds));
     } catch (error) {
       handleError(error, $t('errors.failed_to_tag_assets'));
     } finally {
       saving = false;
-      input?.focus();
+    }
+
+    if (assetId !== targetId) {
+      return;
+    }
+    if (added) {
+      removeCommitted(source);
+    }
+    // keep typing flow, but never pull focus back from something the user moved to
+    const active = document.activeElement;
+    if (hadFocus && input && ([input, null, document.body] as (Element | null)[]).includes(active)) {
+      input.focus();
     }
   };
 
   const accept = (option: Option) => {
     const text = option.kind === 'tag' ? replaceCurrentTerm(value, option.tag.value) : value;
-    void commit(text);
+    void commit(text, value);
+  };
+
+  const highlightedOption = (): Option | undefined => (isOpen && highlighted >= 0 ? options[highlighted] : undefined);
+
+  const acceptOrCommit = () => {
+    const option = highlightedOption();
+    if (option) {
+      accept(option);
+    } else {
+      void commit(value);
+    }
   };
 
   const onkeydown = (event: KeyboardEvent) => {
     // typing here must never trigger asset-viewer shortcuts (arrows, delete, f, i, Esc, ...)
     event.stopPropagation();
+    // keys confirming an IME composition belong to the IME
+    if (event.isComposing) {
+      return;
+    }
 
     switch (event.key) {
       case 'ArrowDown':
@@ -136,23 +210,24 @@
       }
       case 'Enter': {
         event.preventDefault();
-        if (isOpen && highlighted >= 0) {
-          accept(options[highlighted]);
-        } else {
-          void commit(value);
-        }
+        acceptOrCommit();
         return;
       }
       case 'Tab': {
-        if (isOpen && highlighted >= 0) {
+        const option = highlightedOption();
+        if (option) {
           event.preventDefault();
-          accept(options[highlighted]);
+          accept(option);
         }
         return;
       }
       case ',': {
+        // while a save is running, let the comma be typed; the next Enter commits it
+        if (saving) {
+          return;
+        }
         event.preventDefault();
-        void commit(value);
+        acceptOrCommit();
         return;
       }
       case 'Escape': {
@@ -160,6 +235,8 @@
           event.preventDefault();
           dismissed = true;
           highlighted = -1;
+        } else {
+          input?.blur();
         }
         return;
       }
@@ -172,6 +249,8 @@
     highlighted = -1;
   };
 </script>
+
+<OnEvents {onAssetsTag} />
 
 <div class="relative pt-2" data-testid="detail-panel-tag-input">
   <input
@@ -188,7 +267,6 @@
     aria-expanded={isOpen}
     aria-activedescendant={isOpen && highlighted >= 0 ? `${listboxId}-${highlighted}` : undefined}
     aria-busy={saving}
-    readonly={saving}
     {onkeydown}
     {oninput}
     onfocus={() => (focused = true)}

@@ -8,7 +8,7 @@
   import { Route } from '$lib/route';
   import { getAssetActions } from '$lib/services/asset.service';
   import { removeTag } from '$lib/utils/asset-utils';
-  import { getAssetInfo, type AssetResponseDto } from '@immich/sdk';
+  import { getAssetInfo, type AssetResponseDto, type TagResponseDto } from '@immich/sdk';
   import { Badge, Link, Text } from '@immich/ui';
   import { t } from 'svelte-i18n';
 
@@ -17,20 +17,31 @@
     isOwner: boolean;
   }
 
-  let { asset = $bindable(), isOwner }: Props = $props();
+  let { asset, isOwner }: Props = $props();
 
-  let tags = $derived(asset.tags || []);
+  // Tags re-read after a change, tied to the asset object they were read for. A response that arrives after the
+  // viewer moved to another asset is dropped, and only the tags are taken (never the whole asset).
+  let refreshed = $state.raw<{ asset: AssetResponseDto; tags: TagResponseDto[] }>();
+  let tags = $derived(refreshed?.asset === asset ? refreshed.tags : (asset.tags ?? []));
+
+  const reloadTags = async () => {
+    const target = asset;
+    const info = await getAssetInfo({ id: target.id });
+    if (asset === target) {
+      refreshed = { asset: target, tags: info.tags ?? [] };
+    }
+  };
 
   const handleRemove = async (tagId: string) => {
     const ids = await removeTag({ tagIds: [tagId], assetIds: [asset.id], showNotification: false });
     if (ids) {
-      asset = await getAssetInfo({ id: asset.id });
+      await reloadTags();
     }
   };
 
   const onAssetsTag = async (ids: string[]) => {
     if (ids.includes(asset.id)) {
-      asset = await getAssetInfo({ id: asset.id });
+      await reloadTags();
     }
   };
 

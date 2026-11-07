@@ -12,13 +12,21 @@ import {
   detailPanelLayoutManager,
 } from '$lib/managers/detail-panel-layout-manager.svelte';
 import { renderWithTooltips } from '$tests/helpers';
+import { albumFactory } from '@test-data/factories/album-factory';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
+const featureFlags = vi.hoisted(() => ({ map: false, trash: true }));
+
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
-  featureFlagsManager: { init: vi.fn(), loadFeatureFlags: vi.fn(), value: { map: false, trash: true } } as never,
+  featureFlagsManager: { init: vi.fn(), loadFeatureFlags: vi.fn(), value: featureFlags } as never,
 }));
+
+vi.mock('$lib/components/shared-components/map/Map.svelte', async () => {
+  const { default: MapStub } = await import('$lib/__mocks__/MapStub.svelte');
+  return { default: MapStub };
+});
 
 vi.mock('@immich/sdk', async () => {
   const sdk = await vi.importActual<typeof import('@immich/sdk')>('@immich/sdk');
@@ -41,10 +49,13 @@ const makeTag = (id: string, value: string): TagResponseDto => ({
 
 const ownerId = 'owner-id';
 
-const makeAsset = (tags: TagResponseDto[] = [makeTag('t1', 'travel'), makeTag('t2', 'family')]) =>
+const makeAsset = (
+  tags: TagResponseDto[] = [makeTag('t1', 'travel'), makeTag('t2', 'family')],
+  assetOwnerId: string = ownerId,
+) =>
   assetFactory.build({
     id: 'asset-1',
-    ownerId,
+    ownerId: assetOwnerId,
     isOffline: false,
     tags,
     exifInfo: {
@@ -55,16 +66,25 @@ const makeAsset = (tags: TagResponseDto[] = [makeTag('t1', 'travel'), makeTag('t
       fNumber: 1.8,
       city: 'Lyon',
       country: 'France',
+      latitude: 45.764,
+      longitude: 4.8357,
       description: '',
     },
   });
 
-const setup = () => {
+const setup = ({ tagsEnabled = true, asset = makeAsset() } = {}) => {
   authManager.setUser(userAdminFactory.build({ id: ownerId }));
-  authManager.setPreferences(preferencesFactory.build({ tags: { enabled: true, sidebarWeb: false } }));
+  authManager.setPreferences(preferencesFactory.build({ tags: { enabled: tagsEnabled, sidebarWeb: false } }));
   const user = userEvent.setup();
-  renderWithTooltips(DetailPanel, { asset: makeAsset() });
+  renderWithTooltips(DetailPanel, { asset });
   return { user };
+};
+
+const expectClassicDetails = () => {
+  expect(screen.getByText(/Acme Lens 50/)).toBeInTheDocument();
+  expect(screen.getByText(/Cam 3000/)).toBeInTheDocument();
+  expect(screen.getByText(/ISO 200/)).toBeInTheDocument();
+  expect(screen.getByText(/Lyon/)).toBeInTheDocument();
 };
 
 describe('DetailPanel layout (fork)', () => {
@@ -75,6 +95,7 @@ describe('DetailPanel layout (fork)', () => {
   beforeEach(() => {
     localStorage.clear();
     detailPanelLayoutManager.layout = DetailPanelLayout.Tags;
+    featureFlags.map = false;
     vi.mocked(getAllAlbums).mockResolvedValue([]);
     vi.mocked(getAllTags).mockResolvedValue([]);
   });
@@ -133,5 +154,120 @@ describe('DetailPanel layout (fork)', () => {
     expect(untagAssets).toHaveBeenCalledWith({ id: 't1', bulkIdsDto: { ids: ['asset-1'] } });
     await waitFor(() => expect(screen.queryByText('travel')).not.toBeInTheDocument());
     expect(screen.getByText('family')).toBeInTheDocument();
+  });
+
+  // --- review fixes ---
+
+  const expectTagsLayoutHidesDetails = () => {
+    expect(screen.queryByText(/Acme Lens 50/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Cam 3000/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/ISO 200/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Lyon/)).not.toBeInTheDocument();
+  };
+
+  it('[2] tags disabled: Tags layout still hides camera/lens/location, no tag input; Classic restores them', async () => {
+    featureFlags.map = true;
+    const { user } = setup({ tagsEnabled: false });
+
+    expect(screen.getByTestId('detail-panel-layout-toggle')).toBeInTheDocument();
+    expect(screen.queryByTestId('detail-panel-tag-panel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expectTagsLayoutHidesDetails();
+    expect(screen.queryByTestId('map-stub')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'info_panel_layout_classic' }));
+    expectClassicDetails();
+    expect(await screen.findByTestId('map-stub')).toBeInTheDocument();
+  });
+
+  it('[2] non-owner: Tags layout still hides camera/lens/location, no tag input; Classic restores them', async () => {
+    featureFlags.map = true;
+    const { user } = setup({ asset: makeAsset(undefined, 'someone-else') });
+
+    expect(screen.getByTestId('detail-panel-layout-toggle')).toBeInTheDocument();
+    expect(screen.queryByTestId('detail-panel-tag-panel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expectTagsLayoutHidesDetails();
+    expect(screen.queryByTestId('map-stub')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'info_panel_layout_classic' }));
+    expectClassicDetails();
+    expect(await screen.findByTestId('map-stub')).toBeInTheDocument();
+  });
+
+  it('[2] shared link: Tags layout without the toggle, even if this browser chose Classic', () => {
+    detailPanelLayoutManager.layout = DetailPanelLayout.Classic;
+    Object.defineProperty(authManager, 'isSharedLink', { get: () => true, configurable: true });
+    try {
+      setup();
+      expect(screen.queryByTestId('detail-panel-layout-toggle')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('detail-panel-tag-panel')).not.toBeInTheDocument();
+      expectTagsLayoutHidesDetails();
+    } finally {
+      delete (authManager as { isSharedLink?: boolean }).isSharedLink;
+    }
+  });
+
+  it('[5] map: present in Classic when enabled and the asset has coordinates, absent in Tags', async () => {
+    featureFlags.map = true;
+    const { user } = setup();
+    expect(screen.queryByTestId('map-stub')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'info_panel_layout_classic' }));
+    expect(await screen.findByTestId('map-stub')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'tags' }));
+    await waitFor(() => expect(screen.queryByTestId('map-stub')).not.toBeInTheDocument());
+  });
+
+  it('[5] Classic keeps the upstream order: tag section after the albums', async () => {
+    vi.mocked(getAllAlbums).mockResolvedValue([albumFactory.build({ albumName: 'Holiday album' })]);
+    detailPanelLayoutManager.layout = DetailPanelLayout.Classic;
+    setup();
+
+    const albums = await screen.findByText('appears_in');
+    const tags = screen.getByTestId('detail-panel-tags');
+    expect(albums.compareDocumentPosition(tags) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('detail panel layout at startup (fork)', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  it.each([
+    ['classic', DetailPanelLayout.Classic],
+    ['tags', DetailPanelLayout.Tags],
+    ['garbage', DetailPanelLayout.Tags],
+    ['"classic"', DetailPanelLayout.Tags],
+  ])('stored %s -> %s', { timeout: 30_000 }, async (stored, expected) => {
+    localStorage.setItem(DETAIL_PANEL_LAYOUT_KEY, stored);
+    vi.resetModules();
+    const fresh = await import('$lib/managers/detail-panel-layout-manager.svelte');
+    expect(fresh.detailPanelLayoutManager.layout).toBe(expected);
+  });
+
+  // re-imports the whole panel module graph: slow on a loaded machine
+  it('a persisted Classic choice renders the Classic panel on first open', { timeout: 60_000 }, async () => {
+    localStorage.setItem(DETAIL_PANEL_LAYOUT_KEY, 'classic');
+    vi.resetModules();
+    const { authManager: freshAuth } = await import('$lib/managers/auth-manager.svelte');
+    const { default: FreshDetailPanel } = await import('$lib/components/asset-viewer/DetailPanel.svelte');
+    const { renderWithTooltips: freshRender } = await import('$tests/helpers');
+    const { init } = await import('svelte-i18n');
+    await init({ fallbackLocale: 'dev' });
+    vi.mocked(getAllAlbums).mockResolvedValue([]);
+    vi.mocked(getAllTags).mockResolvedValue([]);
+    freshAuth.setUser(userAdminFactory.build({ id: ownerId }));
+    freshAuth.setPreferences(preferencesFactory.build({ tags: { enabled: true, sidebarWeb: false } }));
+    try {
+      freshRender(FreshDetailPanel, { asset: makeAsset() });
+      expect(screen.getByRole('button', { name: 'info_panel_layout_classic' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByTestId('detail-panel-tag-panel')).not.toBeInTheDocument();
+      expectClassicDetails();
+    } finally {
+      freshAuth.reset();
+    }
   });
 });

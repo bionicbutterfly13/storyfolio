@@ -46,8 +46,13 @@
 
   let { asset, currentAlbum = null }: Props = $props();
 
-  let classic = $derived(detailPanelLayoutManager.isClassic); // fork
   let isOwner = $derived(authManager.authenticated && authManager.user.id === asset.ownerId);
+  // fork: Tags layout (default) hides camera, lens and location/map in every detail view (owner or not, tags on or
+  // off, shared links). Any signed-in user can switch to Classic; shared-link visitors get Tags without the toggle.
+  let canToggleLayout = $derived(authManager.authenticated && !authManager.isSharedLink);
+  let classic = $derived(canToggleLayout && detailPanelLayoutManager.isClassic);
+  // the tag input itself is only for the owner with tags enabled
+  let showTagPanel = $derived(!classic && canToggleLayout && authManager.preferences.tags.enabled && isOwner);
   let latlng = $derived(
     (() => {
       const lat = asset.exifInfo?.latitude;
@@ -131,7 +136,9 @@
         variant="ghost"
       />
       <p class="text-lg text-immich-fg dark:text-immich-dark-fg">{$t('info')}</p>
-      <DetailPanelLayoutToggle /><!-- fork -->
+      {#if canToggleLayout}
+        <DetailPanelLayoutToggle /><!-- fork -->
+      {/if}
     </div>
 
     {#if asset.isOffline}
@@ -158,7 +165,7 @@
 
     <DetailPanelDescription {asset} {isOwner} />
     <!-- fork: "Tags" layout puts the tag panel right below the description -->
-    {#if !classic && authManager.authenticated && authManager.preferences.tags.enabled}
+    {#if showTagPanel}
       <DetailPanelTagPanel {asset} {isOwner} />
     {/if}
     <DetailPanelRating {asset} {isOwner} />
@@ -220,7 +227,7 @@
         </div>
       </div>
 
-      <!-- fork: camera, lens, location and map are Classic-only (classic = detailPanelLayoutManager.isClassic) -->
+      <!-- fork: camera, lens, location and map are hidden only in the Tags layout (classic = layout setting) -->
       {#if classic && (asset.exifInfo?.make || asset.exifInfo?.model || asset.exifInfo?.exposureTime || asset.exifInfo?.iso)}
         <div class="flex gap-4 py-4">
           <div><Icon icon={mdiCamera} size="24" /></div>

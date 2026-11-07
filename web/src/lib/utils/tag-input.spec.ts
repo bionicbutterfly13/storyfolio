@@ -4,6 +4,7 @@ import {
   getCurrentTerm,
   getTagSuggestions,
   MAX_TAG_SUGGESTIONS,
+  normalizeTagValue,
   planTagTerms,
   replaceCurrentTerm,
   splitTagTerms,
@@ -128,5 +129,40 @@ describe('planTagTerms', () => {
     const plan = planTagTerms(['new'], [tag('1', 'travel'), tag('2', 'family')], all);
     expect(plan.existingIds).toEqual([]);
     expect(plan.toCreate).toEqual(['new']);
+  });
+});
+
+describe('nested tag values (review fix 9)', () => {
+  it('trims each / segment and drops empty ones', () => {
+    expect(normalizeTagValue(' Places / new ')).toBe('Places/new');
+    expect(normalizeTagValue('a//b/')).toBe('a/b');
+    expect(normalizeTagValue('/')).toBe('');
+  });
+
+  it('reuses the casing of an existing ancestor', () => {
+    expect(planTagTerms(['Places/new'], [], [tag('1', 'places')])).toEqual({
+      existingIds: [],
+      toCreate: ['places/new'],
+    });
+    expect(planTagTerms(['PLACES/Paris/Louvre'], [], [tag('1', 'places'), tag('2', 'places/paris')])).toEqual({
+      existingIds: [],
+      toCreate: ['places/paris/Louvre'],
+    });
+  });
+
+  it('matches existing nested tags after normalising segments', () => {
+    expect(planTagTerms([' Places / New '], [], [tag('1', 'places/new')])).toEqual({
+      existingIds: ['1'],
+      toCreate: [],
+    });
+    expect(findExactTag([tag('1', 'places/new')], 'places / NEW')?.id).toBe('1');
+  });
+
+  it('ignores a spaced variant of a chip already on the asset', () => {
+    expect(planTagTerms(['places / new'], [tag('1', 'places/new')], [])).toEqual({ existingIds: [], toCreate: [] });
+  });
+
+  it('creates a normalised value when nothing exists yet', () => {
+    expect(planTagTerms([' trips /  2024 '], [], [])).toEqual({ existingIds: [], toCreate: ['trips/2024'] });
   });
 });
