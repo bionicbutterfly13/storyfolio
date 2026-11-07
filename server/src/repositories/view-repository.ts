@@ -1,9 +1,11 @@
 import { InjectKysely } from 'nestjs-kysely';
 import type { Kysely } from 'kysely';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
+import { JournalFilter } from 'src/dtos/journal-filter.dto.js'; // fork: journal filter
 import { AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { asUuid, withExif } from 'src/utils/database.js';
+import { withJournalFilter } from 'src/utils/journal-filter.js'; // fork: journal filter
 import { vaultAssetFilter } from 'src/utils/vault-access.js';
 
 export class ViewRepository {
@@ -29,7 +31,7 @@ export class ViewRepository {
   }
 
   @GenerateSql({ params: [DummyValue.UUID, DummyValue.STRING] })
-  async getAssetsByOriginalPath(userId: string, partialPath: string) {
+  async getAssetsByOriginalPath(userId: string, partialPath: string, journal?: JournalFilter) {
     const normalizedPath = partialPath.replaceAll(/\/$/g, '');
 
     return this.db
@@ -45,6 +47,7 @@ export class ViewRepository {
       .where('localDateTime', 'is not', null)
       .where('originalPath', 'like', `%${normalizedPath}/%`)
       .where('originalPath', 'not like', `%${normalizedPath}/%/%`)
+      .$if(!!journal, (qb) => withJournalFilter(qb, journal)) // fork: journal filter
       .orderBy(
         (eb) => eb.fn('regexp_replace', ['asset.originalPath', eb.val('.*/(.+)'), eb.val(String.raw`\1`)]),
         'asc',

@@ -3,6 +3,7 @@ import { ApiTags } from '@nestjs/swagger';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { AssetResponseDto } from 'src/dtos/asset-response.dto.js';
+import { JournalFilterQueryDto } from 'src/dtos/journal-filter.dto.js'; // fork: journal filter
 import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { ViewService } from 'src/services/view.service.js';
@@ -30,7 +31,11 @@ export class ViewController {
     description: 'Retrieve assets that are children of a specific folder.',
     history: new HistoryBuilder().added('v1').beta('v1').stable('v2'),
   })
-  getAssetsByOriginalPath(@Auth() auth: AuthDto, @Query('path') path: string): Promise<AssetResponseDto[]> {
-    return this.service.getAssetsByOriginalPath(auth, path);
+  getAssetsByOriginalPath(
+    @Auth() auth: AuthDto,
+    @Query('path') path: string,
+    @Query() { journal }: JournalFilterQueryDto, // fork: journal filter
+  ): Promise<AssetResponseDto[]> {
+    return this.service.getAssetsByOriginalPath(auth, path, journal);
   }
 }

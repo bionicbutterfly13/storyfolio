@@ -17,6 +17,7 @@ import { InjectKysely } from 'nestjs-kysely';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
 import { LockableProperty, Stack } from 'src/database.js';
 import { Chunked, ChunkedArray, DummyValue, GenerateSql } from 'src/decorators.js';
+import { JournalFilter } from 'src/dtos/journal-filter.dto.js'; // fork: journal filter
 import {
   AssetFileType,
   AssetOrder,
@@ -57,6 +58,7 @@ import {
   withTagId,
   withTags,
 } from 'src/utils/database.js';
+import { withJournalFilter } from 'src/utils/journal-filter.js'; // fork: journal filter
 import { globToPostgresRegex } from 'src/utils/misc.js';
 import {
   vaultAssetFilter,
@@ -108,6 +110,7 @@ interface AssetBuilderOptions {
 export interface TimeBucketOptions extends AssetBuilderOptions {
   order?: AssetOrder;
   orderBy?: AssetOrderBy;
+  journal?: JournalFilter; // fork: journal filter
 }
 
 export interface TimeBucketItem {
@@ -879,7 +882,9 @@ export class AssetRepository {
           .$if(options.isDuplicate !== undefined, (qb) =>
             qb.where('asset.duplicateId', options.isDuplicate ? 'is not' : 'is', null),
           )
-          .$if(!!options.tagId, (qb) => withTagId(qb, options.tagId!)),
+          .$if(!!options.tagId, (qb) => withTagId(qb, options.tagId!))
+          // fork: journal filter
+          .$if(!!options.journal, (qb) => withJournalFilter(qb, options.journal)),
       )
       .selectFrom('asset')
       .select(sql<string>`("timeBucket" AT TIME ZONE 'UTC')::date::text`.as('timeBucket'))
@@ -1003,6 +1008,8 @@ export class AssetRepository {
           )
           .$if(!!options.isTrashed, (qb) => qb.where('asset.status', '!=', AssetStatus.Deleted))
           .$if(!!options.tagId, (qb) => withTagId(qb, options.tagId!))
+          // fork: journal filter
+          .$if(!!options.journal, (qb) => withJournalFilter(qb, options.journal))
           .orderBy(
             options.orderBy === AssetOrderBy.CreatedAt
               ? sql`"createdAt"`
@@ -1771,10 +1778,12 @@ export class AssetRepository {
     assetId,
     userIds,
     direction,
+    journal,
   }: {
     assetId: string;
     userIds: string[];
     direction: 'next' | 'previous';
+    journal?: JournalFilter; // fork: journal filter
   }): Promise<string | undefined> {
     const sortKey = (alias: string) =>
       sql`((${sql.ref(`${alias}.localDateTime`)} AT TIME ZONE 'UTC')::date, ${sql.ref(`${alias}.fileCreatedAt`)}, ${sql.ref(`${alias}.originalFileName`)}, ${sql.ref(`${alias}.id`)})`;
@@ -1799,6 +1808,7 @@ export class AssetRepository {
           ),
         ),
       )
+      .$if(!!journal, (qb) => withJournalFilter(qb, journal))
       .where(
         sql<boolean>`${sortKey('asset')} ${sql.raw(isNext ? '>' : '<')} (
           SELECT (current."localDateTime" AT TIME ZONE 'UTC')::date, current."fileCreatedAt", current."originalFileName", current.id

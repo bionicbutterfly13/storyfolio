@@ -5,6 +5,7 @@ import z from 'zod';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { MapAsset } from 'src/dtos/asset-response.dto.js';
+import { JournalFilter } from 'src/dtos/journal-filter.dto.js'; // fork: journal filter
 import { SearchFilter, SearchOrder } from 'src/dtos/search.dto.js';
 import { AssetStatus, AssetType, AssetVisibility, VectorIndex } from 'src/enum.js';
 import { probes } from 'src/repositories/database.repository.js';
@@ -117,6 +118,11 @@ export interface SearchOrderOptions {
   orderDirection?: 'asc' | 'desc';
 }
 
+// fork: journal filter
+export interface SearchJournalOptions {
+  journal?: JournalFilter;
+}
+
 export interface SearchPaginationOptions {
   page: number;
   size: number;
@@ -132,7 +138,8 @@ type BaseAssetSearchOptions = SearchDateOptions &
   SearchPeopleOptions &
   SearchTagOptions &
   SearchAlbumOptions &
-  SearchOcrOptions;
+  SearchOcrOptions &
+  SearchJournalOptions; // fork: journal filter
 
 export type AssetSearchOptions = Omit<BaseAssetSearchOptions, 'visibility'> &
   SearchRelationOptions & { visibility?: AssetVisibility | 'not-locked' };
@@ -163,6 +170,7 @@ export type SmartSearchOptions = SearchDateOptions &
   SearchUserIdOptions &
   SearchPeopleOptions &
   SearchTagOptions &
+  SearchJournalOptions & // fork: journal filter
   SearchOcrOptions & { visibility?: AssetVisibility | 'not-locked'; viewingUserId?: string };
 
 export type LargeAssetSearchOptions = AssetSearchOptions & { minFileSize?: number };

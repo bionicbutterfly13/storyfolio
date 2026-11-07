@@ -48,6 +48,7 @@ import {
 } from 'src/repositories/search.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
+import { withJournalFilter } from 'src/utils/journal-filter.js'; // fork: journal filter
 import { fromChecksum } from 'src/utils/request.js';
 import { vaultAlbumFilter, vaultAssetFilter, vaultPersonFilter } from 'src/utils/vault-access.js';
 
@@ -458,6 +459,7 @@ export function searchAssetBuilderLegacy(kysely: Kysely<DB>, options: AssetSearc
     )
     .$if(!!options.albumIds && options.albumIds.length > 0, (qb) => inAlbums(qb, options.albumIds!))
     .$if(!!options.tagIds && options.tagIds.length > 0, (qb) => hasTags(qb, options.tagIds!))
+    .$if(!!options.journal, (qb) => withJournalFilter(qb, options.journal)) // fork: journal filter
     .$if(options.tagIds === null, (qb) =>
       qb.where((eb) =>
         eb.not(

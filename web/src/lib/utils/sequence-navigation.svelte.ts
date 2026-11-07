@@ -5,6 +5,8 @@ import { getSequenceNeighbours, type SequenceNeighboursResponseDto } from '@immi
 import { toastManager } from '@immich/ui';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
+import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
+// fork: journal filter
 import { handleError } from '$lib/utils/handle-error';
 import { navigate } from '$lib/utils/navigation';
 
@@ -21,7 +23,7 @@ const isAbortError = (error: unknown) => error instanceof DOMException && error.
 
 export class SequenceNavigation {
   /** neighbours of the asset the viewer settled on, used to show the dimmed sequence-only ‹ › */
-  #settled = $state<{ id: string; neighbours: SequenceNeighboursResponseDto }>();
+  #settled = $state<{ id: string; neighbours: SequenceNeighboursResponseDto; filter: string }>();
   /** one request per asset; a click awaits the pending lookup instead of starting another */
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- request cache, not rendered state
   #lookups = new Map<string, Promise<SequenceNeighboursResponseDto>>();
@@ -39,7 +41,7 @@ export class SequenceNavigation {
     if (this.#currentId !== assetId) {
       this.#currentId = assetId;
       for (const id of this.#lookups.keys()) {
-        if (id !== assetId) {
+        if (id !== assetId && !id.startsWith(`${assetId}:`)) {
           this.#lookups.delete(id);
         }
       }
@@ -52,10 +54,11 @@ export class SequenceNavigation {
       if (this.#currentId !== assetId) {
         return;
       }
+      const filter = journalFilterManager.filter;
       this.lookup(assetId)
         .then((neighbours) => {
           if (this.#currentId === assetId) {
-            this.#settled = { id: assetId, neighbours };
+            this.#settled = { id: assetId, neighbours, filter };
           }
         })
         .catch(() => {});
@@ -64,15 +67,21 @@ export class SequenceNavigation {
 
   /** The settled lookup's neighbour of `assetId`, if any (never another asset's). */
   neighbour(assetId: string, direction: SequenceDirection) {
-    return this.#settled?.id === assetId ? this.#settled.neighbours[direction] : undefined;
+    // fork: journal filter - a lookup made under another filter is stale
+    return this.#settled?.id === assetId && this.#settled.filter === journalFilterManager.filter
+      ? this.#settled.neighbours[direction]
+      : undefined;
   }
 
   lookup(assetId: string) {
-    let lookup = this.#lookups.get(assetId);
+    // fork: journal filter - neighbours depend on the filter, so it is part of the cache key; All sends no parameter
+    const { params } = journalFilterManager;
+    const key = params.journal ? `${assetId}:${params.journal}` : assetId;
+    let lookup = this.#lookups.get(key);
     if (!lookup) {
-      lookup = getSequenceNeighbours({ id: assetId }, { signal: this.#abort.signal });
-      lookup.catch(() => this.#lookups.delete(assetId));
-      this.#lookups.set(assetId, lookup);
+      lookup = getSequenceNeighbours({ id: assetId, ...params }, { signal: this.#abort.signal });
+      lookup.catch(() => this.#lookups.delete(key));
+      this.#lookups.set(key, lookup);
     }
     return lookup;
   }

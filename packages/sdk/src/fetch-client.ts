@@ -2319,6 +2319,7 @@ export type AllTextSearchDto = {
     isNotInAlbum?: boolean;
     /** Filter by offline status */
     isOffline?: boolean;
+    journal?: JournalFilter;
     /** Filter by lens model */
     lensModel?: string | null;
     /** Library ID to filter by */
@@ -2416,6 +2417,7 @@ export type DescriptionSemanticSearchDto = {
     isNotInAlbum?: boolean;
     /** Filter by offline status */
     isOffline?: boolean;
+    journal?: JournalFilter;
     /** Filter by lens model */
     lensModel?: string | null;
     /** Library ID to filter by */
@@ -2659,6 +2661,7 @@ export type MetadataSearchDto = {
     isNotInAlbum?: boolean;
     /** Filter by offline status */
     isOffline?: boolean;
+    journal?: JournalFilter;
     /** Filter by lens model */
     lensModel?: string | null;
     /** Library ID to filter by */
@@ -2749,6 +2752,7 @@ export type RandomSearchDto = {
     isNotInAlbum?: boolean;
     /** Filter by offline status */
     isOffline?: boolean;
+    journal?: JournalFilter;
     /** Filter by lens model */
     lensModel?: string | null;
     /** Library ID to filter by */
@@ -2839,6 +2843,7 @@ export type SmartSearchDto = {
     isNotInAlbum?: boolean;
     /** Filter by offline status */
     isOffline?: boolean;
+    journal?: JournalFilter;
     /** Search language code */
     language?: string;
     /** Filter by lens model */
@@ -2910,6 +2915,7 @@ export type StatisticsSearchDto = {
     isNotInAlbum?: boolean;
     /** Filter by offline status */
     isOffline?: boolean;
+    journal?: JournalFilter;
     /** Filter by lens model */
     lensModel?: string | null;
     /** Library ID to filter by */
@@ -5292,13 +5298,16 @@ export function replaceAssetFile({ id, assetReplaceDto }: {
 /**
  * Get timeline-sequence neighbours
  */
-export function getSequenceNeighbours({ id }: {
+export function getSequenceNeighbours({ id, journal }: {
     id: string;
+    journal?: JournalFilter;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: SequenceNeighboursResponseDto;
-    }>(`/assets/${encodeURIComponent(id)}/sequence-neighbours`, {
+    }>(`/assets/${encodeURIComponent(id)}/sequence-neighbours${QS.query(QS.explode({
+        journal
+    }))}`, {
         ...opts
     }));
 }
@@ -6859,7 +6868,7 @@ export function getExploreData(opts?: Oazapfts.RequestOpts) {
 /**
  * Search large assets
  */
-export function searchLargeAssets({ albumIds, city, country, createdAfter, createdBefore, isEncoded, isFavorite, isMotion, isNotInAlbum, isOffline, lensModel, libraryId, make, minFileSize, model, ocr, personIds, rating, size, state, tagIds, takenAfter, takenBefore, trashedAfter, trashedBefore, $type, updatedAfter, updatedBefore, visibility, withDeleted, withExif }: {
+export function searchLargeAssets({ albumIds, city, country, createdAfter, createdBefore, isEncoded, isFavorite, isMotion, isNotInAlbum, isOffline, journal, lensModel, libraryId, make, minFileSize, model, ocr, personIds, rating, size, state, tagIds, takenAfter, takenBefore, trashedAfter, trashedBefore, $type, updatedAfter, updatedBefore, visibility, withDeleted, withExif }: {
     albumIds?: string[];
     city?: string | null;
     country?: string | null;
@@ -6870,6 +6879,7 @@ export function searchLargeAssets({ albumIds, city, country, createdAfter, creat
     isMotion?: boolean;
     isNotInAlbum?: boolean;
     isOffline?: boolean;
+    journal?: JournalFilter;
     lensModel?: string | null;
     libraryId?: string | null;
     make?: string | null;
@@ -6906,6 +6916,7 @@ export function searchLargeAssets({ albumIds, city, country, createdAfter, creat
         isMotion,
         isNotInAlbum,
         isOffline,
+        journal,
         lensModel,
         libraryId,
         make,
@@ -7808,11 +7819,12 @@ export function tagAssets({ id, bulkIdsDto }: {
 /**
  * Get time bucket
  */
-export function getTimeBucket({ albumId, bbox, isFavorite, isTrashed, key, order, orderBy, personId, slug, tagId, timeBucket, userId, visibility, withCoordinates, withPartners, withStacked }: {
+export function getTimeBucket({ albumId, bbox, isFavorite, isTrashed, journal, key, order, orderBy, personId, slug, tagId, timeBucket, userId, visibility, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
     isFavorite?: boolean;
     isTrashed?: boolean;
+    journal?: JournalFilter;
     key?: string;
     order?: AssetOrder;
     orderBy?: AssetOrderBy;
@@ -7834,6 +7846,7 @@ export function getTimeBucket({ albumId, bbox, isFavorite, isTrashed, key, order
         bbox,
         isFavorite,
         isTrashed,
+        journal,
         key,
         order,
         orderBy,
@@ -7853,11 +7866,12 @@ export function getTimeBucket({ albumId, bbox, isFavorite, isTrashed, key, order
 /**
  * Get time buckets
  */
-export function getTimeBuckets({ albumId, bbox, isFavorite, isTrashed, key, order, orderBy, personId, slug, tagId, userId, visibility, withCoordinates, withPartners, withStacked }: {
+export function getTimeBuckets({ albumId, bbox, isFavorite, isTrashed, journal, key, order, orderBy, personId, slug, tagId, userId, visibility, withCoordinates, withPartners, withStacked }: {
     albumId?: string;
     bbox?: string;
     isFavorite?: boolean;
     isTrashed?: boolean;
+    journal?: JournalFilter;
     key?: string;
     order?: AssetOrder;
     orderBy?: AssetOrderBy;
@@ -7878,6 +7892,7 @@ export function getTimeBuckets({ albumId, bbox, isFavorite, isTrashed, key, orde
         bbox,
         isFavorite,
         isTrashed,
+        journal,
         key,
         order,
         orderBy,
@@ -8226,13 +8241,15 @@ export function unlockVault({ vaultUnlockDto }: {
 /**
  * Retrieve assets by original path
  */
-export function getAssetsByOriginalPath({ path }: {
+export function getAssetsByOriginalPath({ journal, path }: {
+    journal?: JournalFilter;
     path: string;
 }, opts?: Oazapfts.RequestOpts) {
     return oazapfts.ok(oazapfts.fetchJson<{
         status: 200;
         data: AssetResponseDto[];
     }>(`/view/folder${QS.query(QS.explode({
+        journal,
         path
     }))}`, {
         ...opts
@@ -8773,6 +8790,11 @@ export enum MirrorAxis {
 }
 export enum AssetReplaceStatus {
     Replaced = "replaced"
+}
+export enum JournalFilter {
+    All = "all",
+    Only = "only",
+    Exclude = "exclude"
 }
 export enum AssetMediaSize {
     Original = "original",

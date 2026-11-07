@@ -1,6 +1,7 @@
 import { createZodDto } from 'nestjs-zod';
 import z from 'zod';
 import { BBoxSchema } from 'src/dtos/bbox.dto.js';
+import { JournalFilterSchema } from 'src/dtos/journal-filter.dto.js'; // fork: journal filter
 import { AssetOrderBySchema, AssetOrderSchema, AssetVisibilitySchema } from 'src/enum.js';
 import { stringToBool } from 'src/validation.js';
 
@@ -30,6 +31,7 @@ const TimeBucketQueryBaseSchema = z
       'Filter by asset visibility status (ARCHIVE, TIMELINE, HIDDEN, LOCKED)',
     ),
     withCoordinates: stringToBool.optional().describe('Include location data in the response'),
+    journal: JournalFilterSchema.optional(), // fork: journal filter
     key: z.string().optional(),
     slug: z.string().optional(),
     bbox: z

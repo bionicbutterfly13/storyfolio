@@ -5150,7 +5150,7 @@
     },
     "/assets/{id}/sequence-neighbours": {
       "get": {
-        "description": "Get the assets immediately before and after an asset in the main timeline order (date, capture time, file name), within the timeline scope of the authenticated user (own and partner assets, timeline visibility, not trashed, stack primaries only).",
+        "description": "Get the assets immediately before and after an asset in the main timeline order (date, capture time, file name), within the timeline scope of the authenticated user (own and partner assets, timeline visibility, not trashed, stack primaries only), optionally restricted by the journal filter.",
         "operationId": "getSequenceNeighbours",
         "parameters": [
           {
@@ -5161,6 +5161,14 @@
               "format": "uuid",
               "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
               "type": "string"
+            }
+          },
+          {
+            "name": "journal",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/JournalFilter"
             }
           }
         ],
@@ -12114,6 +12122,14 @@
             }
           },
           {
+            "name": "journal",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/JournalFilter"
+            }
+          },
+          {
             "name": "lensModel",
             "required": false,
             "in": "query",
@@ -16553,6 +16569,14 @@
             }
           },
           {
+            "name": "journal",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/JournalFilter"
+            }
+          },
+          {
             "name": "key",
             "required": false,
             "in": "query",
@@ -16749,6 +16773,14 @@
             "description": "Filter by trash status (true for trashed assets only, false for non-trashed only)",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "journal",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/JournalFilter"
             }
           },
           {
@@ -18287,6 +18319,14 @@
         "description": "Retrieve assets that are children of a specific folder.",
         "operationId": "getAssetsByOriginalPath",
         "parameters": [
+          {
+            "name": "journal",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/JournalFilter"
+            }
+          },
           {
             "name": "path",
             "required": true,
@@ -20929,6 +20969,9 @@
               }
             ],
             "x-immich-state": "Deprecated"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalFilter"
           },
           "lensModel": {
             "deprecated": true,
@@ -23831,6 +23874,9 @@
             ],
             "x-immich-state": "Deprecated"
           },
+          "journal": {
+            "$ref": "#/components/schemas/JournalFilter"
+          },
           "lensModel": {
             "deprecated": true,
             "description": "Filter by lens model",
@@ -24986,6 +25032,15 @@
         ],
         "type": "string"
       },
+      "JournalFilter": {
+        "description": "Journal filter: 'all' (default, no filtering), 'only' (journal pages only) or 'exclude' (non-journal assets only). A journal page is an asset carrying its owner's tag with the value 'Journal' (case-insensitive).",
+        "enum": [
+          "all",
+          "only",
+          "exclude"
+        ],
+        "type": "string"
+      },
       "LibraryResponseDto": {
         "properties": {
           "assetCount": {
@@ -26038,6 +26093,9 @@
               }
             ],
             "x-immich-state": "Deprecated"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalFilter"
           },
           "lensModel": {
             "deprecated": true,
@@ -28739,6 +28797,9 @@
             ],
             "x-immich-state": "Deprecated"
           },
+          "journal": {
+            "$ref": "#/components/schemas/JournalFilter"
+          },
           "lensModel": {
             "deprecated": true,
             "description": "Filter by lens model",
@@ -31056,6 +31117,9 @@
             ],
             "x-immich-state": "Deprecated"
           },
+          "journal": {
+            "$ref": "#/components/schemas/JournalFilter"
+          },
           "language": {
             "description": "Search language code",
             "type": "string"
@@ -31823,6 +31887,9 @@
               }
             ],
             "x-immich-state": "Deprecated"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalFilter"
           },
           "lensModel": {
             "deprecated": true,

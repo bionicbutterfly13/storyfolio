@@ -9,12 +9,16 @@ import {
   searchSmart,
   type SmartSearchDto,
 } from '@immich/sdk';
+import { type JournalFilter, journalParams } from '$lib/managers/journal-filter-manager.svelte';
 import { handleError } from '$lib/utils/handle-error';
+
+// fork: journal filter
 
 export type SearchTerms = MetadataSearchDto &
   Pick<SmartSearchDto, 'query' | 'queryAssetId'> & { pageText?: string; allText?: string };
 
-type SearchContext = { smartSearchEnabled: boolean; language?: string; order: AssetOrder };
+// fork: journal filter - `journal` All (or absent) adds nothing to the request
+type SearchContext = { smartSearchEnabled: boolean; language?: string; order: AssetOrder; journal?: JournalFilter };
 
 const isSmart = (terms: SearchTerms, smartSearchEnabled: boolean) =>
   ('query' in terms || 'queryAssetId' in terms) && smartSearchEnabled;
@@ -27,29 +31,45 @@ export const isDateOrderedSearch = (terms: SearchTerms, smartSearchEnabled: bool
 export const getResultsDateOrder = (terms: SearchTerms, smartSearchEnabled: boolean, order: AssetOrder) =>
   isDateOrderedSearch(terms, smartSearchEnabled) ? order : undefined;
 
-export const runSearch = (searchDto: SearchTerms, { smartSearchEnabled, language, order }: SearchContext) => {
+export const runSearch = (searchDto: SearchTerms, { smartSearchEnabled, language, order, journal }: SearchContext) => {
   const { pageText, allText, ...otherFilters } = searchDto;
+  const journalFilter = journal ? journalParams(journal) : {}; // fork: journal filter
 
   if (pageText !== undefined) {
     return searchDescriptionSemantic({
-      descriptionSemanticSearchDto: { visibility: AssetVisibility.Timeline, ...otherFilters, query: pageText },
+      descriptionSemanticSearchDto: {
+        visibility: AssetVisibility.Timeline,
+        ...otherFilters,
+        query: pageText,
+        ...journalFilter,
+      },
     });
   }
 
   if (allText !== undefined) {
     return searchAllText({
-      allTextSearchDto: { visibility: AssetVisibility.Timeline, ...otherFilters, query: allText, order },
+      allTextSearchDto: {
+        visibility: AssetVisibility.Timeline,
+        ...otherFilters,
+        query: allText,
+        order,
+        ...journalFilter,
+      },
     });
   }
 
   if (isSmart(searchDto, smartSearchEnabled)) {
-    return searchSmart({ smartSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, language } });
+    return searchSmart({
+      smartSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, language, ...journalFilter },
+    });
   }
 
   // fork: date order for every metadata-endpoint search (filename, description, path, OCR, filters), oldest first by
   // default. This relies on MetadataSearchDto's flat `order` field; upstream v4 deprecates the flat fields in favour
   // of `orderBy`, so re-check this line (and searchOrderManager) when merging v4.
-  return searchAssets({ metadataSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, order } });
+  return searchAssets({
+    metadataSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, order, ...journalFilter },
+  });
 };
 
 export type SearchResult = Awaited<ReturnType<typeof runSearch>>;

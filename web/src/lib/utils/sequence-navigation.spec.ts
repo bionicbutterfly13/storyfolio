@@ -1,5 +1,6 @@
 import { getSequenceNeighbours, type SequenceNeighboursResponseDto } from '@immich/sdk';
 import { toastManager } from '@immich/ui';
+import { JournalFilter, journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
 import { navigate } from '$lib/utils/navigation';
 import { isSequenceClick, SEQUENCE_LOOKUP_DELAY_MS, SequenceNavigation } from './sequence-navigation.svelte';
 
@@ -144,5 +145,42 @@ describe('SequenceNavigation', () => {
     expect(options?.signal?.aborted).toBe(true);
     await vi.advanceTimersByTimeAsync(5000);
     expect(getSequenceNeighbours).toHaveBeenCalledOnce();
+  });
+
+  // fork: journal filter
+  describe('journal filter', () => {
+    afterEach(() => {
+      journalFilterManager.filter = JournalFilter.All;
+    });
+
+    it('CRITICAL: All sends only the id (no journal key)', async () => {
+      await sut.navigate('a', 'next');
+      expect(Object.keys(vi.mocked(getSequenceNeighbours).mock.calls[0][0])).toEqual(['id']);
+    });
+
+    it('Journals only asks for the next journal page and caches per filter', async () => {
+      journalFilterManager.filter = JournalFilter.Only;
+      vi.mocked(getSequenceNeighbours).mockResolvedValueOnce({ next: 'next-journal' });
+      await sut.navigate('a', 'next');
+      expect(getSequenceNeighbours).toHaveBeenLastCalledWith(
+        { id: 'a', journal: 'only' },
+        { signal: expect.any(AbortSignal) },
+      );
+      expect(navigate).toHaveBeenLastCalledWith({ targetRoute: 'current', assetId: 'next-journal' });
+
+      journalFilterManager.filter = JournalFilter.Exclude;
+      vi.mocked(getSequenceNeighbours).mockResolvedValueOnce({ next: 'next-photo' });
+      await sut.navigate('a', 'next');
+      expect(getSequenceNeighbours).toHaveBeenCalledTimes(2);
+      expect(navigate).toHaveBeenLastCalledWith({ targetRoute: 'current', assetId: 'next-photo' });
+    });
+
+    it('a settled lookup made under another filter is not shown', async () => {
+      sut.track('a', { next: true, previous: false });
+      await vi.advanceTimersByTimeAsync(SEQUENCE_LOOKUP_DELAY_MS);
+      expect(sut.neighbour('a', 'next')).toBe('later');
+      journalFilterManager.filter = JournalFilter.Only;
+      expect(sut.neighbour('a', 'next')).toBeUndefined();
+    });
   });
 });

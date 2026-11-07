@@ -25,6 +25,8 @@
   import { handlePromiseError } from '$lib/utils';
   import { deleteAssets } from '$lib/utils/actions';
   import { archiveAssets, getNextAsset, getPreviousAsset, navigateToAsset } from '$lib/utils/asset-utils';
+  import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte'; // fork: journal filter
+  import { listNeighboursByDate } from '$lib/utils/journal-filter-neighbours'; // fork: journal filter
   import { moveFocus } from '$lib/utils/focus-util';
   import { handleError } from '$lib/utils/handle-error';
   import { getJustifiedLayoutFromAssets } from '$lib/utils/layout-utils';
@@ -349,15 +351,15 @@
 
   // fork: chrono arrows - newest-first lists swap next/previous so › is later and ‹ earlier (unless grid order)
   const swapArrows = $derived(viewerArrowModeManager.swapFor(dateOrder));
-  const arrowNeighbours = $derived(
-    orientNeighbours(
-      {
-        next: getNextAsset(navigationAssets, assetViewerManager.asset),
-        previous: getPreviousAsset(navigationAssets, assetViewerManager.asset),
-      },
-      swapArrows,
-    ),
-  );
+  // fork: journal filter - an asset the filter hid stays open; its arrows go to the nearest listed assets by date
+  const gridNeighbours = $derived.by(() => {
+    const asset = assetViewerManager.asset;
+    if (journalFilterManager.isActive && asset && navigationAssets.every(({ id }) => id !== asset.id)) {
+      return listNeighboursByDate(navigationAssets, asset, dateOrder);
+    }
+    return { next: getNextAsset(navigationAssets, asset), previous: getPreviousAsset(navigationAssets, asset) };
+  });
+  const arrowNeighbours = $derived(orientNeighbours(gridNeighbours, swapArrows));
 
   const assetCursor = $derived<AssetCursor>({
     current: assetViewerManager.asset!,

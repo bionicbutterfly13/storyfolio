@@ -105,6 +105,11 @@ export class TimelineManager extends VirtualScrollManager {
   #scrollableElement: HTMLElement | undefined = $state();
   #unsubscribes: Array<() => void> = [];
 
+  // fork: journal filter - the filter of the loaded data (undefined = All)
+  get journalFilter() {
+    return this.#options.journal;
+  }
+
   get showAssetOwners() {
     return userPreferencesManager.showAssetOwners;
   }

@@ -1,5 +1,6 @@
 // fork: all text
 import { AssetOrder, searchAllText, searchAssets, searchDescriptionSemantic, searchSmart } from '@immich/sdk';
+import { JournalFilter } from '$lib/managers/journal-filter-manager.svelte';
 import { handleError } from '$lib/utils/handle-error';
 import { isDateOrderedSearch, runSearch, SearchPageLoader, type SearchResult } from '$lib/utils/search-request';
 
@@ -71,6 +72,40 @@ describe('runSearch', () => {
     expect(calls().pageText).toEqual([
       [{ descriptionSemanticSearchDto: { visibility: 'timeline', isFavorite: true, query: 'lecture notes' } }],
     ]);
+  });
+});
+
+// fork: journal filter
+describe('runSearch journal filter', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const everyEndpoint = async (journal?: JournalFilter) => {
+    const extra = journal === undefined ? {} : { journal };
+    await runSearch({ allText: 'river' }, { ...context, ...extra });
+    await runSearch({ description: 'river' }, { ...context, ...extra });
+    await runSearch({ query: 'river' }, { ...context, ...extra });
+    await runSearch({ pageText: 'river' }, { ...context, ...extra });
+    return [
+      calls().allText[0][0].allTextSearchDto,
+      calls().metadata[0][0].metadataSearchDto,
+      calls().smart[0][0].smartSearchDto,
+      calls().pageText[0][0].descriptionSemanticSearchDto,
+    ] as Array<Record<string, unknown>>;
+  };
+
+  it.each([undefined, JournalFilter.All])(
+    'CRITICAL: filter %s sends no journal key to any endpoint (requests identical to today)',
+    async (journal) => {
+      for (const dto of await everyEndpoint(journal)) {
+        expect(Object.keys(dto)).not.toContain('journal');
+      }
+    },
+  );
+
+  it.each([JournalFilter.Only, JournalFilter.Exclude])('filter %s is sent to every endpoint', async (journal) => {
+    for (const dto of await everyEndpoint(journal)) {
+      expect(dto.journal).toBe(journal);
+    }
   });
 });
 

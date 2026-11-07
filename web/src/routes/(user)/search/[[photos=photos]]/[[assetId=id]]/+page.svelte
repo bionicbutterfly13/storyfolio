@@ -48,6 +48,7 @@
   } from '@mdi/js';
   // fork: all text
   import { searchOrderManager } from '$lib/managers/search-order-manager.svelte';
+  import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte'; // fork: journal filter
   import {
     getResultsDateOrder, // fork: chrono arrows
     isDateOrderedSearch,
@@ -87,9 +88,11 @@
   };
 
   $effect(() => {
-    // we want this to *only* be reactive on `terms`
+    // we want this to *only* be reactive on `terms` (fork: and the journal filter)
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     terms;
+    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+    journalFilterManager.filter;
     untrack(() => handlePromiseError(onSearchQueryUpdate()));
   });
 
@@ -160,7 +163,7 @@
     // fork: page text, all text - only the newest request lands (see SearchPageLoader)
     const outcome = await searchPageLoader.load(
       searchDto,
-      { smartSearchEnabled, language: $lang, order: searchOrderManager.order },
+      { smartSearchEnabled, language: $lang, order: searchOrderManager.order, journal: journalFilterManager.filter },
       ({ albums, assets }) => {
         searchResultAlbums.push(...albums.items);
         searchResultAssets.push(...assets.items);

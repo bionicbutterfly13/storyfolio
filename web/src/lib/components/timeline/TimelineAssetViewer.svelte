@@ -15,6 +15,9 @@
     viewerArrowModeManager,
   } from '$lib/managers/viewer-arrow-mode-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
+  // fork: journal filter
+  import { findTimelineMonthForAsset } from '$lib/managers/timeline-manager/internal/search-support.svelte';
+  import { timelineNeighboursByDate } from '$lib/utils/journal-filter-neighbours';
   import { websocketEvents } from '$lib/stores/websocket';
   import { handlePromiseError } from '$lib/utils';
   import { navigateToAsset } from '$lib/utils/asset-utils';
@@ -103,9 +106,21 @@
     return navigateToAsset(target?.asset);
   };
 
+  /** fork: journal filter - the shown asset is filtered out: its neighbours are the nearest assets by date */
+  const getFilteredOutNeighbours = async (currentAsset: AssetResponseDto) => {
+    if (!timelineManager.journalFilter || findTimelineMonthForAsset(timelineManager, currentAsset.id)) {
+      return;
+    }
+    const { next, previous } = await timelineNeighboursByDate(timelineManager, currentAsset);
+    return Promise.all([next && getAsset(next.id), previous && getAsset(previous.id)]);
+  };
+
   const loadCloseAssets = async (currentAsset: AssetResponseDto) => {
     const token = ++loadToken;
-    const [next, previous] = await Promise.all([getNextAsset(currentAsset), getPreviousAsset(currentAsset)]);
+    let [next, previous] = await Promise.all([getNextAsset(currentAsset), getPreviousAsset(currentAsset)]);
+    if (!next && !previous) {
+      [next, previous] = (await getFilteredOutNeighbours(currentAsset)) ?? [next, previous]; // fork: journal filter
+    }
     if (token !== loadToken) {
       return;
     }
@@ -113,6 +128,8 @@
   };
 
   //TODO: replace this with async derived in svelte 6
+  // fork: journal filter - this also re-runs when the timeline reloads (the neighbour lookup reads isInitialized), so a
+  // filter switch re-computes the arrows while the viewer stays on the current asset
   $effect(() => {
     const asset = assetViewerManager.asset;
     if (asset) {

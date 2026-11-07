@@ -2,6 +2,9 @@
   import BrowseOrderToggle from '$lib/components/browse-order/BrowseOrderToggle.svelte'; // fork: browse order
   import { browseOrderManager, orderFolderAssets } from '$lib/managers/browse-order-manager.svelte'; // fork: browse order
   import { mdiSortAlphabeticalAscending } from '@mdi/js'; // fork: browse order
+  import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte'; // fork: journal filter
+  import { handleError } from '$lib/utils/handle-error'; // fork: journal filter
+  import { AssetOrder, getAssetsByOriginalPath } from '@immich/sdk'; // fork: journal filter
   import { afterNavigate, beforeNavigate, goto, invalidateAll } from '$app/navigation';
   import { isAssetViewerRoute } from '$lib/utils/navigation';
   import ActionMenuItem from '$lib/components/ActionMenuItem.svelte';
@@ -41,7 +44,40 @@
   }
 
   let { data }: Props = $props();
-  const folderAssets = $derived(orderFolderAssets(data.pathAssets ?? [], browseOrderManager.order)); // fork: browse order
+  // fork: journal filter - under Journals only / Photos only the folder shows the ids the server returns for the filter
+  // (nothing until they arrive); All requests nothing extra.
+  let journalFiltered = $state<{ key: string; ids: Set<string> }>();
+  const journalKey = $derived(
+    journalFilterManager.isActive ? JSON.stringify([data.tree.path, journalFilterManager.filter]) : undefined,
+  );
+  $effect(() => {
+    const key = journalKey;
+    const { path } = data.tree;
+    const filter = journalFilterManager.filter;
+    if (!key || !data.pathAssets?.length) {
+      return;
+    }
+    let cancelled = false;
+    getAssetsByOriginalPath({ path, journal: filter })
+      .then((assets) => {
+        if (!cancelled) {
+          journalFiltered = { key, ids: new Set(assets.map(({ id }) => id)) };
+        }
+      })
+      .catch((error) => handleError(error, $t('failed_to_load_assets')));
+    return () => {
+      cancelled = true;
+    };
+  });
+  const visiblePathAssets = $derived.by(() => {
+    const assets = data.pathAssets ?? [];
+    if (!journalKey) {
+      return assets;
+    }
+    const ids = journalFiltered?.key === journalKey ? journalFiltered.ids : undefined;
+    return ids ? assets.filter(({ id }) => ids.has(id)) : [];
+  });
+  const folderAssets = $derived(orderFolderAssets(visiblePathAssets, browseOrderManager.order)); // fork: browse order
 
   const viewport: Viewport = $state({ width: 0, height: 0 });
   let folderScrollContainer: HTMLElement | undefined = $state();
@@ -129,6 +165,7 @@
           assetInteraction={assetMultiSelectManager}
           {viewport}
           showAssetName={true}
+          dateOrder={browseOrderManager.order === AssetOrder.Asc ? AssetOrder.Asc : undefined}
           pageHeaderOffset={54}
           onReload={triggerAssetUpdate}
         />
