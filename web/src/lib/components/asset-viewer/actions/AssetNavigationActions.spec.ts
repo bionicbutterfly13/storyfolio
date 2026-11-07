@@ -5,27 +5,46 @@ import PreviousAssetAction from './PreviousAssetAction.svelte';
 const getButton = (container: HTMLElement) => container.querySelector('button')!;
 
 describe('NextAssetAction / PreviousAssetAction sequence navigation', () => {
-  it('CRITICAL: a plain click and plain ArrowRight keep result-set navigation', async () => {
+  it('CRITICAL: plain click, ArrowRight and d keep result-set navigation', async () => {
     const onNextAsset = vi.fn();
     const onNextInSequence = vi.fn();
     const { container } = render(NextAssetAction, { onNextAsset, onNextInSequence });
 
     await fireEvent.click(getButton(container));
     await fireEvent.keyDown(document, { key: 'ArrowRight' });
+    await fireEvent.keyDown(document, { key: 'd' });
 
-    expect(onNextAsset).toHaveBeenCalledTimes(2);
+    expect(onNextAsset).toHaveBeenCalledTimes(3);
     expect(onNextInSequence).not.toHaveBeenCalled();
   });
 
-  it('CRITICAL: a plain click and plain ArrowLeft keep result-set navigation', async () => {
+  it('CRITICAL: plain click, ArrowLeft and a keep result-set navigation', async () => {
     const onPreviousAsset = vi.fn();
     const onPreviousInSequence = vi.fn();
     const { container } = render(PreviousAssetAction, { onPreviousAsset, onPreviousInSequence });
 
     await fireEvent.click(getButton(container));
     await fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    await fireEvent.keyDown(document, { key: 'a' });
 
-    expect(onPreviousAsset).toHaveBeenCalledTimes(2);
+    expect(onPreviousAsset).toHaveBeenCalledTimes(3);
+    expect(onPreviousInSequence).not.toHaveBeenCalled();
+  });
+
+  it('CRITICAL: modifier + arrow keys never trigger sequence navigation', async () => {
+    const onNextAsset = vi.fn();
+    const onNextInSequence = vi.fn();
+    const onPreviousAsset = vi.fn();
+    const onPreviousInSequence = vi.fn();
+    render(NextAssetAction, { onNextAsset, onNextInSequence });
+    render(PreviousAssetAction, { onPreviousAsset, onPreviousInSequence });
+
+    for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { altKey: true }]) {
+      await fireEvent.keyDown(document, { key: 'ArrowRight', ...modifier });
+      await fireEvent.keyDown(document, { key: 'ArrowLeft', ...modifier });
+    }
+
+    expect(onNextInSequence).not.toHaveBeenCalled();
     expect(onPreviousInSequence).not.toHaveBeenCalled();
   });
 
@@ -76,16 +95,34 @@ describe('NextAssetAction / PreviousAssetAction sequence navigation', () => {
     expect(onNextAsset).toHaveBeenCalledOnce();
   });
 
-  it('a sequence-only button is dimmed and registers no plain arrow shortcut', async () => {
-    const onNextAsset = vi.fn();
-    const onNextInSequence = vi.fn();
-    const { container } = render(NextAssetAction, { onNextAsset, onNextInSequence, sequenceOnly: true });
+  it('a normal button keeps its label and has no ⌘-click hint', () => {
+    const { container } = render(NextAssetAction, { onNextAsset: vi.fn(), onNextInSequence: vi.fn() });
+    const button = getButton(container);
 
-    await fireEvent.keyDown(document, { key: 'ArrowRight' });
-    expect(onNextAsset).not.toHaveBeenCalled();
-    expect(getButton(container).classList.contains('opacity-40')).toBe(true);
+    expect(button.getAttribute('aria-label')).toBe('view_next_asset');
+    expect(button.hasAttribute('title')).toBe(false);
+    expect(button.hasAttribute('aria-disabled')).toBe(false);
+    expect(button.classList.contains('opacity-60')).toBe(false);
+  });
 
-    await fireEvent.click(getButton(container), { metaKey: true });
-    expect(onNextInSequence).toHaveBeenCalledOnce();
+  it('a sequence-only button is dimmed, aria-disabled, labelled with the hint, and only Command-click acts', async () => {
+    const onPreviousAsset = vi.fn();
+    const onPreviousInSequence = vi.fn();
+    const { container } = render(PreviousAssetAction, { onPreviousAsset, onPreviousInSequence, sequenceOnly: true });
+    const button = getButton(container);
+
+    expect(button.classList.contains('opacity-60')).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.getAttribute('aria-label')).toBe('sequence_nav_previous_hint');
+    expect(button.getAttribute('title')).toBe('sequence_nav_previous_hint');
+
+    await fireEvent.keyDown(document, { key: 'ArrowLeft' });
+    await fireEvent.keyDown(document, { key: 'a' });
+    await fireEvent.click(button);
+    expect(onPreviousAsset).not.toHaveBeenCalled();
+    expect(onPreviousInSequence).not.toHaveBeenCalled();
+
+    await fireEvent.click(button, { metaKey: true });
+    expect(onPreviousInSequence).toHaveBeenCalledOnce();
   });
 });

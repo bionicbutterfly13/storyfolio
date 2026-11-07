@@ -5148,6 +5148,63 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/assets/{id}/sequence-neighbours": {
+      "get": {
+        "description": "Get the assets immediately before and after an asset in the main timeline order (date, capture time, file name), within the timeline scope of the authenticated user (own and partner assets, timeline visibility, not trashed, stack primaries only).",
+        "operationId": "getSequenceNeighbours",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceNeighboursResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get timeline-sequence neighbours",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.3",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.3",
+            "state": "Beta"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Beta"
+      }
+    },
     "/assets/{id}/thumbnail": {
       "get": {
         "description": "Retrieve the thumbnail image for the specified asset. Viewing the fullsize thumbnail might redirect to downloadAsset, which requires a different permission.",
@@ -29061,6 +29118,19 @@
           "camera-lens-model"
         ],
         "type": "string"
+      },
+      "SequenceNeighboursResponseDto": {
+        "properties": {
+          "next": {
+            "description": "ID of the asset immediately later in the main timeline order",
+            "type": "string"
+          },
+          "previous": {
+            "description": "ID of the asset immediately earlier in the main timeline order",
+            "type": "string"
+          }
+        },
+        "type": "object"
       },
       "ServerAboutResponseDto": {
         "properties": {

@@ -23,7 +23,7 @@
   import { getSharedLink, handlePromiseError } from '$lib/utils';
   import type { OnUndoDelete } from '$lib/utils/actions';
   import { navigateToAsset } from '$lib/utils/asset-utils';
-  import { getSequenceNeighbour, type SequenceDirection } from '$lib/utils/sequence-navigation';
+  import { SequenceNavigation } from '$lib/utils/sequence-navigation.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import { navigate } from '$lib/utils/navigation';
   import { InvocationTracker } from '$lib/utils/invocationTracker';
@@ -293,44 +293,15 @@
 
   // fork: sequence navigation (Command-click on ‹ ›); plain clicks/arrows still use the cursor above
   const canSequenceNavigate = $derived(sequenceNavigation && !sharedLink && !authManager.isSharedLink);
-  const navigateSequence = (direction: SequenceDirection) => {
-    if (tracker.isActive()) {
-      return;
-    }
-    const current = asset;
-    void tracker.invoke(async () => {
-      const known = sequenceEdges?.id === current.id ? sequenceEdges[direction] : undefined;
-      await navigateToAsset(known ?? (await getSequenceNeighbour(current, direction)));
-    }, $t('error_while_navigating'));
-  };
-
-  // at a result-set edge (or on an asset outside the set) the ‹ › button would be hidden;
-  // look up the sequence neighbour there so the button can still be Command-clicked
-  let sequenceEdges = $state<{ id: string; next?: AssetResponseDto; previous?: AssetResponseDto }>();
+  const sequence = new SequenceNavigation();
+  onDestroy(() => sequence.destroy());
   $effect(() => {
-    const current = asset;
-    const needNext = !nextAsset;
-    const needPrevious = !previousAsset;
-    if (!canSequenceNavigate || !showNavigation || (!needNext && !needPrevious)) {
-      sequenceEdges = undefined;
-      return;
+    if (canSequenceNavigate && showNavigation) {
+      sequence.track(asset.id, { next: !nextAsset, previous: !previousAsset });
     }
-    untrack(() => {
-      sequenceEdges = { id: current.id };
-      void Promise.all([
-        needNext ? getSequenceNeighbour(current, 'next') : undefined,
-        needPrevious ? getSequenceNeighbour(current, 'previous') : undefined,
-      ])
-        .then(([next, previous]) => {
-          if (sequenceEdges?.id === current.id) {
-            sequenceEdges = { id: current.id, next, previous };
-          }
-        })
-        .catch(() => {});
-    });
   });
-  const previousInSequence = $derived(sequenceEdges?.id === asset.id ? sequenceEdges.previous : undefined);
-  const nextInSequence = $derived(sequenceEdges?.id === asset.id ? sequenceEdges.next : undefined);
+  const showPrevious = $derived(!!previousAsset || (canSequenceNavigate && !!sequence.neighbour(asset.id, 'previous')));
+  const showNext = $derived(!!nextAsset || (canSequenceNavigate && !!sequence.neighbour(asset.id, 'next')));
 
   const navigateStack = (direction: 'previous' | 'next') => {
     if (!stack || !withStacked || assetViewerManager.isShowEditor) {
@@ -591,11 +562,11 @@
     </div>
   {/if}
 
-  {#if $slideshowState === SlideshowState.None && showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && (previousAsset || previousInSequence)}
+  {#if $slideshowState === SlideshowState.None && showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && showPrevious}
     <div class="col-span-1 col-start-1 row-span-full row-start-1 my-auto justify-self-start">
       <PreviousAssetAction
         onPreviousAsset={() => navigateAsset('previous')}
-        onPreviousInSequence={canSequenceNavigate ? () => navigateSequence('previous') : undefined}
+        onPreviousInSequence={canSequenceNavigate ? () => void sequence.navigate(asset.id, 'previous') : undefined}
         sequenceOnly={!previousAsset}
       />
     </div>
@@ -673,11 +644,11 @@
     {/if}
   </div>
 
-  {#if $slideshowState === SlideshowState.None && showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && (nextAsset || nextInSequence)}
+  {#if $slideshowState === SlideshowState.None && showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && showNext}
     <div class="col-span-1 col-start-4 row-span-full row-start-1 my-auto justify-self-end">
       <NextAssetAction
         onNextAsset={() => navigateAsset('next')}
-        onNextInSequence={canSequenceNavigate ? () => navigateSequence('next') : undefined}
+        onNextInSequence={canSequenceNavigate ? () => void sequence.navigate(asset.id, 'next') : undefined}
         sequenceOnly={!nextAsset}
       />
     </div>

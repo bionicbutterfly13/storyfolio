@@ -1509,6 +1509,12 @@ export type AssetReplaceResponseDto = {
     previousChecksum: string;
     status: AssetReplaceStatus;
 };
+export type SequenceNeighboursResponseDto = {
+    /** ID of the asset immediately later in the main timeline order */
+    next?: string;
+    /** ID of the asset immediately earlier in the main timeline order */
+    previous?: string;
+};
 export type SignUpDto = {
     /** User email */
     email: string;
@@ -5220,6 +5226,19 @@ export function replaceAssetFile({ id, assetReplaceDto }: {
         method: "PUT",
         body: assetReplaceDto
     })));
+}
+/**
+ * Get timeline-sequence neighbours
+ */
+export function getSequenceNeighbours({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: SequenceNeighboursResponseDto;
+    }>(`/assets/${encodeURIComponent(id)}/sequence-neighbours`, {
+        ...opts
+    }));
 }
 /**
  * View asset thumbnail

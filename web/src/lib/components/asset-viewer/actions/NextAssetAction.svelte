@@ -29,7 +29,7 @@
   onClick={onNextAsset}
   onSequenceClick={onNextInSequence}
   {sequenceOnly}
-  title={onNextInSequence ? $t('sequence_nav_next_hint') : undefined}
+  sequenceHint={$t('sequence_nav_next_hint')}
   label={$t('view_next_asset')}
 >
   <Icon icon={languageManager.rtl ? mdiChevronLeft : mdiChevronRight} size="36" aria-hidden />
