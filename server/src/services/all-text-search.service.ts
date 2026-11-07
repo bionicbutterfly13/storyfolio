@@ -1,5 +1,6 @@
 // fork: all text
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { AllTextSearchDto } from 'src/dtos/all-text-search.dto.js';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
@@ -7,12 +8,26 @@ import { SearchResponseDto } from 'src/dtos/search.dto.js';
 import { AssetOrder, AssetVisibility, Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
-import { parseAllTextQuery } from 'src/utils/all-text-search.js';
+import { ALL_TEXT_MAX_TERMS, countAllTextTerms, parseAllTextQuery } from 'src/utils/all-text-search.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
+
+// Unset only in tests; the server sets it at bootstrap.
+const getMediaLocation = () => {
+  try {
+    return StorageCore.getMediaLocation();
+  } catch {
+    return '';
+  }
+};
 
 @Injectable()
 export class AllTextSearchService extends BaseService {
   async search(auth: AuthDto, dto: AllTextSearchDto): Promise<SearchResponseDto> {
+    const query = parseAllTextQuery(dto.query);
+    if (countAllTextTerms(query) > ALL_TEXT_MAX_TERMS) {
+      throw new BadRequestException(`Too many search terms (at most ${ALL_TEXT_MAX_TERMS})`);
+    }
+
     if (dto.visibility === AssetVisibility.Locked) {
       requireElevatedPermission(auth);
     }
@@ -29,7 +44,6 @@ export class AllTextSearchService extends BaseService {
 
     const page = dto.page ?? 1;
     const size = dto.size;
-    const query = parseAllTextQuery(dto.query);
     const { hasNextPage, items } =
       query.length === 0
         ? { hasNextPage: false, items: [] }
@@ -40,6 +54,7 @@ export class AllTextSearchService extends BaseService {
               query,
               userIds,
               viewingUserId: auth.user.id,
+              mediaLocation: getMediaLocation(),
               visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
               // Oldest first by default, so the viewer's next arrow moves forward in time.
               orderDirection: dto.order ?? AssetOrder.Asc,

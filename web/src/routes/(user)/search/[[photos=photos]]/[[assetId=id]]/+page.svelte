@@ -27,7 +27,6 @@
   import { lang, locale } from '$lib/stores/preferences.store';
   import { handlePromiseError } from '$lib/utils';
   import { parseUtcDate } from '$lib/utils/date-time';
-  import { handleError } from '$lib/utils/handle-error';
   import { isAlbumsRoute, isPeopleRoute } from '$lib/utils/navigation';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
   import {
@@ -49,7 +48,7 @@
   } from '@mdi/js';
   // fork: all text
   import { searchOrderManager } from '$lib/managers/search-order-manager.svelte';
-  import { isDateOrderedSearch, runSearch, type SearchTerms } from '$lib/utils/search-request';
+  import { isDateOrderedSearch, SearchPageLoader, type SearchTerms } from '$lib/utils/search-request';
   import { onMount, tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -73,6 +72,7 @@
   let terms = $derived<SearchTerms>(searchQuery ? JSON.parse(searchQuery) : {});
   let searchTermKeys = $derived(getObjectKeys(terms));
   // fork: all text
+  const searchPageLoader = new SearchPageLoader();
   let dateOrdered = $derived(isDateOrderedSearch(terms, smartSearchEnabled));
 
   // fork: all text
@@ -152,21 +152,19 @@
       ...terms,
     };
 
-    try {
-      // fork: page text, all text
-      const { albums, assets } = await runSearch(searchDto, {
-        smartSearchEnabled,
-        language: $lang,
-        order: searchOrderManager.order,
-      });
-
-      searchResultAlbums.push(...albums.items);
-      searchResultAssets.push(...assets.items);
-
-      nextPage = Number(assets.nextPage) || 0;
-    } catch (error) {
-      handleError(error, $t('loading_search_results_failed'));
-    } finally {
+    // fork: page text, all text - only the newest request lands (see SearchPageLoader)
+    const outcome = await searchPageLoader.load(
+      searchDto,
+      { smartSearchEnabled, language: $lang, order: searchOrderManager.order },
+      ({ albums, assets }) => {
+        searchResultAlbums.push(...albums.items);
+        searchResultAssets.push(...assets.items);
+        nextPage = Number(assets.nextPage) || 0;
+      },
+      $t('loading_search_results_failed'),
+    );
+    // a stale request leaves isLoading to the newer one still in flight
+    if (outcome !== 'stale') {
       isLoading = false;
     }
   };

@@ -1,11 +1,12 @@
 // fork: all text
 import {
-  ALL_TEXT_MAX_TERMS,
+  countAllTextTerms,
   escapeLikePattern,
   escapeRegexPattern,
   isWholeWordTerm,
   normalizeAbbreviations,
   parseAllTextQuery,
+  storageRootPattern,
   wholeWordPattern,
 } from 'src/utils/all-text-search.js';
 
@@ -39,13 +40,46 @@ describe('parseAllTextQuery', () => {
     expect(parseAllTextQuery('UN "OR" Delta')).toEqual([['UN'], ['OR'], ['Delta']]);
   });
 
-  it('drops abbreviation dots from terms', () => {
-    expect(parseAllTextQuery('U.N. "U.S.A trip"')).toEqual([['UN'], ['USA trip']]);
+  it('keeps abbreviation dots in terms but treats dotted and plain spellings as duplicates', () => {
+    expect(parseAllTextQuery('U.N. "U.S.A trip"')).toEqual([['U.N.'], ['U.S.A trip']]);
+    expect(parseAllTextQuery('U.N. UN un')).toEqual([['U.N.']]);
   });
 
-  it('caps the number of terms', () => {
+  it('builds OR groups before removing duplicates, so a repeated word never widens the query', () => {
+    // May AND (May OR Delta): the repeat must not turn into (May OR Delta)
+    expect(parseAllTextQuery('May May OR Delta')).toEqual([['May'], ['May', 'Delta']]);
+    expect(parseAllTextQuery('Delta UN Delta OR Echo')).toEqual([['Delta'], ['UN'], ['Delta', 'Echo']]);
+  });
+
+  it('removes duplicate terms within a group and duplicate groups', () => {
+    expect(parseAllTextQuery('UN OR un OR Delta')).toEqual([['UN', 'Delta']]);
+    expect(parseAllTextQuery('UN OR Delta church delta OR U.N.')).toEqual([['UN', 'Delta'], ['church']]);
+  });
+
+  it('does not join across a skipped empty term', () => {
+    expect(parseAllTextQuery('a OR "" b')).toEqual([['a'], ['b']]);
+    expect(parseAllTextQuery('a OR "  " b')).toEqual([['a'], ['b']]);
+  });
+
+  it('does not truncate long queries; the caller rejects them', () => {
     const query = Array.from({ length: 50 }, (_, i) => `w${i}`).join(' ');
-    expect(parseAllTextQuery(query).flat()).toHaveLength(ALL_TEXT_MAX_TERMS);
+    expect(countAllTextTerms(parseAllTextQuery(query))).toBe(50);
+    expect(countAllTextTerms(parseAllTextQuery('a OR b c'))).toBe(3);
+  });
+});
+
+const strip = (mediaLocation: string, path: string) => path.replace(new RegExp(storageRootPattern(mediaLocation)), '');
+
+describe('storageRootPattern', () => {
+  it('strips the media location, upload/library folder and user folder', () => {
+    expect(strip('/data', '/data/upload/1234-uuid/ab/cd/x.jpg')).toBe('ab/cd/x.jpg');
+    expect(strip('/data/', '/data/library/user/2024/x.jpg')).toBe('2024/x.jpg');
+    expect(strip('', '/upload/1234-uuid/x.jpg')).toBe('x.jpg');
+    expect(strip('/usr/src/app/upload', '/usr/src/app/upload/upload/u/x.jpg')).toBe('x.jpg');
+  });
+
+  it('leaves external library paths whole', () => {
+    expect(strip('/data', '/mnt/photos/upload/u/x.jpg')).toBe('/mnt/photos/upload/u/x.jpg');
   });
 });
 

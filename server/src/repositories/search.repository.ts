@@ -724,9 +724,23 @@ export class SearchRepository {
   // fork: all text - every term must match some text field; never trashed, locked only for the viewer's own.
   async searchAllText(
     pagination: SearchPaginationOptions,
-    options: AssetSearchOptions & { query: AllTextQuery; viewingUserId: string },
+    options: AssetSearchOptions & { query: AllTextQuery; viewingUserId: string; mediaLocation: string },
   ) {
-    const { query, viewingUserId, ...rest } = options;
+    const { query, viewingUserId, mediaLocation, ...rest } = options;
+    if (query.length === 0) {
+      // An empty query must match nothing, not everything.
+      return paginationHelper([], pagination.size);
+    }
+
+    // Unaccent the terms first so LIKE/regex escaping applies to the text actually compared (f_unaccent can
+    // turn a plain character into a wildcard, e.g. '…' into '...').
+    const flat = query.flat();
+    const { rows } = await sql<{ terms: string[] }>`
+      select array(select f_unaccent(t) from unnest(${flat}::text[]) with ordinality as u(t, n) order by n) as terms
+    `.execute(this.db);
+    const unaccented = rows[0].terms;
+    let index = 0;
+    const groups = query.map((group) => group.map(() => unaccented[index++]));
 
     const orderDirection = (options.orderDirection?.toLowerCase() || 'asc') as OrderByDirection;
     const items = await searchAssetBuilderLegacy(this.db, {
@@ -741,11 +755,13 @@ export class SearchRepository {
       .where((eb) =>
         eb.or([eb('asset.visibility', '!=', AssetVisibility.Locked), eb('asset.ownerId', '=', viewingUserId)]),
       )
-      // AND of OR-groups. An empty query must match nothing, not everything.
+      // AND of OR-groups
       .where((eb) =>
-        query.length === 0
-          ? sql<boolean>`false`
-          : eb.and(query.map((group) => eb.or(group.map((term) => allTextTermPredicate(term, viewingUserId))))),
+        eb.and(
+          groups.map((group) =>
+            eb.or(group.map((term) => allTextTermPredicate(term, { viewingUserId, mediaLocation }))),
+          ),
+        ),
       )
       .orderBy('asset.fileCreatedAt', orderDirection)
       .orderBy('asset.id', orderDirection)

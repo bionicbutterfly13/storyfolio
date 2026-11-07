@@ -1,19 +1,26 @@
 // fork: all text
+import { BadRequestException } from '@nestjs/common';
 import { Kysely, sql } from 'kysely';
+import { ClsServiceManager } from 'nestjs-cls';
 import { appendFileSync } from 'node:fs';
+import { StorageCore } from 'src/cores/storage.core.js';
 import { AllTextSearchDto } from 'src/dtos/all-text-search.dto.js';
+import { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetOrder, AssetVisibility } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
+import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { PartnerRepository } from 'src/repositories/partner.repository.js';
 import { PersonRepository } from 'src/repositories/person.repository.js';
 import { SearchRepository } from 'src/repositories/search.repository.js';
 import { TagRepository } from 'src/repositories/tag.repository.js';
+import { VaultRepository } from 'src/repositories/vault.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AllTextSearchService } from 'src/services/all-text-search.service.js';
+import { setVaultAccessContext } from 'src/utils/vault-access.js';
 import { mediumFactory, newMediumService } from 'test/medium.factory.js';
 import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
@@ -344,6 +351,231 @@ describe(AllTextSearchService.name, { timeout: 120_000 }, () => {
     ]);
   });
 
+  describe('review fixes', () => {
+    it('never widens AND to OR when a word repeats next to an OR group', async () => {
+      const { sut, ctx, auth, plain, delta, newAsset } = await journal();
+      // May AND (May OR Delta) = May; Delta alone must not match
+      expect(ids(await sut.search(auth, dto('May May OR Delta')))).toEqual([plain.id]);
+      expect(ids(await sut.search(auth, dto('May May OR Delta')))).not.toContain(delta.id);
+
+      const deltaEcho = await newAsset();
+      await ctx.newExif({ assetId: deltaEcho.id, description: 'delta and echo at noon' });
+      const deltaUn = await newAsset();
+      await ctx.newExif({ assetId: deltaUn.id, description: 'delta near UN' });
+      // Delta AND UN AND (Delta OR Echo)
+      expect(ids(await sut.search(auth, dto('Delta UN Delta OR Echo')))).toEqual([deltaUn.id]);
+    });
+
+    it('does not join the terms around a skipped empty phrase with OR', async () => {
+      const { sut, ctx, auth, newAsset } = await fixture();
+      const alpha = await newAsset();
+      await ctx.newExif({ assetId: alpha.id, description: 'alphabetic notes' });
+      const both = await newAsset();
+      await ctx.newExif({ assetId: both.id, description: 'alphabetic bravissimo notes' });
+      const bravo = await newAsset();
+      await ctx.newExif({ assetId: bravo.id, description: 'bravissimo notes' });
+      expect(ids(await sut.search(auth, dto('alphabetic OR "" bravissimo')))).toEqual([both.id]);
+    });
+
+    it('rejects more than 20 terms with 400 instead of dropping them', async () => {
+      const { sut, ctx, auth, newAsset } = await fixture();
+      const asset = await newAsset();
+      const words = Array.from({ length: 21 }, (_, i) => `wordling${i}`);
+      await ctx.newExif({ assetId: asset.id, description: words.join(' ') });
+      expect(ids(await sut.search(auth, dto(words.slice(0, 20).join(' '))))).toEqual([asset.id]);
+      await expect(sut.search(auth, dto(words.join(' ')))).rejects.toBeInstanceOf(BadRequestException);
+      await expect(sut.search(auth, dto(`${words.slice(0, 20).join(' ')} OR extra`))).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+    });
+
+    it('escapes the term after unaccenting it, so an ellipsis is not a wildcard', async () => {
+      const { sut, ctx, auth, newAsset } = await fixture();
+      const abc = await newAsset();
+      await ctx.newExif({ assetId: abc.id, description: 'abc' });
+      const ellipsis = await newAsset();
+      await ctx.newExif({ assetId: ellipsis.id, description: 'and then…' });
+      expect(ids(await sut.search(auth, dto('…')))).toEqual([ellipsis.id]);
+      expect(ids(await sut.search(auth, dto('"x…"')))).toEqual([]);
+    });
+
+    it("never matches another user's tag, even on a partner or shared-album asset", async () => {
+      const { sut, ctx, auth, user } = await fixture();
+      const { user: partner } = await ctx.newUser();
+      await ctx.newPartner({ sharedById: partner.id, sharedWithId: user.id });
+      const { asset: partnerAsset } = await ctx.newAsset({ ownerId: partner.id });
+      const { tag: partnerTag } = await ctx.newTag({ userId: partner.id, value: 'Partnerish/Clandestinox' });
+      await ctx.newTagAsset({ tagIds: [partnerTag.id!], assetIds: [partnerAsset.id] });
+      expect(ids(await sut.search(auth, dto('clandestinox')))).toEqual([]);
+
+      const { user: owner } = await ctx.newUser();
+      const { asset: sharedAsset } = await ctx.newAsset({ ownerId: owner.id });
+      const { album } = await ctx.newAlbum({ ownerId: owner.id, albumName: 'Shared trip' }, [sharedAsset.id]);
+      await ctx.newAlbumUser({ albumId: album.id, userId: user.id });
+      const { tag: ownerTag } = await ctx.newTag({ userId: owner.id, value: 'Furtivequill' });
+      await ctx.newTagAsset({ tagIds: [ownerTag.id!], assetIds: [sharedAsset.id] });
+      expect(ids(await sut.search(auth, dto('furtivequill', { albumIds: [album.id] })))).toEqual([]);
+      // the album itself is searchable for the member
+      expect(ids(await sut.search(auth, dto('shared trip', { albumIds: [album.id] })))).toEqual([sharedAsset.id]);
+
+      // the viewer's own tag on the shared asset does match
+      const { tag: myTag } = await ctx.newTag({ userId: user.id, value: 'Mineowntaggo' });
+      await ctx.newTagAsset({ tagIds: [myTag.id!], assetIds: [sharedAsset.id] });
+      expect(ids(await sut.search(auth, dto('mineowntaggo', { albumIds: [album.id] })))).toEqual([sharedAsset.id]);
+    });
+
+    it("never matches another user's name for a person or a hidden person", async () => {
+      const { sut, ctx, auth, newAsset, user } = await fixture();
+      const asset = await newAsset();
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Shown Name' });
+      await ctx.newAssetFace({ assetId: asset.id, personGroupId: person.personGroupId });
+      const { user: other } = await ctx.newUser();
+      await ctx.newPerson({ ownerId: other.id, personGroupId: person.personGroupId, name: 'Othersecretname' });
+      expect(ids(await sut.search(auth, dto('othersecretname')))).toEqual([]);
+
+      const hiddenAsset = await newAsset();
+      const { person: hidden } = await ctx.newPerson({ ownerId: user.id, name: 'Concealedperson', isHidden: true });
+      await ctx.newAssetFace({ assetId: hiddenAsset.id, personGroupId: hidden.personGroupId });
+      expect(ids(await sut.search(auth, dto('concealedperson')))).toEqual([]);
+    });
+
+    it('pages through equal dates in id order with no duplicates or gaps, both directions', async () => {
+      const { sut, ctx, auth, newAsset } = await fixture();
+      const date = new Date('2021-05-05T05:05:05.000Z');
+      const assets = [];
+      for (let i = 0; i < 4; i++) {
+        const asset = await newAsset({ fileCreatedAt: date, localDateTime: date });
+        await ctx.newExif({ assetId: asset.id, description: 'samedate quokka' });
+        assets.push(asset.id);
+      }
+      for (const order of [AssetOrder.Asc, AssetOrder.Desc]) {
+        const seen: string[] = [];
+        for (let page = 1; page <= 4; page++) {
+          const response = await sut.search(auth, dto('quokka', { size: 1, page, order }));
+          seen.push(...ids(response));
+          expect(response.assets.nextPage).toBe(page < 4 ? String(page + 1) : null);
+        }
+        const sorted = assets.toSorted();
+        expect(seen).toEqual(order === AssetOrder.Asc ? sorted : sorted.toReversed());
+      }
+    });
+
+    it('applies abbreviation dots to free text only, not to the file name or path', async () => {
+      const { sut, ctx, auth, newAsset } = await fixture();
+      const file = await newAsset({ originalFileName: 'q.jpg' });
+      const described = await newAsset();
+      await ctx.newExif({ assetId: described.id, description: 'met Q. jpg' });
+      // 'q.jpg' as a file name is not the word 'qjpg'
+      expect(ids(await sut.search(auth, dto('qjpg')))).toEqual([]);
+      expect(ids(await sut.search(auth, dto('q.jpg')))).toEqual([file.id]);
+      expect(ids(await sut.search(auth, dto('"Q. jpg"')))).toEqual([described.id]);
+    });
+
+    it('matches the path below the storage root only', async () => {
+      const { sut, auth, newAsset, user } = await fixture();
+      StorageCore.setMediaLocation('/data');
+      try {
+        const uploaded = await newAsset({ originalPath: `/data/upload/${user.id}/ab/cd/plain.jpg` });
+        const library = await newAsset({ originalPath: `/data/library/${user.id}/2024/library-notes/x.jpg` });
+        const external = await newAsset({ originalPath: '/mnt/photos/upload/stuff/x.jpg' });
+        // the fixture's distractor lives at /upload/<user>/x.jpg
+        expect(ids(await sut.search(auth, dto('upload')))).toEqual([external.id]);
+        expect(ids(await sut.search(auth, dto('library')))).toEqual([library.id]);
+        expect(ids(await sut.search(auth, dto(user.id)))).toEqual([]);
+        expect(ids(await sut.search(auth, dto('data')))).toEqual([]);
+        expect(ids(await sut.search(auth, dto('ab/cd')))).toEqual([uploaded.id]);
+      } finally {
+        StorageCore.setMediaLocation(undefined as unknown as string);
+      }
+    });
+  });
+
+  describe('hidden gallery (vault)', () => {
+    const crypto = new CryptoRepository();
+    const pin = '654321';
+
+    const vaultFixture = async () => {
+      const base = await fixture();
+      const { ctx, user } = base;
+      await ctx.database
+        .updateTable('user')
+        .set({ password: await crypto.hashBcrypt('fixture-account-password', 4) })
+        .where('id', '=', user.id)
+        .execute();
+      const { result: session } = await ctx.newSession({ userId: user.id });
+      const auth = factory.auth({ user: { id: user.id }, session: { id: session.id } });
+      const vault = new VaultRepository(ctx.database, crypto);
+      expect(await vault.attempt(auth, { operation: 'setup', pin, password: 'fixture-account-password' })).toEqual({
+        kind: 'ok',
+      });
+      const hideAlbum = async (albumId: string) => {
+        expect(await vault.attempt(auth, { operation: 'unlock', pin })).toEqual({ kind: 'ok' });
+        expect(await vault.setHidden(auth, albumId, true)).toBe(true);
+        await vault.lock(auth);
+      };
+      const inRequest = <T>(read: () => Promise<T>, as: AuthDto = auth) =>
+        ClsServiceManager.getClsService().run(async () => {
+          setVaultAccessContext(as);
+          return read();
+        });
+      return { ...base, auth, vault, hideAlbum, inRequest };
+    };
+
+    it('never returns an asset in a hidden album while the hidden gallery is locked', async () => {
+      const { sut, ctx, user, auth, newAsset, hideAlbum, inRequest, vault } = await vaultFixture();
+      const visible = await newAsset();
+      await ctx.newExif({ assetId: visible.id, description: 'cloistered marigold' });
+      const secret = await newAsset();
+      await ctx.newExif({ assetId: secret.id, description: 'cloistered marigold' });
+      const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Private' }, [secret.id]);
+      await hideAlbum(album.id);
+
+      expect(ids(await inRequest(() => sut.search(auth, dto('marigold'))))).toEqual([visible.id]);
+      expect(ids(await inRequest(() => sut.search(auth, dto('marigold', { visibility: undefined }))))).toEqual([
+        visible.id,
+      ]);
+      // unlocking the hidden gallery shows it again
+      expect(await vault.attempt(auth, { operation: 'unlock', pin })).toEqual({ kind: 'ok' });
+      expect(ids(await inRequest(() => sut.search(auth, dto('marigold')))).toSorted()).toEqual(
+        [visible.id, secret.id].toSorted(),
+      );
+    });
+
+    it('skips a person whose face crop comes from hidden media', async () => {
+      const { sut, ctx, user, auth, newAsset, hideAlbum, inRequest } = await vaultFixture();
+      const secret = await newAsset();
+      const visible = await newAsset();
+      const { album } = await ctx.newAlbum({ ownerId: user.id }, [secret.id]);
+
+      const { person } = await ctx.newPerson({ ownerId: user.id, name: 'Veiledperson', thumbnailPath: '' });
+      const { assetFace: secretFace } = await ctx.newAssetFace({
+        assetId: secret.id,
+        personGroupId: person.personGroupId,
+      });
+      await ctx.newAssetFace({ assetId: visible.id, personGroupId: person.personGroupId });
+      await ctx.database
+        .updateTable('person')
+        .set({ faceAssetId: secretFace.id })
+        .where('personGroupId', '=', person.personGroupId)
+        .execute();
+
+      const { person: open } = await ctx.newPerson({ ownerId: user.id, name: 'Openperson', thumbnailPath: '' });
+      const { assetFace: openFace } = await ctx.newAssetFace({
+        assetId: visible.id,
+        personGroupId: open.personGroupId,
+      });
+      await ctx.database
+        .updateTable('person')
+        .set({ faceAssetId: openFace.id })
+        .where('personGroupId', '=', open.personGroupId)
+        .execute();
+      await hideAlbum(album.id);
+
+      expect(ids(await inRequest(() => sut.search(auth, dto('veiledperson'))))).toEqual([]);
+      expect(ids(await inRequest(() => sut.search(auth, dto('openperson'))))).toEqual([visible.id]);
+    });
+  });
+
   it('measures query time on a realistic synthetic library', async () => {
     const { sut, ctx, auth, user } = await fixture();
     const words = ['river', 'mother', 'church', 'school', 'garden', 'winter', 'letter', 'prayer', 'market', 'doctor'];
@@ -417,7 +649,7 @@ describe(AllTextSearchService.name, { timeout: 120_000 }, () => {
       appendFileSync(process.env.ALL_TEXT_TIMING_FILE, line);
     }
     for (const ms of Object.values(timings)) {
-      expect(ms).toBeLessThan(5000);
+      expect(ms).toBeLessThan(1500);
     }
   });
 });

@@ -9,6 +9,7 @@ import {
   searchSmart,
   type SmartSearchDto,
 } from '@immich/sdk';
+import { handleError } from '$lib/utils/handle-error';
 
 export type SearchTerms = MetadataSearchDto &
   Pick<SmartSearchDto, 'query' | 'queryAssetId'> & { pageText?: string; allText?: string };
@@ -41,5 +42,42 @@ export const runSearch = (searchDto: SearchTerms, { smartSearchEnabled, language
     return searchSmart({ smartSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, language } });
   }
 
+  // fork: date order for every metadata-endpoint search (filename, description, path, OCR, filters), oldest first by
+  // default. This relies on MetadataSearchDto's flat `order` field; upstream v4 deprecates the flat fields in favour
+  // of `orderBy`, so re-check this line (and searchOrderManager) when merging v4.
   return searchAssets({ metadataSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, order } });
 };
+
+export type SearchResult = Awaited<ReturnType<typeof runSearch>>;
+export type SearchPageOutcome = 'done' | 'failed' | 'stale';
+
+/**
+ * Runs the results page's searches so only the newest request lands: a slow response for an earlier query, order or
+ * page is dropped instead of being appended to the current results, and its errors are not shown.
+ */
+export class SearchPageLoader {
+  #latest = 0;
+
+  async load(
+    searchDto: SearchTerms,
+    context: SearchContext,
+    onResult: (result: SearchResult) => void,
+    errorMessage: string,
+  ): Promise<SearchPageOutcome> {
+    const request = ++this.#latest;
+    try {
+      const result = await runSearch(searchDto, context);
+      if (request !== this.#latest) {
+        return 'stale';
+      }
+      onResult(result);
+      return 'done';
+    } catch (error) {
+      if (request !== this.#latest) {
+        return 'stale';
+      }
+      handleError(error, errorMessage);
+      return 'failed';
+    }
+  }
+}

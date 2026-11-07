@@ -1,6 +1,7 @@
 // fork: all text
 import { AssetOrder, searchAllText, searchAssets, searchDescriptionSemantic, searchSmart } from '@immich/sdk';
-import { isDateOrderedSearch, runSearch } from '$lib/utils/search-request';
+import { handleError } from '$lib/utils/handle-error';
+import { isDateOrderedSearch, runSearch, SearchPageLoader, type SearchResult } from '$lib/utils/search-request';
 
 vi.mock('@immich/sdk', async () => {
   const sdk = await vi.importActual<typeof import('@immich/sdk')>('@immich/sdk');
@@ -13,6 +14,8 @@ vi.mock('@immich/sdk', async () => {
     searchSmart: vi.fn().mockResolvedValue(empty),
   };
 });
+
+vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
 
 const context = { smartSearchEnabled: true, language: 'en', order: AssetOrder.Asc };
 const calls = () => ({
@@ -79,5 +82,71 @@ describe('isDateOrderedSearch', () => {
     expect(isDateOrderedSearch({ query: 'x' }, true)).toBe(false);
     expect(isDateOrderedSearch({ query: 'x' }, false)).toBe(true);
     expect(isDateOrderedSearch({ pageText: 'x' }, true)).toBe(false);
+  });
+});
+
+describe('SearchPageLoader', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const result = (id: string) =>
+    ({ albums: { items: [] }, assets: { items: [{ id }], nextPage: null } }) as unknown as SearchResult;
+  const deferred = () => {
+    let resolve!: (value: SearchResult) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<SearchResult>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+
+  it('drops a slower earlier response so it is not appended to the newer results', async () => {
+    const first = deferred();
+    const second = deferred();
+    vi.mocked(searchAllText)
+      .mockReturnValueOnce(first.promise as never)
+      .mockReturnValueOnce(second.promise as never);
+    const loader = new SearchPageLoader();
+    const landed: string[] = [];
+    const onResult = (value: SearchResult) => {
+      landed.push(value.assets.items[0].id);
+    };
+
+    const older = loader.load({ allText: 'old query', page: 2 }, context, onResult, 'failed');
+    const newer = loader.load({ allText: 'new query', page: 1 }, context, onResult, 'failed');
+    second.resolve(result('new'));
+    first.resolve(result('old'));
+
+    expect(await newer).toBe('done');
+    expect(await older).toBe('stale');
+    expect(landed).toEqual(['new']);
+  });
+
+  it('does not report an error from a superseded request', async () => {
+    const first = deferred();
+    vi.mocked(searchAllText)
+      .mockReturnValueOnce(first.promise as never)
+      .mockResolvedValueOnce(result('new') as never);
+    const loader = new SearchPageLoader();
+    const older = loader.load({ allText: 'old' }, context, vi.fn(), 'failed');
+    expect(await loader.load({ allText: 'new' }, context, vi.fn(), 'failed')).toBe('done');
+    first.reject(new Error('late failure'));
+    expect(await older).toBe('stale');
+    expect(handleError).not.toHaveBeenCalled();
+  });
+
+  it('shows the server error (e.g. 400 too many search terms) for the current request', async () => {
+    const error = { status: 400, data: { message: 'Too many search terms (at most 20)' } };
+    vi.mocked(searchAllText).mockRejectedValueOnce(error);
+    const onResult = vi.fn();
+    const outcome = await new SearchPageLoader().load(
+      { allText: Array.from({ length: 21 }, (_, i) => `w${i}`).join(' ') },
+      context,
+      onResult,
+      'Error loading search results',
+    );
+    expect(outcome).toBe('failed');
+    expect(onResult).not.toHaveBeenCalled();
+    expect(handleError).toHaveBeenCalledWith(error, 'Error loading search results');
   });
 });

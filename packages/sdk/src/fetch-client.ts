@@ -2329,7 +2329,7 @@ export type AllTextSearchDto = {
     page?: number;
     /** Filter by person IDs */
     personIds?: string[];
-    /** Words to find in the description, OCR text, file name, path, tags, people names, album names, place or camera fields. Every word must appear (AND); `a OR b` accepts either. Case/accent-insensitive; dots in abbreviations are ignored (UN matches U.N.). Words of 1-3 characters match whole words, longer ones substrings. Double quotes group a phrase. */
+    /** Words to find in the description, OCR text, file name, path, tags, people names, album names, place or camera fields. Every word must appear (AND); `a OR b` accepts either. Case/accent-insensitive; dots in abbreviations are ignored (UN matches U.N.). Words of 1-3 characters match whole words, longer ones substrings. Double quotes group a phrase. At most 20 terms (400 Bad Request otherwise). */
     query: string;
     /** Filter by rating [1-5], or null for unrated */
     rating?: number | null;
