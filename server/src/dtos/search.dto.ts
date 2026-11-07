@@ -22,7 +22,8 @@ const DEPRECATED_FLAT_FIELD = {
   deprecated: true,
 };
 
-const BaseSearchSchema = z.object({
+// fork: all text - exported for AllTextSearchSchema
+export const BaseSearchSchema = z.object({
   libraryId: z.uuidv4().nullish().describe('Library ID to filter by').meta(DEPRECATED_FLAT_FIELD),
   type: AssetTypeSchema.optional().meta(DEPRECATED_FLAT_FIELD),
   isEncoded: z.boolean().optional().describe('Filter by encoded status').meta(DEPRECATED_FLAT_FIELD),

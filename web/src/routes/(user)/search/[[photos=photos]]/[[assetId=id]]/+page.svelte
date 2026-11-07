@@ -27,24 +27,28 @@
   import { lang, locale } from '$lib/stores/preferences.store';
   import { handlePromiseError } from '$lib/utils';
   import { parseUtcDate } from '$lib/utils/date-time';
-  import { handleError } from '$lib/utils/handle-error';
   import { isAlbumsRoute, isPeopleRoute } from '$lib/utils/navigation';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
   import {
     type AlbumResponseDto,
     type AssetResponseDto,
-    AssetVisibility,
     getPerson,
     getTagById,
-    type MetadataSearchDto,
-    searchAssets,
-    // fork: page text
-    searchDescriptionSemantic,
-    searchSmart,
-    type SmartSearchDto,
+    AssetOrder, // fork: all text
   } from '@immich/sdk';
-  import { ActionButton, CommandPaletteDefaultProvider, Icon, IconButton, LoadingSpinner } from '@immich/ui';
-  import { mdiArrowLeft, mdiClose, mdiDotsVertical, mdiImageOffOutline, mdiSelectAll } from '@mdi/js';
+  import { ActionButton, Button, CommandPaletteDefaultProvider, Icon, IconButton, LoadingSpinner } from '@immich/ui';
+  import {
+    mdiArrowLeft,
+    mdiClose,
+    mdiDotsVertical,
+    mdiImageOffOutline,
+    mdiSelectAll,
+    mdiSortCalendarAscending, // fork: all text
+    mdiSortCalendarDescending, // fork: all text
+  } from '@mdi/js';
+  // fork: all text
+  import { searchOrderManager } from '$lib/managers/search-order-manager.svelte';
+  import { isDateOrderedSearch, SearchPageLoader, type SearchTerms } from '$lib/utils/search-request';
   import { onMount, tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -63,12 +67,19 @@
   let scrollY = $state(0);
   let scrollYHistory = 0;
 
-  // fork: page text
-  type SearchTerms = MetadataSearchDto & Pick<SmartSearchDto, 'query' | 'queryAssetId'> & { pageText?: string };
   let searchQuery = $derived(page.url.searchParams.get(QueryParameter.QUERY));
   let smartSearchEnabled = $derived(featureFlagsManager.value.smartSearch);
   let terms = $derived<SearchTerms>(searchQuery ? JSON.parse(searchQuery) : {});
   let searchTermKeys = $derived(getObjectKeys(terms));
+  // fork: all text
+  const searchPageLoader = new SearchPageLoader();
+  let dateOrdered = $derived(isDateOrderedSearch(terms, smartSearchEnabled));
+
+  // fork: all text
+  const toggleOrder = () => {
+    searchOrderManager.toggle();
+    handlePromiseError(onSearchQueryUpdate());
+  };
 
   $effect(() => {
     // we want this to *only* be reactive on `terms`
@@ -141,27 +152,19 @@
       ...terms,
     };
 
-    try {
-      // fork: page text
-      const { pageText, ...otherFilters } = searchDto;
-      const { albums, assets } =
-        pageText !== undefined
-          ? await searchDescriptionSemantic({
-              descriptionSemanticSearchDto: { visibility: AssetVisibility.Timeline, ...otherFilters, query: pageText },
-            })
-          : ('query' in searchDto || 'queryAssetId' in searchDto) && smartSearchEnabled
-            ? await searchSmart({
-                smartSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto, language: $lang },
-              })
-            : await searchAssets({ metadataSearchDto: { visibility: AssetVisibility.Timeline, ...searchDto } });
-
-      searchResultAlbums.push(...albums.items);
-      searchResultAssets.push(...assets.items);
-
-      nextPage = Number(assets.nextPage) || 0;
-    } catch (error) {
-      handleError(error, $t('loading_search_results_failed'));
-    } finally {
+    // fork: page text, all text - only the newest request lands (see SearchPageLoader)
+    const outcome = await searchPageLoader.load(
+      searchDto,
+      { smartSearchEnabled, language: $lang, order: searchOrderManager.order },
+      ({ albums, assets }) => {
+        searchResultAlbums.push(...albums.items);
+        searchResultAssets.push(...assets.items);
+        nextPage = Number(assets.nextPage) || 0;
+      },
+      $t('loading_search_results_failed'),
+    );
+    // a stale request leaves isLoading to the newer one still in flight
+    if (outcome !== 'stale') {
       isLoading = false;
     }
   };
@@ -202,6 +205,8 @@
       ocr: $t('ocr'),
       // fork: page text
       pageText: $t('page_text'),
+      // fork: all text
+      allText: $t('all_text'),
     };
     return keyMap[key] || key;
   }
@@ -312,6 +317,23 @@
         </div>
       {/each}
     </div>
+    <!-- fork: all text - date order for text-match results -->
+    {#if dateOrdered}
+      <div class="mt-3 flex justify-center">
+        <Button
+          size="small"
+          variant="ghost"
+          color="secondary"
+          leadingIcon={searchOrderManager.order === AssetOrder.Asc
+            ? mdiSortCalendarAscending
+            : mdiSortCalendarDescending}
+          data-testid="search-order-toggle"
+          onclick={toggleOrder}
+        >
+          {searchOrderManager.order === AssetOrder.Asc ? $t('oldest_first') : $t('newest_first')}
+        </Button>
+      </div>
+    {/if}
   </section>
 {/if}
 

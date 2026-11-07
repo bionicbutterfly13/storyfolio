@@ -93,6 +93,10 @@ export const getSearchTypeTitle = (type: string) => {
     case 'pageText': {
       return $t('page_text');
     }
+    // fork: all text
+    case 'allText': {
+      return $t('all_text');
+    }
     default: {
       return;
     }
@@ -117,6 +121,10 @@ export const getSearchTypePlaceholder = (type: string) => {
     // fork: page text
     case 'pageText': {
       return $t('search_by_page_text_example');
+    }
+    // fork: all text
+    case 'allText': {
+      return $t('search_by_all_text_example');
     }
     case 'smart': {
       return $t('search_by_context_example');

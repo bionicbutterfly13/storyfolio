@@ -1,0 +1,238 @@
+// fork: all text
+import { type Expression, type SqlBool, expressionBuilder, sql } from 'kysely';
+import { DB } from 'src/schema/index.js';
+import { vaultPersonFilter } from 'src/utils/vault-access.js';
+
+export const ALL_TEXT_MAX_TERMS = 20;
+/** Terms this short (after abbreviation dots are dropped) match whole words only. */
+export const ALL_TEXT_WHOLE_WORD_MAX_LENGTH = 3;
+
+/** AND of OR-groups: every group must match, and a group matches when any of its terms does. */
+export type AllTextQuery = string[][];
+
+type Token = { kind: 'term'; value: string } | { kind: 'or' };
+
+/**
+ * Drop the dot after a single letter that starts a word, so "U.N." and "U.N" read as "UN".
+ * The SQL side applies the same rule to the searched text (ABBREVIATION_SQL_PATTERN).
+ */
+export const normalizeAbbreviations = (value: string) => value.replaceAll(/(?<![\p{L}\p{N}_])(\p{L})\./gu, '$1');
+const ABBREVIATION_SQL_PATTERN = String.raw`\m([[:alpha:]])\.`;
+const ABBREVIATION_SQL_REPLACEMENT = String.raw`\1`;
+
+const tokenize = (query: string): Token[] => {
+  const tokens: Token[] = [];
+  let index = 0;
+  while (index < query.length) {
+    const char = query[index];
+    if (/\s/.test(char)) {
+      index++;
+      continue;
+    }
+
+    if (char === '"') {
+      const end = query.indexOf('"', index + 1);
+      const stop = end === -1 ? query.length : end;
+      tokens.push({ kind: 'term', value: query.slice(index + 1, stop) });
+      index = stop + 1;
+      continue;
+    }
+
+    let stop = index;
+    while (stop < query.length && !/\s/.test(query[stop]) && query[stop] !== '"') {
+      stop++;
+    }
+    const word = query.slice(index, stop);
+    // Only an unquoted, upper-case OR is the operator; "or" and "OR" in quotes stay searchable.
+    tokens.push(word === 'OR' ? { kind: 'or' } : { kind: 'term', value: word });
+    index = stop;
+  }
+  return tokens;
+};
+
+/** Key under which two terms count as the same: case-insensitive, abbreviation dots ignored. */
+const termKey = (term: string) => normalizeAbbreviations(term).toLowerCase();
+
+/**
+ * Parse an all-text query. Whitespace separates terms, which are AND-ed; double quotes group a phrase (an
+ * unterminated quote runs to the end); `a OR b` puts neighbouring terms in one OR-group (binding tighter than
+ * AND, so `x a OR b` = x AND (a OR b)). Empty terms are ignored (and break an OR chain). Groups are built first,
+ * then duplicate terms are removed within each group and duplicate groups are dropped, so deduplication never
+ * changes the meaning of the query. Terms keep their abbreviation dots here; matching decides where to drop them.
+ * The caller enforces ALL_TEXT_MAX_TERMS (see countAllTextTerms).
+ */
+export const parseAllTextQuery = (query: string): AllTextQuery => {
+  const groups: AllTextQuery = [];
+  let pendingOr = false;
+
+  for (const token of tokenize(query)) {
+    if (token.kind === 'or') {
+      pendingOr = groups.length > 0;
+      continue;
+    }
+
+    const term = token.value.replaceAll(/\s+/g, ' ').trim();
+    if (!term) {
+      // `a OR "" b` must not become `a OR b`
+      pendingOr = false;
+      continue;
+    }
+
+    const lastGroup = groups.at(-1);
+    if (pendingOr && lastGroup) {
+      lastGroup.push(term);
+    } else {
+      groups.push([term]);
+    }
+    pendingOr = false;
+  }
+
+  const result: AllTextQuery = [];
+  const seenGroups = new Set<string>();
+  for (const group of groups) {
+    const keys = new Set<string>();
+    const unique = group.filter((term) => {
+      const key = termKey(term);
+      if (keys.has(key)) {
+        return false;
+      }
+      keys.add(key);
+      return true;
+    });
+    const groupKey = JSON.stringify([...keys].toSorted());
+    if (seenGroups.has(groupKey)) {
+      continue;
+    }
+    seenGroups.add(groupKey);
+    result.push(unique);
+  }
+  return result;
+};
+
+export const countAllTextTerms = (query: AllTextQuery) => query.reduce((total, group) => total + group.length, 0);
+
+/** Escape LIKE wildcards so user input is matched literally (Postgres default escape is backslash). */
+export const escapeLikePattern = (value: string) => value.replaceAll(/[\\%_]/g, (match) => `\\${match}`);
+
+/** Escape Postgres ARE regex metacharacters. */
+export const escapeRegexPattern = (value: string) => value.replaceAll(/[\\^$.|?*+()[\]{}-]/g, (match) => `\\${match}`);
+
+export const isWholeWordTerm = (term: string) => [...term].length <= ALL_TEXT_WHOLE_WORD_MAX_LENGTH;
+
+const isAlphanumeric = (char: string | undefined) => !!char && /[\p{L}\p{N}]/u.test(char);
+
+/** Regex for a whole-word match: a word boundary is required only at ends of the term that are letters/digits. */
+export const wholeWordPattern = (term: string) => {
+  const chars = [...term];
+  const start = isAlphanumeric(chars[0]) ? '(^|[^[:alnum:]])' : '';
+  const end = isAlphanumeric(chars.at(-1)) ? '([^[:alnum:]]|$)' : '';
+  return `${start}${escapeRegexPattern(term)}${end}`;
+};
+
+/**
+ * Regex matching the storage root of an upload/library original (`<media location>/upload/<user>/` or
+ * `<media location>/library/<user or storage label>/`), so generic words like "upload" or a user's UUID do not
+ * match every asset. Paths outside the media location (external libraries) are left whole.
+ */
+export const storageRootPattern = (mediaLocation: string) => {
+  const media = mediaLocation.replace(/\/+$/, '');
+  return `^(${escapeRegexPattern(media)})?/?(upload|library)/[^/]+/`;
+};
+
+/**
+ * One term matches an asset when it appears in any searchable text field, case/accent-insensitively. `term` must
+ * already be unaccented (f_unaccent) so escaping happens after unaccenting. Abbreviation dots are ignored on both
+ * sides for free-text fields (description, OCR, tags, people, albums, place and camera fields); the file name and
+ * path are matched as stored, against the term with or without its dots. Terms of 1-3 characters must be whole
+ * words (bounded by non-alphanumeric characters or the ends); longer terms match as substrings. Related tables are
+ * probed with correlated EXISTS subqueries so no rows are multiplied. Tags and people are the viewer's own; albums
+ * are ones the viewer belongs to.
+ */
+export const allTextTermPredicate = (
+  term: string,
+  { viewingUserId, mediaLocation }: { viewingUserId: string; mediaLocation: string },
+): Expression<SqlBool> => {
+  const eb = expressionBuilder<DB, 'asset'>();
+  const matcher = (value: string) =>
+    isWholeWordTerm(value)
+      ? (text: Expression<string>) => sql<boolean>`${text} ~* ${wholeWordPattern(value)}`
+      : (text: Expression<string>) => sql<boolean>`${text} ilike ${`%${escapeLikePattern(value)}%`}`;
+
+  const normalizedTerm = normalizeAbbreviations(term);
+  const freeTextMatch = matcher(normalizedTerm);
+  const matches = (column: string) =>
+    freeTextMatch(
+      sql<string>`regexp_replace(f_unaccent(${sql.ref(column)}), ${ABBREVIATION_SQL_PATTERN}, ${ABBREVIATION_SQL_REPLACEMENT}, 'g')`,
+    );
+  const fileMatchers = [...new Set([term, normalizedTerm])].map((value) => matcher(value));
+  const matchesFile = (text: Expression<string>) => eb.or(fileMatchers.map((match) => match(sql`f_unaccent(${text})`)));
+
+  return eb.or([
+    matchesFile(sql.ref('asset.originalFileName')),
+    matchesFile(sql`regexp_replace(${sql.ref('asset.originalPath')}, ${storageRootPattern(mediaLocation)}, '')`),
+    eb.exists(
+      eb
+        .selectFrom('asset_exif as all_text_exif')
+        .select(sql.lit(1).as('exists'))
+        .whereRef('all_text_exif.assetId', '=', 'asset.id')
+        .where((eb) =>
+          eb.or(
+            (['description', 'city', 'state', 'country', 'make', 'model', 'lensModel'] as const).map((column) =>
+              matches(`all_text_exif.${column}`),
+            ),
+          ),
+        ),
+    ),
+    eb.exists(
+      eb
+        .selectFrom('ocr_search as all_text_ocr')
+        .select(sql.lit(1).as('exists'))
+        .whereRef('all_text_ocr.assetId', '=', 'asset.id')
+        .where(matches('all_text_ocr.text')),
+    ),
+    // Only the viewer's own tags, so another user's tag names on a shared/partner asset cannot be probed.
+    eb.exists(
+      eb
+        .selectFrom('tag_asset as all_text_tag_asset')
+        .innerJoin('tag as all_text_tag', 'all_text_tag.id', 'all_text_tag_asset.tagId')
+        .select(sql.lit(1).as('exists'))
+        .whereRef('all_text_tag_asset.assetId', '=', 'asset.id')
+        .where('all_text_tag.userId', '=', viewingUserId)
+        .where(matches('all_text_tag.value')),
+    ),
+    // People names are the viewer's own names for the face's person group (what the UI shows them); hidden people
+    // and people the vault hides are skipped.
+    eb.exists(
+      eb
+        .selectFrom('asset_face as all_text_face')
+        .innerJoin('person as all_text_person', 'all_text_person.personGroupId', 'all_text_face.personGroupId')
+        .select(sql.lit(1).as('exists'))
+        .whereRef('all_text_face.assetId', '=', 'asset.id')
+        .where('all_text_face.deletedAt', 'is', null)
+        .where('all_text_face.isVisible', 'is', true)
+        .where('all_text_person.ownerId', '=', viewingUserId)
+        .where('all_text_person.isHidden', '=', false)
+        .$call(vaultPersonFilter('all_text_person'))
+        .where(matches('all_text_person.name')),
+    ),
+    // Only names of albums the viewer belongs to (owner or shared member), never someone else's private album.
+    // (Assets in a vault-hidden album are already excluded by the asset-level vault filter.)
+    eb.exists(
+      eb
+        .selectFrom('album_asset as all_text_album_asset')
+        .innerJoin('album as all_text_album', (join) =>
+          join
+            .onRef('all_text_album.id', '=', 'all_text_album_asset.albumId')
+            .on('all_text_album.deletedAt', 'is', null),
+        )
+        .innerJoin('album_user as all_text_album_user', (join) =>
+          join
+            .onRef('all_text_album_user.albumId', '=', 'all_text_album.id')
+            .on('all_text_album_user.userId', '=', viewingUserId),
+        )
+        .select(sql.lit(1).as('exists'))
+        .whereRef('all_text_album_asset.assetId', '=', 'asset.id')
+        .where(matches('all_text_album.albumName')),
+    ),
+  ]);
+};
