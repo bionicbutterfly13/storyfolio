@@ -48,7 +48,12 @@
   } from '@mdi/js';
   // fork: all text
   import { searchOrderManager } from '$lib/managers/search-order-manager.svelte';
-  import { isDateOrderedSearch, SearchPageLoader, type SearchTerms } from '$lib/utils/search-request';
+  import {
+    getResultsDateOrder, // fork: chrono arrows
+    isDateOrderedSearch,
+    SearchPageLoader,
+    type SearchTerms,
+  } from '$lib/utils/search-request';
   import { onMount, tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -353,6 +358,7 @@
         {viewport}
         onReload={onSearchQueryUpdate}
         slidingWindowOffset={searchResultsElement.offsetTop}
+        dateOrder={getResultsDateOrder(terms, smartSearchEnabled, searchOrderManager.order)}
       />
     {:else if !isLoading}
       <div class="flex min-h-[calc(66vh-11rem)] w-full place-content-center items-center dark:text-white">

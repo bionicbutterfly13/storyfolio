@@ -10,6 +10,7 @@
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import type { TimelineAsset, Viewport } from '$lib/managers/timeline-manager/types';
+  import { orientNeighbours, viewerArrowModeManager } from '$lib/managers/viewer-arrow-mode-manager.svelte'; // fork: chrono arrows
   import AssetDeleteConfirmModal from '$lib/modals/AssetDeleteConfirmModal.svelte';
   import ShortcutsModal from '$lib/modals/ShortcutsModal.svelte';
   import { Route } from '$lib/route';
@@ -24,7 +25,7 @@
   import { navigate } from '$lib/utils/navigation';
   import { isTimelineAsset, toTimelineAsset } from '$lib/utils/timeline-util';
   import { TUNABLES } from '$lib/utils/tunables';
-  import { AssetVisibility, type AssetResponseDto } from '@immich/sdk';
+  import { AssetVisibility, type AssetOrder, type AssetResponseDto } from '@immich/sdk';
   import { modalManager } from '@immich/ui';
   import { debounce } from 'lodash-es';
   import { t } from 'svelte-i18n';
@@ -48,6 +49,8 @@
     slidingWindowOffset?: number;
     arrowNavigation?: boolean;
     allowDeletion?: boolean;
+    /** fork: chrono arrows - date direction of `assets` (undefined = no date order, e.g. relevance-ranked) */
+    dateOrder?: AssetOrder;
   };
 
   let {
@@ -65,6 +68,7 @@
     pageHeaderOffset = 0,
     arrowNavigation = true,
     allowDeletion = true,
+    dateOrder,
   }: Props = $props();
 
   const navigationAssets = $derived(viewerAssets ?? assets);
@@ -333,10 +337,21 @@
     }
   });
 
+  // fork: chrono arrows - newest-first lists swap next/previous so › is later and ‹ earlier (unless grid order)
+  const arrowNeighbours = $derived(
+    orientNeighbours(
+      {
+        next: getNextAsset(navigationAssets, assetViewerManager.asset),
+        previous: getPreviousAsset(navigationAssets, assetViewerManager.asset),
+      },
+      viewerArrowModeManager.swapFor(dateOrder),
+    ),
+  );
+
   const assetCursor = $derived<AssetCursor>({
     current: assetViewerManager.asset!,
-    nextAsset: getNextAsset(navigationAssets, assetViewerManager.asset),
-    previousAsset: getPreviousAsset(navigationAssets, assetViewerManager.asset),
+    nextAsset: arrowNeighbours.next,
+    previousAsset: arrowNeighbours.previous,
   });
 </script>
 

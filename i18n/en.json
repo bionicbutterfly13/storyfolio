@@ -2440,6 +2440,8 @@
   "view_qr_code": "View QR code",
   "view_similar_photos": "View similar photos",
   "view_stack": "View Stack",
+  "viewer_arrows_by_date": "Arrows: by date (‹ earlier, › later)",
+  "viewer_arrows_follow_grid_order": "Arrows: follow grid order",
   "viewer_remove_from_stack": "Remove from Stack",
   "visibility": "Visibility",
   "visibility_changed": "Visibility changed for {count, plural, one {# person} other {# people}}",

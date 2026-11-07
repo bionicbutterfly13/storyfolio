@@ -23,6 +23,10 @@ const isSmart = (terms: SearchTerms, smartSearchEnabled: boolean) =>
 export const isDateOrderedSearch = (terms: SearchTerms, smartSearchEnabled: boolean) =>
   terms.pageText === undefined && !isSmart(terms, smartSearchEnabled);
 
+// fork: chrono arrows - date direction of the results for the viewer arrows; relevance-ranked searches have none
+export const getResultsDateOrder = (terms: SearchTerms, smartSearchEnabled: boolean, order: AssetOrder) =>
+  isDateOrderedSearch(terms, smartSearchEnabled) ? order : undefined;
+
 export const runSearch = (searchDto: SearchTerms, { smartSearchEnabled, language, order }: SearchContext) => {
   const { pageText, allText, ...otherFilters } = searchDto;
 

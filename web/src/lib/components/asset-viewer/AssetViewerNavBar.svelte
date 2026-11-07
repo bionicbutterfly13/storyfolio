@@ -2,6 +2,7 @@
   import ActionMenuItem from '$lib/components/ActionMenuItem.svelte';
   import type { OnAction, PreAction } from '$lib/components/asset-viewer/actions/action';
   import ArchiveAction from '$lib/components/asset-viewer/actions/ArchiveAction.svelte';
+  import ArrowModeMenuItem from '$lib/components/asset-viewer/actions/ArrowModeMenuItem.svelte'; // fork: chrono arrows
   import DeleteAction from '$lib/components/asset-viewer/actions/DeleteAction.svelte';
   import RestoreAction from '$lib/components/asset-viewer/actions/RestoreAction.svelte';
   import SetVisibilityAction from '$lib/components/asset-viewer/actions/SetVisibilityAction.svelte';
@@ -164,6 +165,8 @@
         {/if}
 
         <ActionMenuItem action={PlayOriginalVideo} />
+        <!-- fork: chrono arrows - By date / Follow grid order -->
+        <ArrowModeMenuItem />
 
         {#if isOwner}
           <hr />

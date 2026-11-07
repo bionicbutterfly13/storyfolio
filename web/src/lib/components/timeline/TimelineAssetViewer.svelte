@@ -7,6 +7,7 @@
   import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
+  import { orientNeighbours, viewerArrowModeManager } from '$lib/managers/viewer-arrow-mode-manager.svelte'; // fork: chrono arrows
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { websocketEvents } from '$lib/stores/websocket';
   import { handlePromiseError } from '$lib/utils';
@@ -69,7 +70,13 @@
   });
 
   const loadCloseAssets = async (currentAsset: AssetResponseDto) => {
-    const [nextAsset, previousAsset] = await Promise.all([getNextAsset(currentAsset), getPreviousAsset(currentAsset)]);
+    // fork: chrono arrows - read before the first await so the caller's $effect tracks the mode
+    const swap = viewerArrowModeManager.swapFor(timelineManager.getAssetOrder());
+    const [gridNext, gridPrevious] = await Promise.all([getNextAsset(currentAsset), getPreviousAsset(currentAsset)]);
+    const { next: nextAsset, previous: previousAsset } = orientNeighbours(
+      { next: gridNext, previous: gridPrevious },
+      swap,
+    );
 
     assetCursor = {
       current: currentAsset,
