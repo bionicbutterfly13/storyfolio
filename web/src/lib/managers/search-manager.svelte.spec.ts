@@ -11,8 +11,49 @@ describe('SearchManager', () => {
     searchManager.reset();
   });
 
-  it('defaults to smart search', () => {
-    expect(searchManager.filter.queryType).toBe('smart');
+  // fork: all text - default for browsers with no stored choice
+  it('defaults to all text search', () => {
+    expect(searchManager.filter.queryType).toBe('allText');
+  });
+
+  // fork: all text - every existing type stays selectable and a stored valid choice wins
+  it.each(['smart', 'metadata', 'description', 'fullPath', 'ocr', 'pageText', 'allText'] as const)(
+    'honours a stored %s choice',
+    (type) => {
+      localStorage.setItem('searchQueryType', type);
+      searchManager.reset();
+      expect(searchManager.filter.queryType).toBe(type);
+    },
+  );
+
+  // fork: all text
+  it('restores and submits all text with its filters', async () => {
+    searchManager.setQuery({ allText: 'grandma "church picnic"', city: 'Boston' });
+    expect(searchManager.filter.queryType).toBe('allText');
+    expect(searchManager.filter.query).toBe('grandma "church picnic"');
+
+    await searchManager.submit();
+    const [url] = vi.mocked(goto).mock.lastCall!;
+    expect(JSON.parse(new URL(url, 'http://localhost').searchParams.get('query')!)).toEqual({
+      allText: 'grandma "church picnic"',
+      city: 'Boston',
+    });
+  });
+
+  // fork: all text - switching away from all text produces each type's own query key
+  it.each([
+    ['smart', 'query'],
+    ['metadata', 'originalFileName'],
+    ['description', 'description'],
+    ['fullPath', 'originalPath'],
+    ['ocr', 'ocr'],
+    ['pageText', 'pageText'],
+  ] as const)('submits %s searches under %s', async (type, key) => {
+    searchManager.setQuery({ allText: 'lighthouse' });
+    searchManager.setQueryType(type);
+    await searchManager.submit();
+    const [url] = vi.mocked(goto).mock.lastCall!;
+    expect(JSON.parse(new URL(url, 'http://localhost').searchParams.get('query')!)).toEqual({ [key]: 'lighthouse' });
   });
 
   it('remembers the selected query type', () => {
@@ -35,7 +76,7 @@ describe('SearchManager', () => {
   it('ignores an invalid stored query type', () => {
     localStorage.setItem('searchQueryType', 'invalid');
     searchManager.reset();
-    expect(searchManager.filter.queryType).toBe('smart');
+    expect(searchManager.filter.queryType).toBe('allText'); // fork: all text
   });
 
   // fork: page text

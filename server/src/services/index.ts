@@ -1,5 +1,6 @@
 import { ActivityService } from 'src/services/activity.service.js';
 import { AlbumService } from 'src/services/album.service.js';
+import { AllTextSearchService } from 'src/services/all-text-search.service.js'; // fork: all text
 import { ApiKeyService } from 'src/services/api-key.service.js';
 import { ApiService } from 'src/services/api.service.js';
 import { AssetClassifyService } from 'src/services/asset-classify.service.js'; // fork
@@ -67,6 +68,7 @@ export const services = [
   AssetMediaService,
   AssetReplaceService, // fork
   AssetClassifyService, // fork
+  AllTextSearchService, // fork: all text
   AssetService,
   AuthService,
   AuthAdminService,

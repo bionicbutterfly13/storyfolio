@@ -8,8 +8,8 @@
 
   let queryType = $derived(searchManager.filter.queryType);
 
-  // fork: page text
-  const setType = (type: 'smart' | 'metadata' | 'description' | 'fullPath' | 'ocr' | 'pageText') => {
+  // fork: page text, all text
+  const setType = (type: 'smart' | 'metadata' | 'description' | 'fullPath' | 'ocr' | 'pageText' | 'allText') => {
     searchManager.setQueryType(type);
   };
 </script>
@@ -18,6 +18,10 @@
   <fieldset>
     <Text class="mb-5">{$t('search_type_description')}</Text>
     <div class="flex flex-wrap gap-2">
+      <!-- fork: all text -->
+      <SearchButton checked active={queryType === 'allText'} onclick={() => setType('allText')}>
+        {getSearchTypeTitle('allText')}
+      </SearchButton>
       {#if featureFlagsManager.value.smartSearch}
         <SearchButton checked active={queryType === 'smart'} onclick={() => setType('smart')}>
           {$t('context')}

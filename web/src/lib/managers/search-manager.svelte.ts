@@ -10,7 +10,7 @@ import { asLocalTimeISO, parseUtcDate } from '$lib/utils/date-time';
 const QUERY_TYPE_STORAGE_KEY = 'searchQueryType';
 
 // fork: page text
-type SearchQuery = (MetadataSearchDto | SmartSearchDto) & { pageText?: string };
+type SearchQuery = (MetadataSearchDto | SmartSearchDto) & { pageText?: string; allText?: string }; // fork: all text
 
 class SearchManager {
   #filter = $state<SearchFilter>(this.#fromQuery({}));
@@ -68,11 +68,19 @@ class SearchManager {
       queryType = QueryType.PAGE_TEXT;
     }
 
+    // fork: all text
+    if (searchQuery.allText) {
+      query = searchQuery.allText;
+      queryType = QueryType.ALL_TEXT;
+    }
+
     return {
       query,
       ocr: searchQuery.ocr,
       // fork: page text
       pageText: searchQuery.pageText,
+      // fork: all text
+      allText: searchQuery.allText,
       queryType,
       queryAssetId: 'queryAssetId' in searchQuery ? searchQuery.queryAssetId : undefined,
       personIds: new SvelteSet('personIds' in searchQuery ? searchQuery.personIds : []),
@@ -128,6 +136,8 @@ class SearchManager {
       ocr: this.filter.queryType === 'ocr' ? query : undefined,
       // fork: page text
       pageText: this.filter.queryType === 'pageText' ? query : undefined,
+      // fork: all text
+      allText: this.filter.queryType === 'allText' ? query : undefined,
       originalFileName: this.filter.queryType === 'metadata' ? query : undefined,
       description: this.filter.queryType === 'description' ? query : undefined,
       originalPath: this.filter.queryType === 'fullPath' ? this.filter.query.trim() || undefined : undefined,
@@ -167,7 +177,8 @@ class SearchManager {
 
   #defaultQueryType(): QueryType {
     const storedQueryType = localStorage.getItem(QUERY_TYPE_STORAGE_KEY) as QueryType;
-    return validQueryTypes.has(storedQueryType) ? storedQueryType : QueryType.SMART;
+    // fork: all text - default for browsers without a valid stored choice
+    return validQueryTypes.has(storedQueryType) ? storedQueryType : QueryType.ALL_TEXT;
   }
 }
 

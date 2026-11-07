@@ -1,5 +1,6 @@
 import { ActivityController } from 'src/controllers/activity.controller.js';
 import { AlbumController } from 'src/controllers/album.controller.js';
+import { AllTextSearchController } from 'src/controllers/all-text-search.controller.js'; // fork: all text
 import { ApiKeyController } from 'src/controllers/api-key.controller.js';
 import { AppController } from 'src/controllers/app.controller.js';
 import { AssetClassifyController } from 'src/controllers/asset-classify.controller.js'; // fork
@@ -60,6 +61,7 @@ export const controllers = [
   AssetMediaController,
   AssetReplaceController, // fork
   AssetClassifyController, // fork
+  AllTextSearchController, // fork: all text
   AuthController,
   AuthAdminController,
   ClusterGroupController,

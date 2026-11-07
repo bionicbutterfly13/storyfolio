@@ -10,6 +10,7 @@ import { AssetStatus, AssetType, AssetVisibility, VectorIndex } from 'src/enum.j
 import { probes } from 'src/repositories/database.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
+import { type AllTextQuery, allTextTermPredicate } from 'src/utils/all-text-search.js'; // fork: all text
 import {
   anyUuid,
   searchAssetBuilder,
@@ -718,5 +719,40 @@ export class SearchRepository {
       .where('deletedAt', 'is', null)
       .where(field, 'is not', null)
       .where(field, '!=', '');
+  }
+
+  // fork: all text - every term must match some text field; never trashed, locked only for the viewer's own.
+  async searchAllText(
+    pagination: SearchPaginationOptions,
+    options: AssetSearchOptions & { query: AllTextQuery; viewingUserId: string },
+  ) {
+    const { query, viewingUserId, ...rest } = options;
+
+    const orderDirection = (options.orderDirection?.toLowerCase() || 'asc') as OrderByDirection;
+    const items = await searchAssetBuilderLegacy(this.db, {
+      ...rest,
+      viewingUserId,
+      withDeleted: false,
+      trashedAfter: undefined,
+      trashedBefore: undefined,
+    })
+      .select(columns.searchAsset)
+      .where('asset.deletedAt', 'is', null)
+      .where((eb) =>
+        eb.or([eb('asset.visibility', '!=', AssetVisibility.Locked), eb('asset.ownerId', '=', viewingUserId)]),
+      )
+      // AND of OR-groups. An empty query must match nothing, not everything.
+      .where((eb) =>
+        query.length === 0
+          ? sql<boolean>`false`
+          : eb.and(query.map((group) => eb.or(group.map((term) => allTextTermPredicate(term, viewingUserId))))),
+      )
+      .orderBy('asset.fileCreatedAt', orderDirection)
+      .orderBy('asset.id', orderDirection)
+      .limit(pagination.size + 1)
+      .offset((pagination.page - 1) * pagination.size)
+      .execute();
+
+    return paginationHelper(items, pagination.size);
   }
 }

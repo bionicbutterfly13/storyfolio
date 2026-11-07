@@ -99,6 +99,8 @@ export enum QueryType {
   OCR = 'ocr',
   // fork: page text
   PAGE_TEXT = 'pageText',
+  // fork: all text
+  ALL_TEXT = 'allText',
 }
 
 export const validQueryTypes = new Set([
@@ -109,6 +111,8 @@ export const validQueryTypes = new Set([
   QueryType.OCR,
   // fork: page text
   QueryType.PAGE_TEXT,
+  // fork: all text
+  QueryType.ALL_TEXT,
 ]);
 
 export const locales = [
