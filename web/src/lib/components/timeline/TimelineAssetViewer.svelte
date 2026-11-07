@@ -7,7 +7,13 @@
   import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
-  import { orientNeighbours, viewerArrowModeManager } from '$lib/managers/viewer-arrow-mode-manager.svelte'; // fork: chrono arrows
+  // fork: chrono arrows
+  import {
+    ArrowDirectionTracker,
+    orientNeighbours,
+    pickRemovalTarget,
+    viewerArrowModeManager,
+  } from '$lib/managers/viewer-arrow-mode-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { websocketEvents } from '$lib/stores/websocket';
   import { handlePromiseError } from '$lib/utils';
@@ -63,26 +69,47 @@
     return getAsset(laterTimelineAsset.id);
   };
 
-  let assetCursor = $state<AssetCursor>({
+  // fork: chrono arrows - the grid neighbours are fetched once per asset (token-guarded: a slow load for an earlier
+  // asset can't overwrite a later one) and oriented synchronously, so a mode toggle re-orients without a refetch.
+  let grid = $state<{ current: AssetResponseDto; next?: AssetResponseDto; previous?: AssetResponseDto }>({
     current: assetViewerManager.asset!,
-    previousAsset: undefined,
-    nextAsset: undefined,
   });
+  let loadToken = 0;
+  const swapArrows = $derived(viewerArrowModeManager.swapFor(timelineManager.getAssetOrder()));
+  const assetCursor: AssetCursor = $derived.by(() => {
+    const { next, previous } = orientNeighbours({ next: grid.next, previous: grid.previous }, swapArrows);
+    return {
+      // AssetViewer updates `cursor.current` in place (stack navigation, rating): keep that write reactive
+      get current() {
+        return grid.current;
+      },
+      set current(asset: AssetResponseDto) {
+        grid.current = asset;
+      },
+      nextAsset: next,
+      previousAsset: previous,
+      swapped: swapArrows,
+    };
+  });
+  const directionTracker = new ArrowDirectionTracker();
+  $effect(() => directionTracker.observe(assetCursor));
+
+  /** fork: chrono arrows - open the neighbour in the direction the user was going (see removalOrder). */
+  const navigateAfterRemoval = async () => {
+    const target = pickRemovalTarget(assetCursor, swapArrows, directionTracker.last);
+    if (target) {
+      directionTracker.expect(target.asset.id, target.direction);
+    }
+    return navigateToAsset(target?.asset);
+  };
 
   const loadCloseAssets = async (currentAsset: AssetResponseDto) => {
-    // fork: chrono arrows - read before the first await so the caller's $effect tracks the mode
-    const swap = viewerArrowModeManager.swapFor(timelineManager.getAssetOrder());
-    const [gridNext, gridPrevious] = await Promise.all([getNextAsset(currentAsset), getPreviousAsset(currentAsset)]);
-    const { next: nextAsset, previous: previousAsset } = orientNeighbours(
-      { next: gridNext, previous: gridPrevious },
-      swap,
-    );
-
-    assetCursor = {
-      current: currentAsset,
-      nextAsset,
-      previousAsset,
-    };
+    const token = ++loadToken;
+    const [next, previous] = await Promise.all([getNextAsset(currentAsset), getPreviousAsset(currentAsset)]);
+    if (token !== loadToken) {
+      return;
+    }
+    grid = { current: currentAsset, next, previous };
   };
 
   //TODO: replace this with async derived in svelte 6
@@ -116,9 +143,7 @@
   const onAlbumRemoveAssets = async ({ assetIds, albumIds }: { assetIds: string[]; albumIds: string[] }) => {
     if (!!album && albumIds.includes(album.id) && assetIds.includes(assetCursor.current.id)) {
       // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-      (await navigateToAsset(assetCursor?.nextAsset)) ||
-        (await navigateToAsset(assetCursor?.previousAsset)) ||
-        (await handleClose(assetCursor.current.id));
+      (await navigateAfterRemoval()) || (await handleClose(assetCursor.current.id)); // fork: chrono arrows
     }
   };
 
@@ -136,9 +161,7 @@
 
         // find the next asset to show or close the viewer
         // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-        (await navigateToAsset(assetCursor?.nextAsset)) ||
-          (await navigateToAsset(assetCursor?.previousAsset)) ||
-          (await handleClose(action.asset.id));
+        (await navigateAfterRemoval()) || (await handleClose(action.asset.id)); // fork: chrono arrows
 
         break;
       }

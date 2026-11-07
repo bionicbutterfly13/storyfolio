@@ -15,6 +15,7 @@
   import { editManager, EditToolType } from '$lib/managers/edit/edit-manager.svelte';
   import { eventManager } from '$lib/managers/event-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
+  import { gridDirection } from '$lib/managers/viewer-arrow-mode-manager.svelte'; // fork: chrono arrows
   import { getAssetActions } from '$lib/services/asset.service';
   import { faceManager } from '$lib/stores/face.svelte';
   import { ocrManager } from '$lib/stores/ocr.svelte';
@@ -60,6 +61,8 @@
     current: AssetResponseDto;
     nextAsset?: AssetResponseDto;
     previousAsset?: AssetResponseDto;
+    /** fork: chrono arrows - next/previous are swapped from grid order (By date on a newest-first list) */
+    swapped?: boolean;
   };
 
   interface Props {
@@ -241,6 +244,10 @@
     if (!order) {
       if ($slideshowState === SlideshowState.PlaySlideshow) {
         order = $slideshowNavigation === SlideshowNavigation.AscendingOrder ? 'previous' : 'next';
+        // fork: chrono arrows - the automatic advance keeps grid order when the arrows go by date
+        if ($slideshowNavigation !== SlideshowNavigation.Shuffle) {
+          order = gridDirection(order, cursor.swapped);
+        }
       } else {
         return;
       }
@@ -435,6 +442,15 @@
 
   $effect(() => {
     if (cursor.current.id === lastCursor?.current.id) {
+      // fork: chrono arrows - same asset, new neighbours (loaded late or re-oriented): refresh the preloads
+      if (
+        cursor.nextAsset?.id !== lastCursor.nextAsset?.id ||
+        cursor.previousAsset?.id !== lastCursor.previousAsset?.id
+      ) {
+        preloadManager.destroy();
+        preloadManager.initializePreloads(cursor, sharedLink);
+        lastCursor = cursor;
+      }
       return;
     }
     if (lastCursor) {
@@ -557,6 +573,7 @@
         onSetToFullScreen={() => assetViewerHtmlElement?.requestFullscreen?.()}
         onPrevious={() => navigateAsset('previous')}
         onNext={() => navigateAsset('next')}
+        onAutoAdvance={() => navigateAsset()}
         onClose={() => ($slideshowState = SlideshowState.StopSlideshow)}
       />
     </div>

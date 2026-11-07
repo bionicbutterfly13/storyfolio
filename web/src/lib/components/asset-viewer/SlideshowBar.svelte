@@ -20,6 +20,8 @@
     onPrevious?: () => void;
     onClose?: () => void;
     onSetToFullScreen?: () => void;
+    /** fork: chrono arrows - automatic advance (timer); when set, ‹ / › stay manual and may follow a different order */
+    onAutoAdvance?: () => void;
   }
 
   let {
@@ -29,6 +31,7 @@
     onPrevious = () => {},
     onClose = () => {},
     onSetToFullScreen = () => {},
+    onAutoAdvance,
   }: Props = $props();
 
   const { restartProgress, stopProgress, slideshowDelay, showProgressBar, slideshowNavigation, slideshowState } =
@@ -101,6 +104,12 @@
 
   const handleDone = async () => {
     await progressBar?.resetProgress();
+
+    // fork: chrono arrows
+    if (onAutoAdvance) {
+      onAutoAdvance();
+      return;
+    }
 
     if ($slideshowNavigation === SlideshowNavigation.AscendingOrder) {
       onPrevious();

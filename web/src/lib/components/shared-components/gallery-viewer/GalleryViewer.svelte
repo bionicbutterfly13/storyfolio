@@ -10,7 +10,13 @@
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import type { TimelineAsset, Viewport } from '$lib/managers/timeline-manager/types';
-  import { orientNeighbours, viewerArrowModeManager } from '$lib/managers/viewer-arrow-mode-manager.svelte'; // fork: chrono arrows
+  // fork: chrono arrows
+  import {
+    ArrowDirectionTracker,
+    orientNeighbours,
+    pickRemovalTarget,
+    viewerArrowModeManager,
+  } from '$lib/managers/viewer-arrow-mode-manager.svelte';
   import AssetDeleteConfirmModal from '$lib/modals/AssetDeleteConfirmModal.svelte';
   import ShortcutsModal from '$lib/modals/ShortcutsModal.svelte';
   import { Route } from '$lib/route';
@@ -25,7 +31,8 @@
   import { navigate } from '$lib/utils/navigation';
   import { isTimelineAsset, toTimelineAsset } from '$lib/utils/timeline-util';
   import { TUNABLES } from '$lib/utils/tunables';
-  import { AssetVisibility, type AssetOrder, type AssetResponseDto } from '@immich/sdk';
+  import { AssetVisibility, type AssetResponseDto } from '@immich/sdk';
+  import type { AssetOrder } from '@immich/sdk'; // fork: chrono arrows
   import { modalManager } from '@immich/ui';
   import { debounce } from 'lodash-es';
   import { t } from 'svelte-i18n';
@@ -296,7 +303,9 @@
       case AssetAction.ARCHIVE:
       case AssetAction.DELETE:
       case AssetAction.TRASH: {
-        const nextAsset = assetCursor.nextAsset ?? assetCursor.previousAsset;
+        // fork: chrono arrows - keep going the way the user was going (see removalOrder); upstream when not swapped
+        const target = pickRemovalTarget(assetCursor, swapArrows, directionTracker.last);
+        const nextAsset = target?.asset;
         assets.splice(
           assets.findIndex((currentAsset) => currentAsset.id === action.asset.id),
           1,
@@ -304,7 +313,8 @@
         if (assets.length === 0) {
           return await goto(Route.photos());
         }
-        if (nextAsset) {
+        if (target && nextAsset) {
+          directionTracker.expect(nextAsset.id, target.direction); // fork: chrono arrows
           await navigateToAsset(nextAsset);
         }
         break;
@@ -338,13 +348,14 @@
   });
 
   // fork: chrono arrows - newest-first lists swap next/previous so › is later and ‹ earlier (unless grid order)
+  const swapArrows = $derived(viewerArrowModeManager.swapFor(dateOrder));
   const arrowNeighbours = $derived(
     orientNeighbours(
       {
         next: getNextAsset(navigationAssets, assetViewerManager.asset),
         previous: getPreviousAsset(navigationAssets, assetViewerManager.asset),
       },
-      viewerArrowModeManager.swapFor(dateOrder),
+      swapArrows,
     ),
   );
 
@@ -352,7 +363,12 @@
     current: assetViewerManager.asset!,
     nextAsset: arrowNeighbours.next,
     previousAsset: arrowNeighbours.previous,
+    swapped: swapArrows, // fork: chrono arrows
   });
+
+  // fork: chrono arrows - which arrow the user last followed, for removals
+  const directionTracker = new ArrowDirectionTracker();
+  $effect(() => directionTracker.observe(assetCursor));
 </script>
 
 <svelte:document onselectstart={onSelectStart} use:shortcuts={shortcutList} onscroll={() => updateSlidingWindow()} />

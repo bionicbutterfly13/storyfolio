@@ -1,9 +1,13 @@
 import { AssetOrder } from '@immich/sdk';
 import { flushSync } from 'svelte';
 import {
+  ArrowDirectionTracker,
   DEFAULT_VIEWER_ARROW_MODE,
+  gridDirection,
   orientNeighbours,
   parseViewerArrowMode,
+  pickRemovalTarget,
+  removalOrder,
   shouldSwapArrows,
   VIEWER_ARROW_MODE_STORAGE_KEY,
   ViewerArrowMode,
@@ -63,7 +67,6 @@ describe('ViewerArrowModeManager (fork: chrono arrows)', () => {
     expect(shouldSwapArrows(undefined, ViewerArrowMode.ByDate)).toBe(false);
     expect(shouldSwapArrows(AssetOrder.Desc, ViewerArrowMode.GridOrder)).toBe(false);
     expect(shouldSwapArrows(AssetOrder.Asc, ViewerArrowMode.GridOrder)).toBe(false);
-    expect(shouldSwapArrows(AssetOrder.Desc, ViewerArrowMode.ByDate, true)).toBe(false);
   });
 
   it('orientNeighbours swaps next and previous only when asked', () => {
@@ -71,15 +74,73 @@ describe('ViewerArrowModeManager (fork: chrono arrows)', () => {
     expect(orientNeighbours({ next: 'older', previous: 'newer' }, false)).toEqual({ next: 'older', previous: 'newer' });
   });
 
-  it('slideshow keeps grid order', () => {
+  it('a slideshow keeps the arrows oriented; the automatic advance undoes the swap', () => {
     const sut = new ViewerArrowModeManager();
-    expect(sut.swapFor(AssetOrder.Desc)).toBe(true);
     slideshowStore.slideshowState.set(SlideshowState.PlaySlideshow);
     flushSync();
-    expect(sut.swapFor(AssetOrder.Desc)).toBe(false);
-    slideshowStore.slideshowState.set(SlideshowState.None);
-    flushSync();
     expect(sut.swapFor(AssetOrder.Desc)).toBe(true);
+    slideshowStore.slideshowState.set(SlideshowState.None);
+    expect(gridDirection('next', true)).toBe('previous');
+    expect(gridDirection('previous', true)).toBe('next');
+    expect(gridDirection('next', false)).toBe('next');
+    expect(gridDirection('previous', undefined)).toBe('previous');
+  });
+
+  describe('removal target', () => {
+    const cursor = { nextAsset: 'oriented-next', previousAsset: 'oriented-previous' };
+
+    it('follows the grid (upstream: next, else previous) when the arrows are not swapped', () => {
+      for (const last of [undefined, 'next', 'previous'] as const) {
+        expect(removalOrder(false, last)).toEqual(['next', 'previous']);
+        expect(pickRemovalTarget(cursor, false, last)).toEqual({ asset: 'oriented-next', direction: 'next' });
+      }
+      expect(pickRemovalTarget({ previousAsset: 'p' }, false, undefined)).toEqual({
+        asset: 'p',
+        direction: 'previous',
+      });
+      expect(pickRemovalTarget({}, false, undefined)).toBeUndefined();
+    });
+
+    it('swapped: keeps the last direction, else the next grid position (= oriented previous)', () => {
+      expect(pickRemovalTarget(cursor, true, undefined)).toEqual({ asset: 'oriented-previous', direction: 'previous' });
+      expect(pickRemovalTarget(cursor, true, 'previous')).toEqual({
+        asset: 'oriented-previous',
+        direction: 'previous',
+      });
+      expect(pickRemovalTarget(cursor, true, 'next')).toEqual({ asset: 'oriented-next', direction: 'next' });
+      expect(pickRemovalTarget({ nextAsset: 'n' }, true, 'previous')).toEqual({ asset: 'n', direction: 'next' });
+    });
+  });
+
+  describe('ArrowDirectionTracker', () => {
+    const at = (current: string, next?: string, previous?: string) => ({
+      current: { id: current },
+      nextAsset: next ? { id: next } : undefined,
+      previousAsset: previous ? { id: previous } : undefined,
+    });
+
+    it('records the oriented neighbour the viewer moved to', () => {
+      const sut = new ArrowDirectionTracker();
+      sut.observe(at('b', 'c', 'a'));
+      expect(sut.last).toBeUndefined();
+      sut.observe(at('c'));
+      expect(sut.last).toBe('next');
+      sut.observe(at('c', 'd', 'b'));
+      expect(sut.last).toBe('next');
+      sut.observe(at('b', 'c', 'a'));
+      expect(sut.last).toBe('previous');
+      sut.observe(at('x', 'y', 'z'));
+      expect(sut.last).toBeUndefined();
+    });
+
+    it('uses the expected direction for a removal even if the neighbours changed meanwhile', () => {
+      const sut = new ArrowDirectionTracker();
+      sut.observe(at('b', 'c', 'a'));
+      sut.expect('c', 'next');
+      sut.observe(at('b')); // list spliced: neighbours gone
+      sut.observe(at('c', 'd'));
+      expect(sut.last).toBe('next');
+    });
   });
 
   describe('search results date order', () => {

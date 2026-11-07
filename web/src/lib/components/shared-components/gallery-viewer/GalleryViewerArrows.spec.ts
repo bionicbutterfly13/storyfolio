@@ -37,27 +37,47 @@ vi.mock('$lib/utils/navigation', async () => {
 
 vi.mock('@immich/sdk', async () => {
   const sdk = await vi.importActual<typeof import('@immich/sdk')>('@immich/sdk');
-  return { ...sdk, getSequenceNeighbours: vi.fn().mockResolvedValue({}) };
+  return {
+    ...sdk,
+    getSequenceNeighbours: vi.fn().mockResolvedValue({}),
+    deleteAssets: vi.fn().mockResolvedValue(undefined),
+  };
 });
 
 // Rendering the full viewer can exceed Vitest's default timeout on this machine.
 vi.setConfig({ testTimeout: 60_000 });
 
 describe('GalleryViewer arrows (fork: chrono arrows)', () => {
-  const image = { type: AssetTypeEnum.Image, livePhotoVideoId: null, hasMetadata: false, stack: null };
-  const older = assetFactory.build({ ...image, localDateTime: '2019-06-01T00:00:00.000Z' });
-  const current = assetFactory.build({ ...image, localDateTime: '2020-06-01T00:00:00.000Z' });
-  const newer = assetFactory.build({ ...image, localDateTime: '2021-06-01T00:00:00.000Z' });
+  const image = {
+    type: AssetTypeEnum.Image,
+    livePhotoVideoId: null,
+    hasMetadata: false,
+    stack: null,
+    isTrashed: false,
+  };
+  const ownerId = '00000000-0000-4000-8000-000000000001';
+  const at = (iso: string) => assetFactory.build({ ...image, ownerId, localDateTime: iso, fileCreatedAt: iso });
+  const oldest = at('2018-06-01T00:00:00.000Z');
+  const older = at('2019-06-01T00:00:00.000Z');
+  const current = at('2020-06-01T00:00:00.000Z');
+  const newer = at('2021-06-01T00:00:00.000Z');
+  const newest = at('2022-06-01T00:00:00.000Z');
+  const byId = new Map([oldest, older, current, newer, newest].map((asset) => [asset.id, asset]));
 
-  const press = async (key: 'ArrowLeft' | 'ArrowRight', expectedId: string) => {
-    vi.mocked(navigate).mockClear();
-    await fireEvent.keyDown(document, { key });
+  const expectNavigatedTo = async (expectedId: string) => {
     await waitFor(() => expect(navigate).toHaveBeenCalledWith({ targetRoute: 'current', assetId: expectedId }));
     expect(navigate).toHaveBeenCalledOnce();
   };
 
+  const press = async (key: 'ArrowLeft' | 'ArrowRight', expectedId: string) => {
+    vi.mocked(navigate).mockClear();
+    await fireEvent.keyDown(document, { key });
+    await expectNavigatedTo(expectedId);
+  };
+
   const renderGallery = async (order: AssetOrder, dateOrder: AssetOrder | undefined) => {
-    const assets = order === AssetOrder.Desc ? [newer, current, older] : [older, current, newer];
+    const ascending = [oldest, older, current, newer, newest];
+    const assets = order === AssetOrder.Desc ? [...ascending].reverse() : ascending;
     assetViewerManager.setAsset(current);
     assetViewerManager.showAssetViewer(true);
     const result = renderWithTooltips(GalleryViewer, {
@@ -87,6 +107,7 @@ describe('GalleryViewer arrows (fork: chrono arrows)', () => {
     assetViewerManager.showAssetViewer(false);
     authManager.reset();
     vi.clearAllMocks();
+    vi.mocked(navigate).mockReset();
   });
 
   it('CRITICAL: newest-first search results, By date: ArrowLeft goes earlier, ArrowRight later', async () => {
@@ -112,5 +133,52 @@ describe('GalleryViewer arrows (fork: chrono arrows)', () => {
     await renderGallery(AssetOrder.Desc, undefined);
     await press('ArrowRight', older.id);
     await press('ArrowLeft', newer.id);
+  });
+
+  describe('after removing the viewed asset', () => {
+    type Rendered = Awaited<ReturnType<typeof renderGallery>>;
+
+    beforeEach(() => {
+      // the route sets the viewer asset after navigation; mimic it so the viewer really moves
+      vi.mocked(navigate).mockImplementation(({ assetId }: { assetId?: string | null }) => {
+        const asset = assetId ? byId.get(assetId) : undefined;
+        if (asset) {
+          assetViewerManager.setAsset(asset);
+        }
+        return Promise.resolve();
+      });
+    });
+
+    const waitForViewing = async (result: Rendered, id: string) => {
+      await waitFor(() => expect(assetViewerManager.asset?.id).toBe(id));
+      await waitFor(() => expect(result.getByLabelText('view_previous_asset')).toBeTruthy(), { timeout: 30_000 });
+      await waitFor(() => expect(result.getByLabelText('view_next_asset')).toBeTruthy(), { timeout: 30_000 });
+    };
+
+    const trash = async (result: Rendered, expectedId: string) => {
+      vi.mocked(navigate).mockClear();
+      await fireEvent.click(result.getByLabelText('delete'));
+      await expectNavigatedTo(expectedId);
+    };
+
+    it('CRITICAL: newest-first results, By date: opened from the grid, delete opens the older asset', async () => {
+      const result = await renderGallery(AssetOrder.Desc, AssetOrder.Desc);
+      await trash(result, older.id);
+    });
+
+    it('CRITICAL: newest-first results, By date: after ArrowRight (newer), delete opens the next newer asset', async () => {
+      const result = await renderGallery(AssetOrder.Desc, AssetOrder.Desc);
+      await press('ArrowRight', newer.id);
+      await waitForViewing(result, newer.id);
+      await trash(result, newest.id);
+    });
+
+    it('CRITICAL: newest-first results, Follow grid order: delete opens the next grid asset (upstream)', async () => {
+      viewerArrowModeManager.mode = ViewerArrowMode.GridOrder;
+      const result = await renderGallery(AssetOrder.Desc, AssetOrder.Desc);
+      await press('ArrowLeft', newer.id); // grid previous
+      await waitForViewing(result, newer.id);
+      await trash(result, current.id); // upstream: next grid position
+    });
   });
 });
