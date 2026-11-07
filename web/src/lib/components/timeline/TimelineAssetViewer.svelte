@@ -189,6 +189,7 @@
   <AssetViewer
     {withStacked}
     cursor={assetCursor}
+    sequenceNavigation
     {isShared}
     {album}
     {person}

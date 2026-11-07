@@ -8,18 +8,29 @@
 
   interface Props {
     onNextAsset: () => void;
+    // fork: Command-click jumps to the timeline-sequence neighbour
+    onNextInSequence?: () => void;
+    sequenceOnly?: boolean;
   }
 
-  let { onNextAsset }: Props = $props();
+  let { onNextAsset, onNextInSequence, sequenceOnly = false }: Props = $props();
 </script>
 
 <svelte:document
-  use:shortcuts={[
-    { shortcut: { key: 'ArrowRight' }, onShortcut: onNextAsset },
-    { shortcut: { key: 'd' }, onShortcut: onNextAsset },
-  ]}
+  use:shortcuts={sequenceOnly
+    ? []
+    : [
+        { shortcut: { key: 'ArrowRight' }, onShortcut: onNextAsset },
+        { shortcut: { key: 'd' }, onShortcut: onNextAsset },
+      ]}
 />
 
-<NavigationArea onClick={onNextAsset} label={$t('view_next_asset')}>
+<NavigationArea
+  onClick={onNextAsset}
+  onSequenceClick={onNextInSequence}
+  {sequenceOnly}
+  title={onNextInSequence ? $t('sequence_nav_next_hint') : undefined}
+  label={$t('view_next_asset')}
+>
   <Icon icon={languageManager.rtl ? mdiChevronLeft : mdiChevronRight} size="36" aria-hidden />
 </NavigationArea>
