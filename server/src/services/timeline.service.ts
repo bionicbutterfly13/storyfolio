@@ -6,6 +6,7 @@ import { TimeBucketOptions } from 'src/repositories/asset.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
+import { journalFilterFor } from 'src/utils/journal-filter.js'; // fork: journal filter
 
 @Injectable()
 export class TimelineService extends BaseService {
@@ -41,7 +42,8 @@ export class TimelineService extends BaseService {
       }
     }
 
-    return { ...options, userIds };
+    // fork: journal filter - ignored for shared links, the trash and the locked folder
+    return { ...options, userIds, journal: journalFilterFor(auth, dto.journal, dto) };
   }
 
   private async timeBucketChecks(auth: AuthDto, dto: TimeBucketDto) {

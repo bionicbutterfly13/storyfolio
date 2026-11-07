@@ -38,6 +38,18 @@ vi.mock('@immich/sdk', async () => {
   return { ...sdk, getSequenceNeighbours: vi.fn().mockResolvedValue({}) };
 });
 
+// the filter applies on the search page (and nowhere it is not offered)
+const location = vi.hoisted(() => ({ url: new URL('http://localhost/search') }));
+vi.mock('$app/state', async () => {
+  const actual = await vi.importActual<typeof import('$app/state')>('$app/state');
+  return {
+    ...actual,
+    page: new Proxy(actual.page, {
+      get: (target, key) => (key === 'url' ? location.url : Reflect.get(target, key)),
+    }),
+  };
+});
+
 vi.setConfig({ testTimeout: 60_000 });
 
 describe('GalleryViewer journal filter (fork)', () => {
@@ -102,4 +114,42 @@ describe('GalleryViewer journal filter (fork)', () => {
       await press('ArrowLeft', j1.id);
     },
   );
+
+  it('relevance-ranked results (no date order): arrows go to the listed neighbours of the spot it held', async () => {
+    // ranked list (not by date): j2, the photo, j1; under Journals only the photo drops out
+    assetViewerManager.setAsset(hiddenPhoto);
+    assetViewerManager.showAssetViewer(true);
+    const props = {
+      assetInteraction: new AssetMultiSelectManager(),
+      viewport: { width: 1000, height: 800 },
+      dateOrder: undefined,
+    };
+    const result = renderWithTooltips(GalleryViewer, { ...props, assets: [j2, hiddenPhoto, j1] });
+    await waitFor(() => expect(result.getByLabelText('view_next_asset')).toBeTruthy(), { timeout: 30_000 });
+
+    journalFilterManager.filter = JournalFilter.Only;
+    await result.rerender({ componentProps: { ...props, assets: [j2, j1] } } as never);
+    await press('ArrowRight', j1.id);
+    await press('ArrowLeft', j2.id);
+  });
+
+  it('no fallback where the filter does not apply (e.g. a shared link): the hidden asset has no arrows', async () => {
+    location.url = new URL('http://localhost/share/key');
+    try {
+      journalFilterManager.filter = JournalFilter.Only;
+      assetViewerManager.setAsset(hiddenPhoto);
+      assetViewerManager.showAssetViewer(true);
+      const result = renderWithTooltips(GalleryViewer, {
+        assets: [j1, j2],
+        assetInteraction: new AssetMultiSelectManager(),
+        viewport: { width: 1000, height: 800 },
+        dateOrder: AssetOrder.Asc,
+      });
+      await waitFor(() => expect(document.querySelector('#immich-asset-viewer')).toBeTruthy(), { timeout: 30_000 });
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(result.queryByLabelText('view_next_asset')).toBeNull();
+    } finally {
+      location.url = new URL('http://localhost/search');
+    }
+  });
 });

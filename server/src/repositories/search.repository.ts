@@ -160,6 +160,7 @@ export interface AssetSearchBuilderV3Options {
   withPeople?: boolean;
   withStacked?: boolean;
   order?: SearchOrder;
+  journal?: JournalFilter; // fork: journal filter
 }
 
 export type SmartSearchOptions = SearchDateOptions &

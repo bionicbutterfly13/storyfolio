@@ -46,10 +46,12 @@ describe('Timeline journal filter (fork)', () => {
     journalFilterManager.filter = JournalFilter.All;
   });
 
-  const mount = () =>
+  /** `journalFilter: null` mounts the Timeline without the prop, as the pages that do not opt in do */
+  const mount = (options?: Record<string, unknown>, journalFilter: boolean | null = true) =>
     render(Timeline, {
       enableRouting: false,
-      options: { visibility: AssetVisibility.Timeline, withStacked: true },
+      ...(journalFilter !== null && { journalFilter }),
+      options: options ?? { visibility: AssetVisibility.Timeline, withStacked: true },
       assetInteraction: new AssetMultiSelectManager(),
     });
 
@@ -92,5 +94,24 @@ describe('Timeline journal filter (fork)', () => {
     mount();
     await waitFor(() => expect(sdkMock.getTimeBuckets).toHaveBeenCalled());
     expect(bucketCalls()[0]).toMatchObject({ journal: 'exclude' });
+  });
+
+  // the timelines that do not opt in (map panel, geolocation utility, shared-link albums) and the trash / locked folder
+  // are never filtered, whatever the switch says
+  it.each([
+    ['a timeline that does not opt in', { visibility: AssetVisibility.Timeline }, null],
+    ['CRITICAL: the trash', { isTrashed: true }, true],
+    ['CRITICAL: the locked folder', { visibility: AssetVisibility.Locked }, true],
+  ])('%s sends no journal key under Journals only', async (_, options, journalFilter) => {
+    journalFilterManager.filter = JournalFilter.Only;
+    mount(options, journalFilter);
+    await waitFor(() => expect(sdkMock.getTimeBuckets).toHaveBeenCalled());
+    journalFilterManager.filter = JournalFilter.Exclude;
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sdkMock.getTimeBuckets).toHaveBeenCalledTimes(1);
+    for (const request of bucketCalls()) {
+      expect(Object.keys(request)).not.toContain('journal');
+    }
   });
 });

@@ -5,9 +5,15 @@ import {
    * TODO: Incorrect type
    */
   type AssetResponseDto,
+  JournalFilter,
 } from '@immich/sdk';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { TreeNode } from '$lib/utils/tree-utils';
+
+// fork: journal filter
+const journalParam = (journal?: JournalFilter) => (journal && journal !== JournalFilter.All ? { journal } : {});
+const assetCacheKey = (path: string, journal?: JournalFilter) =>
+  journal && journal !== JournalFilter.All ? `${path}\u{0}${journal}` : path;
 
 type AssetCache = {
   [path: string]: AssetResponseDto[];
@@ -38,12 +44,19 @@ class FoldersStore {
     this.assets = {};
   }
 
-  async refreshAssetsByPath(path: string) {
-    return (this.assets[path] = await getAssetsByOriginalPath({ path }));
+  // fork: journal filter - `journal` (none for All) is part of the request and of the cache key; All is today's request
+  async refreshAssetsByPath(path: string, journal?: JournalFilter) {
+    return (this.assets[assetCacheKey(path, journal)] = await getAssetsByOriginalPath({
+      path,
+      ...journalParam(journal),
+    }));
   }
 
-  async fetchAssetsByPath(path: string) {
-    return (this.assets[path] ??= await getAssetsByOriginalPath({ path }));
+  async fetchAssetsByPath(path: string, journal?: JournalFilter) {
+    return (this.assets[assetCacheKey(path, journal)] ??= await getAssetsByOriginalPath({
+      path,
+      ...journalParam(journal),
+    }));
   }
 
   clearCache() {

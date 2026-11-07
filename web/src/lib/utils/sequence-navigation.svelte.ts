@@ -5,9 +5,11 @@ import { getSequenceNeighbours, type SequenceNeighboursResponseDto } from '@immi
 import { toastManager } from '@immich/ui';
 import { t } from 'svelte-i18n';
 import { get } from 'svelte/store';
-import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
+import { JournalFilter, journalFilterManager, journalParams } from '$lib/managers/journal-filter-manager.svelte';
 // fork: journal filter
 import { handleError } from '$lib/utils/handle-error';
+import { journalFilterAppliesTo } from '$lib/utils/journal-filter';
+// fork: journal filter
 import { navigate } from '$lib/utils/navigation';
 
 /** › = later in time, ‹ = earlier, whatever order the current view is sorted in. */
@@ -20,6 +22,10 @@ export const isSequenceClick = (event: MouseEvent) => event.metaKey;
 export const SEQUENCE_LOOKUP_DELAY_MS = 250;
 
 const isAbortError = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
+
+/** fork: journal filter - the filter for the page the viewer is on: All where the switch does not apply (trash, ...) */
+const effectiveJournalFilter = () =>
+  journalFilterAppliesTo(globalThis.location?.pathname) ? journalFilterManager.filter : JournalFilter.All;
 
 export class SequenceNavigation {
   /** neighbours of the asset the viewer settled on, used to show the dimmed sequence-only ‹ › */
@@ -36,6 +42,8 @@ export class SequenceNavigation {
    * neighbours once the cursor has stayed on `assetId` for SEQUENCE_LOOKUP_DELAY_MS.
    */
   track(assetId: string, edges: { next: boolean; previous: boolean }) {
+    // fork: journal filter - read synchronously, so the caller's effect re-tracks when the filter changes
+    const filter = effectiveJournalFilter();
     clearTimeout(this.#timer);
     this.#timer = undefined;
     if (this.#currentId !== assetId) {
@@ -54,7 +62,6 @@ export class SequenceNavigation {
       if (this.#currentId !== assetId) {
         return;
       }
-      const filter = journalFilterManager.filter;
       this.lookup(assetId)
         .then((neighbours) => {
           if (this.#currentId === assetId) {
@@ -68,14 +75,14 @@ export class SequenceNavigation {
   /** The settled lookup's neighbour of `assetId`, if any (never another asset's). */
   neighbour(assetId: string, direction: SequenceDirection) {
     // fork: journal filter - a lookup made under another filter is stale
-    return this.#settled?.id === assetId && this.#settled.filter === journalFilterManager.filter
+    return this.#settled?.id === assetId && this.#settled.filter === effectiveJournalFilter()
       ? this.#settled.neighbours[direction]
       : undefined;
   }
 
   lookup(assetId: string) {
     // fork: journal filter - neighbours depend on the filter, so it is part of the cache key; All sends no parameter
-    const { params } = journalFilterManager;
+    const params = journalParams(effectiveJournalFilter());
     const key = params.journal ? `${assetId}:${params.journal}` : assetId;
     let lookup = this.#lookups.get(key);
     if (!lookup) {

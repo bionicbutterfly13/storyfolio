@@ -20,6 +20,8 @@ import { WebsocketSupport } from '$lib/managers/timeline-manager/internal/websoc
 import { userPreferencesManager } from '$lib/managers/user-preferences-manager.svelte';
 import { updateStackedAssetInTimeline } from '$lib/utils/actions';
 import { CancellableTask } from '$lib/utils/cancellable-task';
+import { isJournalExcluded } from '$lib/utils/journal-filter';
+// fork: journal filter
 import {
   getOrderingDate,
   isAssetResponseDto,
@@ -680,7 +682,8 @@ export class TimelineManager extends VirtualScrollManager {
       isMismatched(this.#options.isFavorite, asset.isFavorite) ||
       isMismatched(this.#options.isTrashed, asset.isTrashed) ||
       (this.#options.tagId && asset.tags && !asset.tags.includes(this.#options.tagId)) ||
-      (this.#options.assetFilter !== undefined && !this.#options.assetFilter.has(asset.id))
+      (this.#options.assetFilter !== undefined && !this.#options.assetFilter.has(asset.id)) ||
+      isJournalExcluded(this.#options.journal, asset) // fork: journal filter
     );
   }
 

@@ -51,8 +51,10 @@
 
 <UserPageLayout hideNavbar={assetMultiSelectManager.selectionActive} title={data.meta.title} scrollbar={false}>
   {#snippet buttons()}<BrowseOrderToggle />{/snippet}<!-- fork: browse order -->
+  <!-- fork: journal filter (opt in) -->
   <Timeline
     enableRouting={true}
+    journalFilter
     withStacked={true}
     bind:timelineManager
     {options}

@@ -6,6 +6,8 @@ import { JournalFilter } from '@immich/sdk';
 export { JournalFilter } from '@immich/sdk';
 
 export const JOURNAL_FILTER_STORAGE_KEY = 'journal-filter';
+/** SvelteKit `depends()` key of loads that read the filter (folders) */
+export const JOURNAL_FILTER_DEPENDENCY = 'app:journal-filter';
 export const DEFAULT_JOURNAL_FILTER = JournalFilter.All;
 
 const FILTERS: readonly string[] = Object.values(JournalFilter);

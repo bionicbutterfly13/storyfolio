@@ -10,6 +10,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { ALL_TEXT_MAX_TERMS, countAllTextTerms, parseAllTextQuery } from 'src/utils/all-text-search.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
+import { journalFilterFor } from 'src/utils/journal-filter.js'; // fork: journal filter
 
 // Unset only in tests; the server sets it at bootstrap.
 const getMediaLocation = () => {
@@ -51,6 +52,7 @@ export class AllTextSearchService extends BaseService {
             { page, size },
             {
               ...dto,
+              journal: journalFilterFor(auth, dto.journal, dto), // fork: journal filter
               query,
               userIds,
               viewingUserId: auth.user.id,

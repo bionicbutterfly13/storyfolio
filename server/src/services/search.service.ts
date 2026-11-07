@@ -28,6 +28,7 @@ import { AssetSearchScope } from 'src/repositories/search.repository.js';
 import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
+import { journalFilterFor } from 'src/utils/journal-filter.js'; // fork: journal filter
 import { isSmartSearchEnabled, isTextEmbeddingEnabled } from 'src/utils/misc.js'; // fork: page text
 import { decodeSearchCursor, encodeSearchCursor } from 'src/utils/search-cursor.js';
 import { applyLockedVisibilityPolicy, collectFilterIds } from 'src/utils/search-filter.js';
@@ -103,6 +104,7 @@ export class SearchService extends BaseService {
       { page, size },
       {
         ...dto,
+        journal: journalFilterFor(auth, dto.journal, dto), // fork: journal filter
         checksum,
         visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
         userIds,
@@ -126,6 +128,7 @@ export class SearchService extends BaseService {
 
     return await this.searchRepository.searchStatistics({
       ...dto,
+      journal: journalFilterFor(auth, dto.journal, dto), // fork: journal filter
       visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
       userIds,
       viewingUserId: auth.user.id,
@@ -144,6 +147,7 @@ export class SearchService extends BaseService {
     const userIds = await this.getUserIdsToSearch(auth, dto.visibility);
     const items = await this.searchRepository.searchRandom(dto.size, {
       ...dto,
+      journal: journalFilterFor(auth, dto.journal, dto), // fork: journal filter
       visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
       userIds,
       viewingUserId: auth.user.id,
@@ -159,6 +163,7 @@ export class SearchService extends BaseService {
     const userIds = await this.getUserIdsToSearch(auth, dto.visibility);
     const items = await this.searchRepository.searchLargeAssets(dto.size, {
       ...dto,
+      journal: journalFilterFor(auth, dto.journal, dto), // fork: journal filter
       visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
       userIds,
       viewingUserId: auth.user.id,
@@ -188,6 +193,7 @@ export class SearchService extends BaseService {
       { page, size },
       {
         ...dto,
+        journal: journalFilterFor(auth, dto.journal, dto), // fork: journal filter
         userIds: await userIds,
         viewingUserId: auth.user.id,
         embedding,
@@ -233,6 +239,7 @@ export class SearchService extends BaseService {
       { page, size },
       {
         ...dto,
+        journal: journalFilterFor(auth, dto.journal, dto), // fork: journal filter
         userIds,
         viewingUserId: auth.user.id,
         embedding,
@@ -296,6 +303,7 @@ export class SearchService extends BaseService {
         withPeople: dto.withPeople,
         withStacked: dto.withStacked,
         order: dto.orderBy,
+        journal: journalFilterFor(auth, dto.journal), // fork: journal filter
       },
       scope,
     );
@@ -305,7 +313,7 @@ export class SearchService extends BaseService {
 
   private async searchStatisticsV3(auth: AuthDto, dto: StatisticsSearchDto): Promise<SearchStatisticsResponseDto> {
     const { filter, scope } = await this.resolveSearchScopeV3(auth, dto);
-    return this.searchRepository.searchStatisticsV3({ filter }, scope);
+    return this.searchRepository.searchStatisticsV3({ filter, journal: journalFilterFor(auth, dto.journal) }, scope); // fork: journal filter
   }
 
   private async searchRandomV3(auth: AuthDto, dto: RandomSearchDto): Promise<AssetResponseDto[]> {
@@ -317,6 +325,7 @@ export class SearchService extends BaseService {
         withExif: dto.withExif,
         withPeople: dto.withPeople,
         withStacked: dto.withStacked,
+        journal: journalFilterFor(auth, dto.journal), // fork: journal filter
       },
       scope,
     );
@@ -337,7 +346,7 @@ export class SearchService extends BaseService {
     // no cursor until a rank-aware pagination strategy for smart search is decided
     const { items } = await this.searchRepository.searchSmartV3(
       { take: dto.size },
-      { filter, withExif: dto.withExif, embedding },
+      { filter, withExif: dto.withExif, embedding, journal: journalFilterFor(auth, dto.journal) }, // fork: journal filter
       scope,
     );
 

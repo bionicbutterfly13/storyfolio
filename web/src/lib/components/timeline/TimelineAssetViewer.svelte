@@ -18,6 +18,7 @@
   // fork: journal filter
   import { findTimelineMonthForAsset } from '$lib/managers/timeline-manager/internal/search-support.svelte';
   import { timelineNeighboursByDate } from '$lib/utils/journal-filter-neighbours';
+  import { isJournalExcluded } from '$lib/utils/journal-filter';
   import { websocketEvents } from '$lib/stores/websocket';
   import { handlePromiseError } from '$lib/utils';
   import { navigateToAsset } from '$lib/utils/asset-utils';
@@ -25,7 +26,7 @@
   import { navigate } from '$lib/utils/navigation';
   import { toTimelineAsset } from '$lib/utils/timeline-util';
   import { type AlbumResponseDto, type AssetResponseDto, type PersonResponseDto, getAssetInfo } from '@immich/sdk';
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -108,18 +109,35 @@
 
   /** fork: journal filter - the shown asset is filtered out: its neighbours are the nearest assets by date */
   const getFilteredOutNeighbours = async (currentAsset: AssetResponseDto) => {
-    if (!timelineManager.journalFilter || findTimelineMonthForAsset(timelineManager, currentAsset.id)) {
-      return;
-    }
     const { next, previous } = await timelineNeighboursByDate(timelineManager, currentAsset);
     return Promise.all([next && getAsset(next.id), previous && getAsset(previous.id)]);
   };
 
   const loadCloseAssets = async (currentAsset: AssetResponseDto) => {
     const token = ++loadToken;
-    let [next, previous] = await Promise.all([getNextAsset(currentAsset), getPreviousAsset(currentAsset)]);
-    if (!next && !previous) {
-      [next, previous] = (await getFilteredOutNeighbours(currentAsset)) ?? [next, previous]; // fork: journal filter
+    // fork: journal filter - an asset the filter hid is in no loaded month: skip the grid lookups (they would fetch
+    // its month for nothing) and go straight to the nearest listed assets by date
+    // (reads isInitialized, tracked, so a filter switch re-runs this; the month scan itself is untracked)
+    const filteredOut =
+      !!timelineManager.journalFilter &&
+      timelineManager.isInitialized &&
+      untrack(
+        () =>
+          !findTimelineMonthForAsset(timelineManager, currentAsset.id) &&
+          isJournalExcluded(timelineManager.journalFilter, toTimelineAsset(currentAsset)),
+      );
+    let [next, previous] = filteredOut
+      ? await getFilteredOutNeighbours(currentAsset)
+      : await Promise.all([getNextAsset(currentAsset), getPreviousAsset(currentAsset)]);
+    if (
+      !filteredOut &&
+      !next &&
+      !previous &&
+      timelineManager.journalFilter &&
+      !findTimelineMonthForAsset(timelineManager, currentAsset.id)
+    ) {
+      // not known to be filtered out (no tags in the payload), but the filtered timeline does not hold it either
+      [next, previous] = await getFilteredOutNeighbours(currentAsset);
     }
     if (token !== loadToken) {
       return;

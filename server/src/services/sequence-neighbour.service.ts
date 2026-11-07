@@ -6,6 +6,7 @@ import { SequenceNeighboursResponseDto } from 'src/dtos/sequence-neighbour.dto.j
 import { Permission } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
+import { journalFilterFor } from 'src/utils/journal-filter.js';
 
 @Injectable()
 export class SequenceNeighbourService extends BaseService {
@@ -19,6 +20,7 @@ export class SequenceNeighbourService extends BaseService {
       timelineEnabled: true,
     });
     const userIds = [auth.user.id, ...partnerIds];
+    journal = journalFilterFor(auth, journal); // fork: journal filter - never for shared links
     const [previous, next] = await Promise.all([
       this.assetRepository.getSequenceNeighbour({ assetId: id, userIds, direction: 'previous', journal }),
       this.assetRepository.getSequenceNeighbour({ assetId: id, userIds, direction: 'next', journal }),

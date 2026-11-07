@@ -896,6 +896,8 @@ export function searchAssetBuilder(kysely: Kysely<DB>, options: AssetSearchBuild
         }
         return predicates.length > 0 ? eb.and(predicates) : eb.lit(true);
       })
+      // fork: journal filter
+      .$if(!!options.journal, (qb) => withJournalFilter(qb, options.journal))
   );
 }
 

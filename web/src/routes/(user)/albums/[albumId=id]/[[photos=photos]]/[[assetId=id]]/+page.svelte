@@ -345,8 +345,10 @@
 <div class="flex overflow-hidden" use:scrollMemoryClearer={{ routeStartsWith: Route.albums() }}>
   <div class="relative w-full shrink">
     <main class="relative h-dvh overflow-hidden px-2 pt-(--navbar-height) max-md:pt-(--navbar-height-md) md:px-6">
+      <!-- fork: journal filter (opt in) -->
       <Timeline
         enableRouting={viewMode === AlbumPageViewMode.SELECT_ASSETS ? false : true}
+        journalFilter
         {album}
         {albumUsers}
         galleryAlbumId={viewMode === AlbumPageViewMode.VIEW &&

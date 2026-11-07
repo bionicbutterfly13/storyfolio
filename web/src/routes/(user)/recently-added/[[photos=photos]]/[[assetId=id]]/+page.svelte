@@ -82,8 +82,10 @@
 </script>
 
 <UserPageLayout hideNavbar={assetMultiSelectManager.selectionActive} title={data.meta.title} scrollbar={false}>
+  <!-- fork: journal filter (opt in) -->
   <Timeline
     enableRouting={true}
+    journalFilter
     bind:timelineManager
     {options}
     assetInteraction={assetMultiSelectManager}

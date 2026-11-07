@@ -36,6 +36,7 @@
   import { t } from 'svelte-i18n';
   import { getTimes, type ScrubberListener } from '$lib/utils/timeline-util';
   import {
+    AssetVisibility, // fork: journal filter
     type AlbumResponseDto,
     type AssetResponseDto,
     type PersonResponseDto,
@@ -63,6 +64,8 @@
     album?: AlbumResponseDto;
     galleryAssets?: AssetResponseDto[];
     galleryAlbumId?: string;
+    /** fork: journal filter - opt in: apply the global All / Journals only / Photos only switch to this timeline */
+    journalFilter?: boolean;
     albumUsers?: UserResponseDto[];
     person?: PersonResponseDto;
     onSelect?: (asset: TimelineAsset) => void;
@@ -97,6 +100,7 @@
     album,
     galleryAssets,
     galleryAlbumId,
+    journalFilter = false,
     albumUsers = [],
     person,
     onSelect = () => {},
@@ -109,8 +113,12 @@
 
   timelineManager = new TimelineManager();
   onDestroy(() => timelineManager.destroy());
-  // fork: journal filter - All passes `options` through untouched
-  $effect(() => options && void timelineManager.updateOptions(journalFilterManager.apply(options)));
+  // fork: journal filter - only opted-in timelines are filtered (never the trash or the locked folder); All passes
+  // `options` through untouched
+  const filterable = $derived(journalFilter && !options?.isTrashed && options?.visibility !== AssetVisibility.Locked);
+  $effect(
+    () => options && void timelineManager.updateOptions(filterable ? journalFilterManager.apply(options) : options),
+  );
 
   let scrollableElement: HTMLElement | undefined = $state();
   let timelineElement: HTMLElement | undefined = $state();
@@ -167,7 +175,7 @@
       }
       const sourcePromise = source
         ? Promise.resolve(source)
-        : loadAlbumGalleryAssets(id!, authManager.params, controller.signal);
+        : loadAlbumGalleryAssets(id!, authManager.params, controller.signal, timelineManager.journalFilter); // fork: journal filter
       void sourcePromise
         .then(async (source) => {
           controller.signal.throwIfAborted();

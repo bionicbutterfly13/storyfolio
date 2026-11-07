@@ -8,6 +8,7 @@
   import NotificationPanel from '$lib/components/shared-components/navigation-bar/NotificationPanel.svelte';
   import SearchBar from '$lib/components/shared-components/search-bar/SearchBar.svelte';
   import JournalFilterSwitch from '$lib/components/journal-filter/JournalFilterSwitch.svelte'; // fork: journal filter
+  import { journalFilterAppliesTo } from '$lib/utils/journal-filter'; // fork: journal filter
   import SkipLink from '$lib/elements/SkipLink.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
@@ -91,7 +92,7 @@
 
       <section class="flex w-full place-items-center justify-end gap-1 sm:w-auto md:gap-2">
         <!-- fork: journal filter - All / Journals only / Photos only, next to search -->
-        {#if !page.url.pathname.includes('/admin')}
+        {#if journalFilterAppliesTo(page.url.pathname)}
           <JournalFilterSwitch showLabel={mediaQueryManager.isFullSidebar} />
         {/if}
         {#if featureFlagsManager.value.search}

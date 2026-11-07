@@ -51,7 +51,10 @@ describe('TimelineAssetViewer journal filter (fork)', () => {
   const ownerId = '00000000-0000-4000-8000-000000000001';
   const at = (name: string, day: number) => {
     const iso = `2024-01-${String(day).padStart(2, '0')}T10:00:00.000Z`;
+    const value = name.startsWith('j') ? 'Journal' : 'Travel';
     return assetFactory.build({
+      // as getAssetInfo returns them: the owner's tags
+      tags: [{ id: `tag-${value}`, name: value, value, createdAt: iso, updatedAt: iso }],
       id: `00000000-0000-4000-8000-0000000000${String(day).padStart(2, '0')}`,
       originalFileName: `${name}.jpg`,
       type: AssetTypeEnum.Image,
@@ -217,5 +220,33 @@ describe('TimelineAssetViewer journal filter (fork)', () => {
     expect(assetViewerManager.asset?.id).toBe(j2.id);
     await waitForNeighbour(p4);
     await press('ArrowRight', p4);
+  });
+
+  it('a photo hidden by Journals only skips the grid lookups and goes straight to the nearest journal pages', async () => {
+    journalFilterManager.filter = JournalFilter.Only;
+    const { timelineManager } = await timelineFor();
+    const earlier = vi.spyOn(timelineManager, 'getEarlierAsset');
+    const later = vi.spyOn(timelineManager, 'getLaterAsset');
+    await open(timelineManager, p2);
+    await waitForNeighbour(j2);
+    const lookedUp = [...earlier.mock.calls, ...later.mock.calls].map(([asset]) => asset.id);
+    expect(lookedUp).not.toContain(p2.id);
+    await press('ArrowRight', j2);
+  });
+
+  it('an asset without tags in the payload still falls back to the nearest listed assets', async () => {
+    // a journal page whose payload has no tags is not known to be filtered out under Photos only
+    const untagged = { ...j2, tags: undefined };
+    byId.set(untagged.id, untagged);
+    try {
+      const { timelineManager, reload } = await timelineFor();
+      await open(timelineManager, untagged);
+      journalFilterManager.filter = JournalFilter.Exclude;
+      await reload();
+      await waitForNeighbour(p4);
+      await press('ArrowRight', p4);
+    } finally {
+      byId.set(j2.id, j2);
+    }
   });
 });

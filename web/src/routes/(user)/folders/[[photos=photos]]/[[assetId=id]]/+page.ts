@@ -1,10 +1,15 @@
 import { QueryParameter } from '$lib/constants';
+import { JOURNAL_FILTER_DEPENDENCY, journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
+// fork: journal filter
 import { foldersStore } from '$lib/stores/folders.svelte';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
 import type { PageLoad } from './$types';
 
-export const load = (async ({ url }) => {
+// fork: journal filter - the folder's assets come filtered by the global switch; the page re-runs this load
+// (invalidate(JOURNAL_FILTER_DEPENDENCY)) when the switch changes, so the old list stays until the new one is in
+export const load = (async ({ url, depends }) => {
+  depends(JOURNAL_FILTER_DEPENDENCY);
   await authenticate(url);
   const [, $t] = await Promise.all([foldersStore.fetchTree(), getFormatter()]);
 
@@ -19,11 +24,13 @@ export const load = (async ({ url }) => {
   }
 
   // only fetch assets if the folder has assets
-  const pathAssets = tree.hasAssets ? await foldersStore.fetchAssetsByPath(tree.path) : null;
+  const journalFilter = journalFilterManager.filter; // fork: journal filter
+  const pathAssets = tree.hasAssets ? await foldersStore.fetchAssetsByPath(tree.path, journalFilter) : null;
 
   return {
     tree,
     pathAssets,
+    journalFilter, // fork: journal filter
     meta: {
       title: $t('folders'),
     },

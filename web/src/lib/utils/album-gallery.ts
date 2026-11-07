@@ -5,6 +5,7 @@ import {
   getTimeBuckets,
   searchAssets,
   type AssetResponseDto,
+  type JournalFilter,
 } from '@immich/sdk';
 import { DateTime } from 'luxon';
 import type { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
@@ -141,9 +142,11 @@ export const loadAlbumGalleryAssets = async (
   albumId: string,
   auth: { key?: string; slug?: string },
   signal: AbortSignal,
+  journal?: JournalFilter, // fork: journal filter - the filter of the album's (filtered) timeline; none for All
 ): Promise<AssetResponseDto[]> => {
   signal.throwIfAborted();
-  const buckets = await getTimeBuckets({ ...auth, albumId }, { signal });
+  const journalParam = journal ? { journal } : {};
+  const buckets = await getTimeBuckets({ ...auth, albumId, ...journalParam }, { signal });
   const expectedCount = buckets.reduce((sum, bucket) => sum + bucket.count, 0);
   const assets = new Map<string, AssetResponseDto>();
   const maxPages = Math.ceil(expectedCount / 1000) + 1;
@@ -159,7 +162,10 @@ export const loadAlbumGalleryAssets = async (
       }
       seenPages.add(page);
       const result = await searchAssets(
-        { ...auth, metadataSearchDto: { albumIds: [albumId], visibility, page, size: 1000, withExif: true } },
+        {
+          ...auth,
+          metadataSearchDto: { albumIds: [albumId], visibility, page, size: 1000, withExif: true, ...journalParam },
+        },
         { signal },
       );
       signal.throwIfAborted();

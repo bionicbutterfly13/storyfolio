@@ -26,7 +26,9 @@
   import { deleteAssets } from '$lib/utils/actions';
   import { archiveAssets, getNextAsset, getPreviousAsset, navigateToAsset } from '$lib/utils/asset-utils';
   import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte'; // fork: journal filter
-  import { listNeighboursByDate } from '$lib/utils/journal-filter-neighbours'; // fork: journal filter
+  import { listNeighboursByDate, listNeighboursByPosition } from '$lib/utils/journal-filter-neighbours'; // fork: journal filter
+  import { journalFilterAppliesTo } from '$lib/utils/journal-filter'; // fork: journal filter
+  import { page } from '$app/state'; // fork: journal filter
   import { moveFocus } from '$lib/utils/focus-util';
   import { handleError } from '$lib/utils/handle-error';
   import { getJustifiedLayoutFromAssets } from '$lib/utils/layout-utils';
@@ -351,11 +353,21 @@
 
   // fork: chrono arrows - newest-first lists swap next/previous so › is later and ‹ earlier (unless grid order)
   const swapArrows = $derived(viewerArrowModeManager.swapFor(dateOrder));
-  // fork: journal filter - an asset the filter hid stays open; its arrows go to the nearest listed assets by date
+  // fork: journal filter - an asset the filter hid stays open. Its arrows go to the listed assets around the spot it
+  // held in the last list that still showed it (works for relevance-ranked search too); a list with nothing in
+  // common with that one (e.g. Journals only -> Photos only) falls back to the nearest assets by date.
+  let lastListed: { id: string; ids: string[]; index: number } | undefined;
   const gridNeighbours = $derived.by(() => {
     const asset = assetViewerManager.asset;
-    if (journalFilterManager.isActive && asset && navigationAssets.every(({ id }) => id !== asset.id)) {
-      return listNeighboursByDate(navigationAssets, asset, dateOrder);
+    const index = asset ? navigationAssets.findIndex(({ id }) => id === asset.id) : -1;
+    if (asset && index !== -1) {
+      lastListed = { id: asset.id, ids: navigationAssets.map(({ id }) => id), index };
+    } else if (journalFilterManager.isActive && journalFilterAppliesTo(page.url.pathname) && asset) {
+      const byPosition =
+        lastListed?.id === asset.id
+          ? listNeighboursByPosition(lastListed.ids, lastListed.index, navigationAssets)
+          : undefined;
+      return byPosition ?? listNeighboursByDate(navigationAssets, asset, dateOrder);
     }
     return { next: getNextAsset(navigationAssets, asset), previous: getPreviousAsset(navigationAssets, asset) };
   });

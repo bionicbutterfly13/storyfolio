@@ -353,8 +353,10 @@
   }}
 >
   {#key person.id}
+    <!-- fork: journal filter (opt in) -->
     <Timeline
       enableRouting={true}
+      journalFilter
       {person}
       bind:timelineManager
       {options}

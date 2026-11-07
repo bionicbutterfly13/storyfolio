@@ -103,8 +103,10 @@
 
   <section class="mt-2 h-[calc(100%-(--spacing(20)))] immich-scrollbar overflow-auto">
     {#if tag.hasAssets}
+      <!-- fork: journal filter (opt in) -->
       <Timeline
         enableRouting={true}
+        journalFilter
         bind:timelineManager
         {options}
         assetInteraction={assetMultiSelectManager}

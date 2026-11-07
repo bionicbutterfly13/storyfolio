@@ -4,6 +4,8 @@
   import ArchiveAction from '$lib/components/asset-viewer/actions/ArchiveAction.svelte';
   import ArrowModeMenuItem from '$lib/components/asset-viewer/actions/ArrowModeMenuItem.svelte'; // fork: chrono arrows
   import JournalFilterSwitch from '$lib/components/journal-filter/JournalFilterSwitch.svelte'; // fork: journal filter
+  import { journalFilterAppliesTo } from '$lib/utils/journal-filter'; // fork: journal filter
+  import { page } from '$app/state'; // fork: journal filter
   import DeleteAction from '$lib/components/asset-viewer/actions/DeleteAction.svelte';
   import RestoreAction from '$lib/components/asset-viewer/actions/RestoreAction.svelte';
   import SetVisibilityAction from '$lib/components/asset-viewer/actions/SetVisibilityAction.svelte';
@@ -122,8 +124,10 @@
     <ActionButton action={Actions.Edit} />
 
     {#if !sharedLink}
-      <!-- fork: journal filter - flick All / Journals only / Photos only while paging -->
-      <JournalFilterSwitch />
+      <!-- fork: journal filter - flick All / Journals only / Photos only while paging (only where it filters) -->
+      {#if journalFilterAppliesTo(page.url.pathname)}
+        <JournalFilterSwitch blurOnSelect />
+      {/if}
       <ButtonContextMenu direction="left" align="top-right" color="secondary" title={$t('more')} icon={mdiDotsVertical}>
         <ActionMenuItem action={Actions.PlaySlideshow} />
 

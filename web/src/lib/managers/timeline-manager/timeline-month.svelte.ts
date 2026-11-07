@@ -9,6 +9,8 @@ import {
 } from '$lib/managers/timeline-manager/internal/intersection-support.svelte';
 import { CancellableTask } from '$lib/utils/cancellable-task';
 import { handleError } from '$lib/utils/handle-error';
+import { journalMarkFor } from '$lib/utils/journal-filter';
+// fork: journal filter
 import {
   formatGroupTitle,
   formatTimelineMonthTitle,
@@ -209,6 +211,7 @@ export class TimelineMonth {
           : null,
         thumbhash: bucketAssets.thumbhash[i],
         people: null, // People are not included in the bucket assets
+        ...journalMarkFor(this.timelineManager.journalFilter), // fork: journal filter
       };
 
       if (bucketAssets.latitude?.at(i) && bucketAssets.longitude?.at(i)) {

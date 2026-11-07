@@ -19,6 +19,8 @@ export type TimelineAsset = {
   id: string;
   ownerId: string;
   tags?: string[];
+  /** fork: journal filter - carries its owner's `Journal` tag; undefined when unknown (no tags in the payload) */
+  isJournal?: boolean;
   ratio: number;
   thumbhash: string | null;
   localDateTime: TimelineDateTime;

@@ -149,8 +149,24 @@ describe('SequenceNavigation', () => {
 
   // fork: journal filter
   describe('journal filter', () => {
+    beforeEach(() => {
+      history.replaceState(null, '', '/photos/a');
+    });
+
     afterEach(() => {
       journalFilterManager.filter = JournalFilter.All;
+      history.replaceState(null, '', '/');
+    });
+
+    it('CRITICAL: the trash and the locked folder never send the filter', async () => {
+      journalFilterManager.filter = JournalFilter.Only;
+      for (const path of ['/trash/photos/a', '/locked/photos/a', '/share/key/photos/a']) {
+        history.replaceState(null, '', path);
+        sut.destroy();
+        sut = new SequenceNavigation();
+        await sut.navigate('a', 'next');
+        expect(Object.keys(vi.mocked(getSequenceNeighbours).mock.lastCall![0])).toEqual(['id']);
+      }
     });
 
     it('CRITICAL: All sends only the id (no journal key)', async () => {
