@@ -1762,4 +1762,55 @@ export class AssetRepository {
       .execute();
     return rows.map(({ id }) => id);
   }
+
+  // fork: sequence navigation. The asset right before/after `assetId` in the main timeline's order
+  // ((localDateTime AT TIME ZONE 'UTC')::date, fileCreatedAt, originalFileName, as getTimeBucket sorts; id breaks
+  // full ties so stepping never loops) within the timeline's scope: owners in `userIds`, timeline visibility,
+  // not trashed, with exif, stack primaries only (withStacked), vault filter. One row-value query per direction.
+  async getSequenceNeighbour({
+    assetId,
+    userIds,
+    direction,
+  }: {
+    assetId: string;
+    userIds: string[];
+    direction: 'next' | 'previous';
+  }): Promise<string | undefined> {
+    const sortKey = (alias: string) =>
+      sql`((${sql.ref(`${alias}.localDateTime`)} AT TIME ZONE 'UTC')::date, ${sql.ref(`${alias}.fileCreatedAt`)}, ${sql.ref(`${alias}.originalFileName`)}, ${sql.ref(`${alias}.id`)})`;
+    const isNext = direction === 'next';
+    const order = isNext ? 'asc' : 'desc';
+    const row = await this.db
+      .selectFrom('asset')
+      .$call(vaultAssetFilter('asset.id'))
+      .innerJoin('asset_exif', 'asset.id', 'asset_exif.assetId')
+      .select('asset.id')
+      .where('asset.ownerId', '=', anyUuid(userIds))
+      .where('asset.visibility', '=', AssetVisibility.Timeline)
+      .where('asset.deletedAt', 'is', null)
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('stack')
+              .$call(vaultAssetFilter('stack.primaryAssetId'))
+              .whereRef('stack.id', '=', 'asset.stackId')
+              .whereRef('stack.primaryAssetId', '!=', 'asset.id'),
+          ),
+        ),
+      )
+      .where(
+        sql<boolean>`${sortKey('asset')} ${sql.raw(isNext ? '>' : '<')} (
+          SELECT (current."localDateTime" AT TIME ZONE 'UTC')::date, current."fileCreatedAt", current."originalFileName", current.id
+          FROM asset AS current WHERE current.id = ${assetId}
+        )`,
+      )
+      .orderBy(sql`(asset."localDateTime" AT TIME ZONE 'UTC')::date`, order)
+      .orderBy('asset.fileCreatedAt', order)
+      .orderBy('asset.originalFileName', order)
+      .orderBy('asset.id', order)
+      .limit(1)
+      .executeTakeFirst();
+    return row?.id;
+  }
 }

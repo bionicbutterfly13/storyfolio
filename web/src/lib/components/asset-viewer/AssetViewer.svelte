@@ -23,6 +23,7 @@
   import { getSharedLink, handlePromiseError } from '$lib/utils';
   import type { OnUndoDelete } from '$lib/utils/actions';
   import { navigateToAsset } from '$lib/utils/asset-utils';
+  import { SequenceNavigation } from '$lib/utils/sequence-navigation.svelte';
   import { handleError } from '$lib/utils/handle-error';
   import { navigate } from '$lib/utils/navigation';
   import { InvocationTracker } from '$lib/utils/invocationTracker';
@@ -74,6 +75,8 @@
     onUndoDelete?: OnUndoDelete;
     onClose?: (assetId: string) => void;
     onRandom?: () => Promise<{ id: string } | undefined>;
+    // fork: enable Command-click on ‹ › to jump to the timeline-sequence neighbour
+    sequenceNavigation?: boolean;
   }
 
   let {
@@ -89,6 +92,7 @@
     onUndoDelete,
     onClose,
     onRandom,
+    sequenceNavigation = false,
   }: Props = $props();
 
   const {
@@ -286,6 +290,18 @@
       await handleStopSlideshow();
     }, $t('error_while_navigating'));
   };
+
+  // fork: sequence navigation (Command-click on ‹ ›); plain clicks/arrows still use the cursor above
+  const canSequenceNavigate = $derived(sequenceNavigation && !sharedLink && !authManager.isSharedLink);
+  const sequence = new SequenceNavigation();
+  onDestroy(() => sequence.destroy());
+  $effect(() => {
+    if (canSequenceNavigate && showNavigation) {
+      sequence.track(asset.id, { next: !nextAsset, previous: !previousAsset });
+    }
+  });
+  const showPrevious = $derived(!!previousAsset || (canSequenceNavigate && !!sequence.neighbour(asset.id, 'previous')));
+  const showNext = $derived(!!nextAsset || (canSequenceNavigate && !!sequence.neighbour(asset.id, 'next')));
 
   const navigateStack = (direction: 'previous' | 'next') => {
     if (!stack || !withStacked || assetViewerManager.isShowEditor) {
@@ -546,9 +562,13 @@
     </div>
   {/if}
 
-  {#if $slideshowState === SlideshowState.None && showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && previousAsset}
+  {#if $slideshowState === SlideshowState.None && showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && showPrevious}
     <div class="col-span-1 col-start-1 row-span-full row-start-1 my-auto justify-self-start">
-      <PreviousAssetAction onPreviousAsset={() => navigateAsset('previous')} />
+      <PreviousAssetAction
+        onPreviousAsset={() => navigateAsset('previous')}
+        onPreviousInSequence={canSequenceNavigate ? () => void sequence.navigate(asset.id, 'previous') : undefined}
+        sequenceOnly={!previousAsset}
+      />
     </div>
   {/if}
 
@@ -624,9 +644,13 @@
     {/if}
   </div>
 
-  {#if $slideshowState === SlideshowState.None && showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && nextAsset}
+  {#if $slideshowState === SlideshowState.None && showNavigation && !assetViewerManager.isShowEditor && !assetViewerManager.isFaceEditMode && showNext}
     <div class="col-span-1 col-start-4 row-span-full row-start-1 my-auto justify-self-end">
-      <NextAssetAction onNextAsset={() => navigateAsset('next')} />
+      <NextAssetAction
+        onNextAsset={() => navigateAsset('next')}
+        onNextInSequence={canSequenceNavigate ? () => void sequence.navigate(asset.id, 'next') : undefined}
+        sequenceOnly={!nextAsset}
+      />
     </div>
   {/if}
 

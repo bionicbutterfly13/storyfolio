@@ -72,5 +72,6 @@ export const newAssetRepositoryMock = (): Mocked<RepositoryInterface<AssetReposi
     getClassifyThumbhashes: vitest.fn().mockResolvedValue([]),
     getClassifyIdsByEmbedding: vitest.fn().mockResolvedValue([]),
     getClassifyLivePhotoStills: vitest.fn().mockResolvedValue([]),
+    getSequenceNeighbour: vitest.fn(), // fork: sequence navigation
   };
 };

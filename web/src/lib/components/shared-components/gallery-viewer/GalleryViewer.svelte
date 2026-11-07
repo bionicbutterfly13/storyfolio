@@ -391,6 +391,7 @@
     {#await import('$lib/components/asset-viewer/AssetViewer.svelte') then { default: AssetViewer }}
       <AssetViewer
         cursor={assetCursor}
+        sequenceNavigation
         onAction={handleAction}
         onRandom={handleRandom}
         onAssetChange={updateCurrentAsset}
