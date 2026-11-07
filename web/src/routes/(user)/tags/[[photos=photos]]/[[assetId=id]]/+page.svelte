@@ -1,4 +1,6 @@
 <script lang="ts">
+  import BrowseOrderToggle from '$lib/components/browse-order/BrowseOrderToggle.svelte'; // fork: browse order
+  import { browseOrderManager } from '$lib/managers/browse-order-manager.svelte'; // fork: browse order
   import { goto } from '$app/navigation';
   import ActionMenuItem from '$lib/components/ActionMenuItem.svelte';
   import OnEvents from '$lib/components/OnEvents.svelte';
@@ -45,7 +47,7 @@
   const tag = $derived(tree.traverse(data.path));
 
   let timelineManager = $state<TimelineManager>() as TimelineManager;
-  const options = $derived({ deferInit: !tag, tagId: tag?.id });
+  const options = $derived({ deferInit: !tag, tagId: tag?.id, order: browseOrderManager.order }); // fork: browse order
 
   const handleNavigation = (tag: string) => navigateToView(joinPaths(data.path, tag));
 
@@ -84,6 +86,7 @@
 <OnEvents onTagCreate={onRefresh} {onTagUpdate} {onTagDelete} />
 
 <UserPageLayout title={data.meta.title} actions={[Create, Update, Delete]}>
+  {#snippet buttons()}{#if tag.hasAssets}<BrowseOrderToggle />{/if}{/snippet}<!-- fork: browse order -->
   {#snippet sidebar()}
     <Sidebar>
       <SkipLink target={`#${headerId}`} text={$t('skip_to_tags')} breakpoint="md" />

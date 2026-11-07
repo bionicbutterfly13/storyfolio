@@ -706,6 +706,9 @@ export class TimelineManager extends VirtualScrollManager {
         ? b.yearMonth.month - a.yearMonth.month
         : b.yearMonth.year - a.yearMonth.year;
     });
+    if (this.getAssetOrder() === AssetOrder.Asc) {
+      this.months.reverse(); // fork: postCreateSegments always sorted desc, flipping asc timelines on live inserts
+    }
   }
 
   protected postUpsert(context: GroupInsertionCache): void {

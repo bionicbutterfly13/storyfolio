@@ -1,4 +1,7 @@
 <script lang="ts">
+  import BrowseOrderToggle from '$lib/components/browse-order/BrowseOrderToggle.svelte'; // fork: browse order
+  import { browseOrderManager, orderFolderAssets } from '$lib/managers/browse-order-manager.svelte'; // fork: browse order
+  import { mdiSortAlphabeticalAscending } from '@mdi/js'; // fork: browse order
   import { afterNavigate, beforeNavigate, goto, invalidateAll } from '$app/navigation';
   import { isAssetViewerRoute } from '$lib/utils/navigation';
   import ActionMenuItem from '$lib/components/ActionMenuItem.svelte';
@@ -38,6 +41,7 @@
   }
 
   let { data }: Props = $props();
+  const folderAssets = $derived(orderFolderAssets(data.pathAssets ?? [], browseOrderManager.order)); // fork: browse order
 
   const viewport: Viewport = $state({ width: 0, height: 0 });
   let folderScrollContainer: HTMLElement | undefined = $state();
@@ -87,6 +91,12 @@
 </script>
 
 <UserPageLayout title={data.meta.title}>
+  <!-- fork: browse order -->
+  {#snippet buttons()}
+    {#if folderAssets.length > 0}
+      <BrowseOrderToggle altLabel={$t('name_order')} altIcon={mdiSortAlphabeticalAscending} />
+    {/if}
+  {/snippet}
   {#snippet sidebar()}
     <Sidebar>
       <SkipLink target={`#${headerId}`} text={$t('skip_to_folders')} breakpoint="md" />
@@ -115,7 +125,7 @@
     {#if data.pathAssets && data.pathAssets.length > 0}
       <div bind:clientHeight={viewport.height} bind:clientWidth={viewport.width} class="mt-2">
         <GalleryViewer
-          assets={data.pathAssets}
+          assets={folderAssets}
           assetInteraction={assetMultiSelectManager}
           {viewport}
           showAssetName={true}

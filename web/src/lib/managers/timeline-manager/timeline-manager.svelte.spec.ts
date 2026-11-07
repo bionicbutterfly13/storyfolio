@@ -1,4 +1,10 @@
-import { AssetOrderBy, AssetVisibility, type AssetResponseDto, type TimeBucketAssetResponseDto } from '@immich/sdk';
+import {
+  AssetOrder,
+  AssetOrderBy,
+  AssetVisibility,
+  type AssetResponseDto,
+  type TimeBucketAssetResponseDto,
+} from '@immich/sdk';
 import { tick } from 'svelte';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
 import { eventManager } from '$lib/managers/event-manager.svelte';
@@ -751,6 +757,84 @@ describe('TimelineManager', () => {
     it('returns null when no more assets', async () => {
       await timelineManager.loadTimelineMonth({ year: 2024, month: 3 });
       expect(await timelineManager.getLaterAsset(timelineManager.months[0].getFirstAsset())).toBeUndefined();
+    });
+  });
+
+  // fork: browse order — browse pages pass order asc (oldest first); desc stays today's behaviour.
+  describe('ascending order', () => {
+    const at = (iso: string) =>
+      deriveLocalDateTimeFromFileCreatedAt(
+        timelineAssetFactory.build({ fileCreatedAt: fromISODateTimeUTCToObject(iso) }),
+      );
+    const ms = (asset: TimelineAsset) => {
+      const d = asset.localDateTime;
+      return Date.UTC(d.year, d.month - 1, d.day, d.hour, d.minute, d.second, d.millisecond);
+    };
+    const monthsOf = (timelineManager: TimelineManager) =>
+      timelineManager.months.map(({ yearMonth }) => `${yearMonth.year}-${yearMonth.month}`);
+
+    // Server answers in the requested (ascending) order, as the real time-bucket endpoints do.
+    const bucketAssets: Record<string, TimelineAsset[]> = {
+      '2024-01-01T00:00:00.000Z': [
+        at('2024-01-05T10:00:00.000Z'),
+        at('2024-01-10T10:00:00.000Z'),
+        at('2024-01-20T10:00:00.000Z'),
+      ],
+      '2024-03-01T00:00:00.000Z': [at('2024-03-02T10:00:00.000Z'), at('2024-03-15T10:00:00.000Z')],
+    };
+    const bucketAssetsResponse: Record<string, TimeBucketAssetResponseDto> = Object.fromEntries(
+      Object.entries(bucketAssets).map(([key, assets]) => [key, toResponseDto(...assets)]),
+    );
+
+    let timelineManager: TimelineManager;
+
+    beforeEach(async () => {
+      timelineManager = new TimelineManager();
+      sdkMock.getTimeBuckets.mockResolvedValue([
+        { count: 3, timeBucket: '2024-01-01T00:00:00.000Z' },
+        { count: 2, timeBucket: '2024-03-01T00:00:00.000Z' },
+      ]);
+      sdkMock.getTimeBucket.mockImplementation(({ timeBucket }) => Promise.resolve(bucketAssetsResponse[timeBucket]));
+      sdkMock.getAssetInfo.mockRejectedValue(new Error('Asset not found'));
+      await timelineManager.updateOptions({ order: AssetOrder.Asc });
+      await timelineManager.updateViewport({ width: 1588, height: 1000 });
+    });
+
+    it('sends order asc to the time-bucket endpoints', async () => {
+      await timelineManager.loadTimelineMonth({ year: 2024, month: 1 });
+      expect(sdkMock.getTimeBuckets).toHaveBeenCalledWith(expect.objectContaining({ order: AssetOrder.Asc }));
+      expect(sdkMock.getTimeBucket).toHaveBeenCalledWith(
+        expect.objectContaining({ order: AssetOrder.Asc, timeBucket: '2024-01-01T00:00:00.000Z' }),
+        expect.anything(),
+      );
+    });
+
+    it('reloads with order desc when switched to newest first', async () => {
+      expect(sdkMock.getTimeBuckets).toHaveBeenCalledOnce();
+      await timelineManager.updateOptions({ order: AssetOrder.Desc });
+      expect(sdkMock.getTimeBuckets).toHaveBeenCalledTimes(2);
+      expect(sdkMock.getTimeBuckets).toHaveBeenLastCalledWith(expect.objectContaining({ order: AssetOrder.Desc }));
+    });
+
+    it("the viewer's next asset is later in time", async () => {
+      await timelineManager.loadTimelineMonth({ year: 2024, month: 1 });
+      await timelineManager.loadTimelineMonth({ year: 2024, month: 3 });
+      const assets = await getAssets(timelineManager);
+      expect(assets).toHaveLength(5);
+      // TimelineAssetViewer's right arrow (getNextAsset) calls getEarlierAsset: the next item in display order.
+      for (const asset of assets.slice(0, -1)) {
+        const next = await timelineManager.getEarlierAsset(asset);
+        expect(next).toBeDefined();
+        expect(ms(next!)).toBeGreaterThan(ms(asset));
+      }
+    });
+
+    it('keeps months ascending after assets arrive for a new month', () => {
+      expect(monthsOf(timelineManager)).toEqual(['2024-1', '2024-3']);
+      timelineManager.upsertAssets([at('2024-02-10T10:00:00.000Z')]);
+      expect(monthsOf(timelineManager)).toEqual(['2024-1', '2024-2', '2024-3']);
+      timelineManager.upsertAssets([at('2023-06-10T10:00:00.000Z'), at('2025-01-10T10:00:00.000Z')]);
+      expect(monthsOf(timelineManager)).toEqual(['2023-6', '2024-1', '2024-2', '2024-3', '2025-1']);
     });
   });
 
