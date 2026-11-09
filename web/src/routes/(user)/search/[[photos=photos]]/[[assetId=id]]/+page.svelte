@@ -369,7 +369,7 @@
 {/if}
 
 <section
-  class="m-4 mb-12 max-h-screen bg-immich-bg dark:bg-immich-dark-bg"
+  class="m-4 mb-12 {datedView ? '' : 'max-h-screen'} bg-immich-bg dark:bg-immich-dark-bg"
   bind:clientHeight={viewport.height}
   bind:clientWidth={viewport.width}
   bind:this={searchResultsElement}
@@ -395,7 +395,7 @@
           assetInteraction={assetMultiSelectManager}
           onEndReached={datedView ? undefined : loadNextPage}
           showArchiveIcon={true}
-          {viewport}
+          viewport={datedView ? { width: viewport.width, height: 0 } : viewport}
           onReload={onSearchQueryUpdate}
           slidingWindowOffset={searchResultsElement.offsetTop}
           dateOrder={getResultsDateOrder(terms, smartSearchEnabled, searchOrderManager.order)}
