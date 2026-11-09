@@ -54,6 +54,7 @@ import { ClusterGroupRequestTable } from 'src/schema/tables/cluster-group-reques
 import { ClusterGroupTable } from 'src/schema/tables/cluster-group.table.js';
 // fork: page text
 import { DescriptionSearchTable } from 'src/schema/tables/description-search.table.js';
+import { AssetEntryDateTable } from 'src/schema/tables/asset-entry-date.table.js'; // fork: entry dates
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
 import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
@@ -131,6 +132,7 @@ export class ImmichDatabase {
     ClusterGroupRequestTable,
     // fork: page text
     DescriptionSearchTable,
+    AssetEntryDateTable, // fork: entry dates
     FaceSearchTable,
     GeodataPlacesTable,
     IntegrityReportTable,
@@ -291,6 +293,7 @@ export interface DB {
   smart_search: SmartSearchTable;
   // fork: page text
   description_search: DescriptionSearchTable;
+  asset_entry_date: AssetEntryDateTable; // fork: entry dates
 
   stack: StackTable;
   stack_audit: StackAuditTable;

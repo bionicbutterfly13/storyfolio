@@ -733,9 +733,15 @@ export class SearchRepository {
   // fork: all text - every term must match some text field; never trashed, locked only for the viewer's own.
   async searchAllText(
     pagination: SearchPaginationOptions,
-    options: AssetSearchOptions & { query: AllTextQuery; viewingUserId: string; mediaLocation: string },
+    options: AssetSearchOptions & {
+      query: AllTextQuery;
+      viewingUserId: string;
+      mediaLocation: string;
+      entryDate?: { month: number; day: number; year?: number }; // fork: entry dates
+      entryDateMinConfidence?: number; // fork: entry dates
+    },
   ) {
-    const { query, viewingUserId, mediaLocation, ...rest } = options;
+    const { query, viewingUserId, mediaLocation, entryDate, entryDateMinConfidence = 0.5, ...rest } = options;
     if (query.length === 0) {
       // An empty query must match nothing, not everything.
       return paginationHelper([], pagination.size);
@@ -765,13 +771,15 @@ export class SearchRepository {
         eb.or([eb('asset.visibility', '!=', AssetVisibility.Locked), eb('asset.ownerId', '=', viewingUserId)]),
       )
       // AND of OR-groups
-      .where((eb) =>
-        eb.and(
+      .where((eb) => {
+        const text = eb.and(
           groups.map((group) =>
             eb.or(group.map((term) => allTextTermPredicate(term, { viewingUserId, mediaLocation }))),
           ),
-        ),
-      )
+        );
+        // fork: entry dates - a query that is a date also finds pages with that entry date
+        return entryDate ? eb.or([text, this.entryDateAssetIdsPredicate(entryDate, entryDateMinConfidence)]) : text;
+      })
       .orderBy('asset.fileCreatedAt', orderDirection)
       .orderBy('asset.id', orderDirection)
       .limit(pagination.size + 1)
@@ -779,5 +787,159 @@ export class SearchRepository {
       .execute();
 
     return paginationHelper(items, pagination.size);
+  }
+
+  // fork: entry dates - what extraction needs per asset: page date, page text, YYYY-MM-DD tag values.
+  getEntryDateSources(options: { assetIds?: string[]; afterId?: string; limit: number }) {
+    return this.db
+      .selectFrom('asset')
+      .leftJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .select([
+        'asset.id',
+        sql<string>`to_char((asset."localDateTime" at time zone 'UTC')::date, 'YYYY-MM-DD')`.as('pageDate'),
+        'asset_exif.description',
+        sql<string[]>`array(
+          select tag.value from tag_asset inner join tag on tag.id = tag_asset."tagId"
+          where tag_asset."assetId" = asset.id and tag.value ~ '^\\d{4}-\\d{2}-\\d{2}$' order by tag.value
+        )`.as('tags'),
+      ])
+      .$if(!!options.assetIds, (qb) => qb.where('asset.id', '=', anyUuid(options.assetIds!)))
+      .$if(!options.assetIds, (qb) =>
+        qb.where((eb) =>
+          eb.or([
+            eb.and([eb('asset_exif.description', 'is not', null), eb('asset_exif.description', '!=', '')]),
+            eb.exists(
+              eb
+                .selectFrom('tag_asset')
+                .innerJoin('tag', 'tag.id', 'tag_asset.tagId')
+                .whereRef('tag_asset.assetId', '=', 'asset.id')
+                .where('tag.value', '~', String.raw`^\d{4}-\d{2}-\d{2}$`),
+            ),
+          ]),
+        ),
+      )
+      .$if(!!options.afterId, (qb) => qb.where('asset.id', '>', options.afterId!))
+      .orderBy('asset.id')
+      .limit(options.limit)
+      .execute();
+  }
+
+  // fork: entry dates
+  getEntryDateRows(assetIds: string[]) {
+    if (assetIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.db
+      .selectFrom('asset_entry_date')
+      .select(['assetId', sql<string>`to_char(date, 'YYYY-MM-DD')`.as('date'), 'line', 'source', 'confidence', 'text'])
+      .where('assetId', '=', anyUuid(assetIds))
+      .orderBy('assetId')
+      .orderBy('line')
+      .orderBy('date')
+      .execute();
+  }
+
+  // fork: entry dates - replaces every row of the given assets (derived data).
+  async replaceEntryDates(
+    assetIds: string[],
+    rows: { assetId: string; date: string; line: number; source: string; confidence: number; text: string }[],
+  ) {
+    if (assetIds.length === 0) {
+      return;
+    }
+    await this.db.transaction().execute(async (tx) => {
+      await tx.deleteFrom('asset_entry_date').where('assetId', '=', anyUuid(assetIds)).execute();
+      if (rows.length > 0) {
+        await tx.insertInto('asset_entry_date').values(rows).execute();
+      }
+    });
+  }
+
+  // fork: entry dates - pages under a date: entry-date rows plus pages whose own date matches.
+  async searchEntryDates(
+    options: AssetSearchOptions & {
+      date: { month: number; day: number; year?: number };
+      includeMentions: boolean;
+      minConfidence: number;
+      viewingUserId: string;
+      size: number;
+    },
+  ) {
+    const { date, includeMentions, minConfidence, viewingUserId, size, ...rest } = options;
+    const orderDirection = (options.orderDirection?.toLowerCase() || 'asc') as OrderByDirection;
+    const base = () =>
+      searchAssetBuilderLegacy(this.db, {
+        ...rest,
+        viewingUserId,
+        withDeleted: false,
+        trashedAfter: undefined,
+        trashedBefore: undefined,
+      })
+        .select(columns.searchAsset)
+        .where('asset.deletedAt', 'is', null)
+        .where((eb) =>
+          eb.or([eb('asset.visibility', '!=', AssetVisibility.Locked), eb('asset.ownerId', '=', viewingUserId)]),
+        );
+    const matches = (column: ReturnType<typeof sql>) =>
+      date.year === undefined
+        ? sql<boolean>`(extract(month from ${column}) = ${date.month} and extract(day from ${column}) = ${date.day})`
+        : sql<boolean>`${column} = make_date(${date.year}::int, ${date.month}::int, ${date.day}::int)`;
+    const pageDate = sql`(asset."localDateTime" at time zone 'UTC')::date`;
+
+    const [entries, pages] = await Promise.all([
+      base()
+        .innerJoin('asset_entry_date as entry', 'entry.assetId', 'asset.id')
+        .select([
+          sql<string>`to_char(entry.date, 'YYYY-MM-DD')`.as('entryDate'),
+          sql<string>`to_char(${pageDate}, 'YYYY-MM-DD')`.as('pageDate'),
+          'entry.line as entryLine',
+          'entry.source as entrySource',
+          'entry.confidence as entryConfidence',
+        ])
+        .where(matches(sql`entry.date`))
+        .where((eb) =>
+          eb.or([
+            eb.and([eb('entry.source', 'in', ['header', 'tag']), eb('entry.confidence', '>=', minConfidence)]),
+            ...(includeMentions ? [eb('entry.source', '=', 'mention')] : []),
+          ]),
+        )
+        .orderBy('entry.date', orderDirection)
+        .orderBy('asset.localDateTime', orderDirection)
+        .limit(size * 2)
+        .execute(),
+      // pages (assets with page text) whose own date matches
+      base()
+        .select([
+          sql<string>`to_char(${pageDate}, 'YYYY-MM-DD')`.as('entryDate'),
+          sql<string>`to_char(${pageDate}, 'YYYY-MM-DD')`.as('pageDate'),
+        ])
+        .where(matches(pageDate))
+        .where((eb) =>
+          eb.exists(
+            eb
+              .selectFrom('asset_exif')
+              .whereRef('asset_exif.assetId', '=', 'asset.id')
+              .where('asset_exif.description', 'is not', null)
+              .where('asset_exif.description', '!=', ''),
+          ),
+        )
+        .orderBy('asset.localDateTime', orderDirection)
+        .limit(size)
+        .execute(),
+    ]);
+    return { entries, pages };
+  }
+
+  // fork: entry dates - asset ids with an entry date (header/tag >= minConfidence) on month/day[/year].
+  entryDateAssetIdsPredicate(date: { month: number; day: number; year?: number }, minConfidence: number) {
+    const match =
+      date.year === undefined
+        ? sql`extract(month from entry.date) = ${date.month} and extract(day from entry.date) = ${date.day}`
+        : sql`entry.date = make_date(${date.year}::int, ${date.month}::int, ${date.day}::int)`;
+    return sql<boolean>`exists (
+      select 1 from asset_entry_date entry
+      where entry."assetId" = asset.id and entry.source in ('header', 'tag') and entry.confidence >= ${minConfidence}
+        and ${match}
+    )`;
   }
 }

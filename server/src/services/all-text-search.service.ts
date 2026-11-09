@@ -10,6 +10,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { ALL_TEXT_MAX_TERMS, countAllTextTerms, parseAllTextQuery } from 'src/utils/all-text-search.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
+import { ENTRY_DATE_MIN_CONFIDENCE, parseDateQuery } from 'src/utils/entry-dates.js'; // fork: entry dates
 import { journalFilterFor } from 'src/utils/journal-filter.js'; // fork: journal filter
 
 // Unset only in tests; the server sets it at bootstrap.
@@ -53,6 +54,8 @@ export class AllTextSearchService extends BaseService {
             {
               ...dto,
               journal: journalFilterFor(auth, dto.journal, dto), // fork: journal filter
+              entryDate: parseDateQuery(dto.query) ?? undefined, // fork: entry dates
+              entryDateMinConfidence: ENTRY_DATE_MIN_CONFIDENCE, // fork: entry dates
               query,
               userIds,
               viewingUserId: auth.user.id,
