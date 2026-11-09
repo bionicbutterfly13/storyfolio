@@ -113,7 +113,7 @@ describe(AllTextSearchService.name, { timeout: 120_000 }, () => {
 
   it('finds a word only in the original path', async () => {
     const { sut, auth, newAsset, user } = await fixture();
-    const asset = await newAsset({ originalPath: `/upload/${user.id}/notebooks-obsidianite/a.jpg` });
+    const asset = await newAsset({ originalPath: `/upload/${user.id}/notebooks_obsidianite/a.jpg` });
     expect(ids(await sut.search(auth, dto('obsidianite')))).toEqual([asset.id]);
   });
 
@@ -236,10 +236,57 @@ describe(AllTextSearchService.name, { timeout: 120_000 }, () => {
       expect(may).not.toContain(maybe.id);
     });
 
-    it('keeps substring matching for terms longer than three characters', async () => {
+    it('matches longer terms as whole words too', async () => {
       const { sut, auth, special, maybe } = await journal();
-      expect(ids(await sut.search(auth, dto('spec')))).toEqual([special.id]);
-      expect(ids(await sut.search(auth, dto('mayo')))).toEqual([maybe.id]);
+      expect(ids(await sut.search(auth, dto('spec')))).toEqual([]);
+      expect(ids(await sut.search(auth, dto('mayo')))).toEqual([]);
+      expect(ids(await sut.search(auth, dto('special')))).toEqual([special.id]);
+      expect(ids(await sut.search(auth, dto('mayor')))).toEqual([maybe.id]);
+    });
+
+    it('never matches a word inside a hyphenated or longer word (rex is not X-rex)', async () => {
+      const { sut, ctx, auth, newAsset, user } = await fixture();
+      const make = async (description: string) => {
+        const asset = await newAsset();
+        await ctx.newExif({ assetId: asset.id, description });
+        return asset;
+      };
+      const xray = await make('an angiogram on Monday and a chest X-rex.');
+      const array = await make('an array of options');
+      const pray = await make('we pray every night');
+      const rexBan = await make('new Rex-Ban glasses');
+      const possessive = await make("So, I read Rex's note.");
+      const name = await make('a sketch of Rex - a sketch of the harbor');
+      const ocr = await newAsset();
+      await ctx.database.insertInto('ocr_search').values({ assetId: ocr.id, text: 'RADIOLOGY X-REX DEPT' }).execute();
+      const file = await newAsset({ originalFileName: 'x-rex-scan.jpg' });
+      const folder = await newAsset({ originalPath: `/upload/${user.id}/x-rex/a.jpg` });
+      const tagged = await newAsset();
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'Medical/X-rex' });
+      await ctx.newTagAsset({ tagIds: [tag.id!], assetIds: [tagged.id] });
+      const person = await newAsset();
+      const { person: rexJr } = await ctx.newPerson({ ownerId: user.id, name: 'Rex-Jean Paul' });
+      await ctx.newAssetFace({ assetId: person.id, personGroupId: rexJr.personGroupId });
+      const album = await newAsset();
+      await ctx.newAlbum({ ownerId: user.id, albumName: 'X-rex films' }, [album.id]);
+      const place = await newAsset();
+      await ctx.newExif({ assetId: place.id, city: 'Saint-Rex' });
+
+      expect(ids(await sut.search(auth, dto('rex'))).toSorted()).toEqual([possessive.id, name.id].toSorted());
+      expect(ids(await sut.search(auth, dto('x-rex'))).toSorted()).toEqual(
+        [xray.id, ocr.id, folder.id, tagged.id, album.id].toSorted(),
+      );
+      // a hyphen joins words in a file name too: x-rex-scan is one word
+      expect(ids(await sut.search(auth, dto('x-rex-scan')))).toEqual([file.id]);
+      expect(ids(await sut.search(auth, dto('X-REX')))).toContain(xray.id);
+      expect(ids(await sut.search(auth, dto('"chest x-rex"')))).toEqual([xray.id]);
+      expect(ids(await sut.search(auth, dto('"of rex"')))).toEqual([name.id]);
+      expect(ids(await sut.search(auth, dto('rex-ban')))).toEqual([rexBan.id]);
+      expect(ids(await sut.search(auth, dto('array')))).toEqual([array.id]);
+      expect(ids(await sut.search(auth, dto('pray')))).toEqual([pray.id]);
+      expect(ids(await sut.search(auth, dto('jean')))).toEqual([]);
+      expect(ids(await sut.search(auth, dto('rex-jean')))).toEqual([person.id]);
+      expect(ids(await sut.search(auth, dto('saint-rex')))).toEqual([place.id]);
     });
 
     it('accepts either side of OR, with AND still the default', async () => {
@@ -476,7 +523,7 @@ describe(AllTextSearchService.name, { timeout: 120_000 }, () => {
       StorageCore.setMediaLocation('/data');
       try {
         const uploaded = await newAsset({ originalPath: `/data/upload/${user.id}/ab/cd/plain.jpg` });
-        const library = await newAsset({ originalPath: `/data/library/${user.id}/2024/library-notes/x.jpg` });
+        const library = await newAsset({ originalPath: `/data/library/${user.id}/2024/library_notes/x.jpg` });
         const external = await newAsset({ originalPath: '/mnt/photos/upload/stuff/x.jpg' });
         // the fixture's distractor lives at /upload/<user>/x.jpg
         expect(ids(await sut.search(auth, dto('upload')))).toEqual([external.id]);

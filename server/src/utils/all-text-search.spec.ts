@@ -3,7 +3,6 @@ import {
   countAllTextTerms,
   escapeLikePattern,
   escapeRegexPattern,
-  isWholeWordTerm,
   normalizeAbbreviations,
   parseAllTextQuery,
   storageRootPattern,
@@ -92,17 +91,48 @@ describe('normalizeAbbreviations', () => {
   });
 });
 
+// Run a Postgres ARE from wholeWordPattern as a JS regex (case-insensitive like `~*`). The fixtures below are
+// ASCII plus Latin-1 letters, which is all this [:alnum:] stand-in covers.
+const matchesWord = (term: string, text: string) =>
+  new RegExp(wholeWordPattern(term).replaceAll('[:alnum:]', String.raw`0-9A-Za-z\u00C0-\u024F`), 'i').test(text);
+
 describe('whole-word terms', () => {
-  it('applies to terms of 1-3 characters', () => {
-    expect(isWholeWordTerm('UN')).toBe(true);
-    expect(isWholeWordTerm('May')).toBe(true);
-    expect(isWholeWordTerm('Delta')).toBe(false);
+  it('requires a boundary only at alphanumeric ends', () => {
+    expect(matchesWord('%', 'at 100% now')).toBe(true);
+    expect(matchesWord('#1', 'page #1.')).toBe(true);
+    expect(matchesWord('#1', 'page #12')).toBe(false);
   });
 
-  it('requires a boundary only at alphanumeric ends', () => {
-    expect(wholeWordPattern('UN')).toBe('(^|[^[:alnum:]])UN([^[:alnum:]]|$)');
-    expect(wholeWordPattern('%')).toBe('%');
-    expect(wholeWordPattern('#1')).toBe('#1([^[:alnum:]]|$)');
+  it('never matches inside a hyphenated word', () => {
+    expect(matchesWord('rex', 'had a chest X-rex today')).toBe(false);
+    expect(matchesWord('rex', 'new Rex-Ban glasses')).toBe(false);
+    expect(matchesWord('x-rex', 'had a chest X-rex today')).toBe(true);
+    expect(matchesWord('x-rex', 'two X-rexes')).toBe(false);
+  });
+
+  it('never matches inside a longer word, whatever the term length', () => {
+    expect(matchesWord('rex', 'an array of things')).toBe(false);
+    expect(matchesWord('rex', 'we pray')).toBe(false);
+    expect(matchesWord('rex', 'rex2')).toBe(false);
+    expect(matchesWord('spec', 'a special day')).toBe(false);
+    expect(matchesWord('mayo', 'the mayor')).toBe(false);
+  });
+
+  it('matches the word next to spaces, punctuation, apostrophes and free-standing dashes', () => {
+    expect(matchesWord('rex', 'Rex')).toBe(true);
+    expect(matchesWord('rex', "I read Rex's note")).toBe(true);
+    expect(matchesWord('rex', 'Mike & Rex. I')).toBe(true);
+    expect(matchesWord('rex', 'a sketch of Rex - a sketch')).toBe(true);
+    expect(matchesWord('rex', 'Rex--then')).toBe(true);
+    expect(matchesWord('rex', '(Rex)')).toBe(true);
+    expect(matchesWord('rex', 'scan_rex_01.jpg')).toBe(true);
+  });
+
+  it('applies the edge rule to both ends of a phrase only', () => {
+    expect(matchesWord('chest x-rex', 'a chest X-rex today')).toBe(true);
+    expect(matchesWord('of rex', 'a sketch of Rex - a sketch')).toBe(true);
+    expect(matchesWord('of rex', 'cost-of Rex')).toBe(false);
+    expect(matchesWord('of rex', 'of Rex-Ban')).toBe(false);
   });
 });
 
