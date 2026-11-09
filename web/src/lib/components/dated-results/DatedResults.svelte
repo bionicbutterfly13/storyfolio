@@ -176,7 +176,10 @@
               src={getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey: asset.thumbhash })}
               alt={asset.originalFileName}
               loading="lazy"
+              width={asset.width ?? undefined}
+              height={asset.height ?? undefined}
               class="max-h-[70vh] w-full object-contain"
+              style:aspect-ratio={asset.width && asset.height ? `${asset.width} / ${asset.height}` : undefined}
             />
           </button>
           <div class="min-w-0 text-base/relaxed text-black dark:text-white">
