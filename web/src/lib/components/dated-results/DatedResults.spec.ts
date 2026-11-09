@@ -44,26 +44,42 @@ describe('DatedResults', () => {
     expect(screen.getAllByTestId('page-mention-count')).toHaveLength(3);
   });
 
-  it('next highlights mention 1, then 2; previous goes back; n and Shift+N do the same', async () => {
+  it('starts on mention 1; one next highlights the 2nd; previous goes back; n and Shift+N do the same', async () => {
     renderResults();
     const current = () => document.querySelector('mark[aria-current="true"]')?.getAttribute('data-mention');
-    expect(current()).toBeUndefined();
+    expect(screen.getByTestId('mention-position')).toHaveTextContent('mention_position');
+    await waitFor(() => expect(current()).toBe('0'));
 
     await fireEvent.click(screen.getByTestId('mention-next'));
-    await waitFor(() => expect(current()).toBe('0'));
-    await fireEvent.click(screen.getByTestId('mention-next'));
     await waitFor(() => expect(current()).toBe('1'));
-    // the second mention is the first "Rex" on the 2020 page
+    // the second mention is the first "Rex" on the 2020 page (the X-rex page has none)
     expect(document.querySelector('mark[aria-current="true"]')?.closest('[data-asset-id]')?.getAttribute('data-asset-id')).toBe('p3');
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
 
     await fireEvent.click(screen.getByTestId('mention-previous'));
     await waitFor(() => expect(current()).toBe('0'));
+    await fireEvent.click(screen.getByTestId('mention-previous'));
+    await waitFor(() => expect(current()).toBe('2'));
 
+    await fireEvent.keyDown(document, { key: 'n' });
+    await waitFor(() => expect(current()).toBe('0'));
     await fireEvent.keyDown(document, { key: 'n' });
     await waitFor(() => expect(current()).toBe('1'));
     await fireEvent.keyDown(document, { key: 'N', shiftKey: true });
     await waitFor(() => expect(current()).toBe('0'));
+  });
+
+  it('ignores n while typing in a field and while keys are off (viewer open)', async () => {
+    const { rerender } = renderResults();
+    const current = () => document.querySelector('mark[aria-current="true"]')?.getAttribute('data-mention');
+    const input = document.createElement('input');
+    document.body.append(input);
+    await fireEvent.keyDown(input, { key: 'n' });
+    expect(current()).toBe('0');
+    input.remove();
+    await rerender({ assets, terms: ['rex'], queryKey: 'rex', onOpen: vi.fn(), keys: false });
+    await fireEvent.keyDown(document, { key: 'n' });
+    expect(current()).toBe('0');
   });
 
   it('builds the narrative summary on demand, in date order, from page text only', async () => {

@@ -1542,7 +1542,6 @@
   "mention_count": "{count, plural, one {# mention} other {# mentions}}",
   "mention_pages": "on {pages} of {results, plural, one {# page} other {# pages}}",
   "mention_position": "{current} of {total}",
-  "mention_position_none": "press n for the first",
   "menu": "Menu",
   "merge": "Merge",
   "merge_people": "Merge people",

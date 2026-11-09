@@ -67,8 +67,8 @@ export const locateMention = (counts: number[], index: number) => {
 };
 
 /**
- * Steps through `total` mentions. Starts before the first one (current = -1); next/previous wrap around, so the
- * first "next" lands on mention 1 and "previous" from the start lands on the last one.
+ * Steps through `total` mentions. The first mention is current as soon as there is one; next/previous wrap around,
+ * so one "next" lands on mention 2 and "previous" from the first lands on the last one.
  */
 export class MentionCursor {
   #total = $state(0);
@@ -76,27 +76,29 @@ export class MentionCursor {
 
   constructor(total = 0) {
     this.#total = total;
+    this.#current = total > 0 ? 0 : -1;
   }
 
   get total() {
     return this.#total;
   }
 
-  /** 0-based index of the highlighted mention, -1 for none. */
+  /** 0-based index of the highlighted mention, -1 when there are none. */
   get current() {
     return this.#current;
   }
 
-  /** Keep the position when results grow (more pages loaded); reset when it falls outside. */
+  /** Keep the position when results grow (more pages loaded); back to the first when it falls outside. */
   setTotal(total: number) {
     this.#total = total;
-    if (this.#current >= total) {
-      this.#current = -1;
+    if (this.#current >= total || this.#current < 0) {
+      this.#current = total > 0 ? 0 : -1;
     }
   }
 
+  /** Back to the first mention (new query or page). */
   reset() {
-    this.#current = -1;
+    this.#current = this.#total > 0 ? 0 : -1;
   }
 
   next() {

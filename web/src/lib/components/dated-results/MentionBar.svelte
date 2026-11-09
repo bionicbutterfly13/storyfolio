@@ -1,6 +1,6 @@
 <script lang="ts">
   // fork: search results view - "N mentions on M pages · k of N" with previous/next; keys n (next) and Shift+N
-  // (previous) when `keys` is on.
+  // (previous) when `keys` is on. Not p: the viewer already uses p for Tag people.
   import type { MentionCursor } from '$lib/utils/dated-results.svelte';
   import { IconButton } from '@immich/ui';
   import { mdiChevronDown, mdiChevronUp } from '@mdi/js';
@@ -52,9 +52,7 @@
   </span>
   {#if cursor.total > 0}
     <span class="text-gray-600 dark:text-gray-300" data-testid="mention-position">
-      {cursor.current >= 0
-        ? $t('mention_position', { values: { current: cursor.current + 1, total: cursor.total } })
-        : $t('mention_position_none')}
+      {$t('mention_position', { values: { current: cursor.current + 1, total: cursor.total } })}
     </span>
     <IconButton
       size="small"

@@ -54,16 +54,15 @@ describe('locateMention', () => {
 });
 
 describe('MentionCursor', () => {
-  it('starts before the first mention; next goes 1, 2, ... and wraps', () => {
+  it('starts on the first mention; one next lands on the 2nd, and it wraps', () => {
     const cursor = new MentionCursor(3);
-    expect(cursor.current).toBe(-1);
-    expect(cursor.next()).toBe(0);
+    expect(cursor.current).toBe(0);
     expect(cursor.next()).toBe(1);
     expect(cursor.next()).toBe(2);
     expect(cursor.next()).toBe(0);
   });
 
-  it('previous from the start goes to the last mention and wraps backwards', () => {
+  it('previous from the first goes to the last mention and wraps backwards', () => {
     const cursor = new MentionCursor(3);
     expect(cursor.previous()).toBe(2);
     expect(cursor.previous()).toBe(1);
@@ -71,15 +70,26 @@ describe('MentionCursor', () => {
     expect(cursor.previous()).toBe(2);
   });
 
-  it('does nothing without mentions and keeps its place when more results load', () => {
+  it('does nothing without mentions, lands on the first when results arrive, keeps its place as more load', () => {
     const cursor = new MentionCursor(0);
+    expect(cursor.current).toBe(-1);
     expect(cursor.next()).toBe(-1);
     cursor.setTotal(2);
-    cursor.next();
+    expect(cursor.current).toBe(0);
     cursor.next();
     cursor.setTotal(5);
     expect(cursor.current).toBe(1);
     cursor.setTotal(1);
+    expect(cursor.current).toBe(0);
+    cursor.setTotal(0);
     expect(cursor.current).toBe(-1);
+  });
+
+  it('reset goes back to the first mention', () => {
+    const cursor = new MentionCursor(4);
+    cursor.next();
+    cursor.next();
+    cursor.reset();
+    expect(cursor.current).toBe(0);
   });
 });

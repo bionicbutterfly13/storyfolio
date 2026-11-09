@@ -33,13 +33,14 @@ describe('DetailPanelDescription mentions', () => {
     expect(screen.getByTestId('description-mentions')).toBeInTheDocument();
     expect(document.querySelectorAll('mark[data-mention]')).toHaveLength(2);
     const current = () => document.querySelector('mark[aria-current="true"]')?.getAttribute('data-mention');
-
-    await fireEvent.click(screen.getByTestId('mention-next'));
     await waitFor(() => expect(current()).toBe('0'));
+
     await fireEvent.click(screen.getByTestId('mention-next'));
     await waitFor(() => expect(current()).toBe('1'));
     await fireEvent.keyDown(document, { key: 'n' });
     await waitFor(() => expect(current()).toBe('0'));
+    await fireEvent.keyDown(document, { key: 'N', shiftKey: true });
+    await waitFor(() => expect(current()).toBe('1'));
   });
 
   it('opened from a tag view: uses the tag name; Edit brings back the textarea', async () => {
