@@ -4,8 +4,6 @@ import { DB } from 'src/schema/index.js';
 import { vaultPersonFilter } from 'src/utils/vault-access.js';
 
 export const ALL_TEXT_MAX_TERMS = 20;
-/** Terms this short (after abbreviation dots are dropped) match whole words only. */
-export const ALL_TEXT_WHOLE_WORD_MAX_LENGTH = 3;
 
 /** AND of OR-groups: every group must match, and a group matches when any of its terms does. */
 export type AllTextQuery = string[][];
@@ -117,15 +115,22 @@ export const escapeLikePattern = (value: string) => value.replaceAll(/[\\%_]/g, 
 /** Escape Postgres ARE regex metacharacters. */
 export const escapeRegexPattern = (value: string) => value.replaceAll(/[\\^$.|?*+()[\]{}-]/g, (match) => `\\${match}`);
 
-export const isWholeWordTerm = (term: string) => [...term].length <= ALL_TEXT_WHOLE_WORD_MAX_LENGTH;
-
 const isAlphanumeric = (char: string | undefined) => !!char && /[\p{L}\p{N}]/u.test(char);
 
-/** Regex for a whole-word match: a word boundary is required only at ends of the term that are letters/digits. */
+// A hyphen between two letters/digits joins them into one word ("X-ray", "Ray-Ban"), so a word never matches
+// inside a hyphenated one. Anything else ends a word: space, punctuation, apostrophe ("Rex's"), underscore, or a
+// dash with no letter/digit on its far side ("Rex - then", "Rex--then").
+const WORD_START = '(^|[^[:alnum:]-]|(^|[^[:alnum:]])-)';
+const WORD_END = '([^[:alnum:]-]|$|-([^[:alnum:]]|$))';
+
+/**
+ * Regex for a whole-word match of a term or phrase, whatever its length. A boundary is required only at ends of
+ * the term that are letters/digits ("#1" may follow anything); inner characters, hyphens included, match as typed.
+ */
 export const wholeWordPattern = (term: string) => {
   const chars = [...term];
-  const start = isAlphanumeric(chars[0]) ? '(^|[^[:alnum:]])' : '';
-  const end = isAlphanumeric(chars.at(-1)) ? '([^[:alnum:]]|$)' : '';
+  const start = isAlphanumeric(chars[0]) ? WORD_START : '';
+  const end = isAlphanumeric(chars.at(-1)) ? WORD_END : '';
   return `${start}${escapeRegexPattern(term)}${end}`;
 };
 
@@ -143,8 +148,8 @@ export const storageRootPattern = (mediaLocation: string) => {
  * One term matches an asset when it appears in any searchable text field, case/accent-insensitively. `term` must
  * already be unaccented (f_unaccent) so escaping happens after unaccenting. Abbreviation dots are ignored on both
  * sides for free-text fields (description, OCR, tags, people, albums, place and camera fields); the file name and
- * path are matched as stored, against the term with or without its dots. Terms of 1-3 characters must be whole
- * words (bounded by non-alphanumeric characters or the ends); longer terms match as substrings. Related tables are
+ * path are matched as stored, against the term with or without its dots. Every term and phrase must be a whole
+ * word (see wholeWordPattern: a hyphenated word is one word, so "ray" never matches "X-ray"). Related tables are
  * probed with correlated EXISTS subqueries so no rows are multiplied. Tags and people are the viewer's own; albums
  * are ones the viewer belongs to.
  */
@@ -153,10 +158,10 @@ export const allTextTermPredicate = (
   { viewingUserId, mediaLocation }: { viewingUserId: string; mediaLocation: string },
 ): Expression<SqlBool> => {
   const eb = expressionBuilder<DB, 'asset'>();
-  const matcher = (value: string) =>
-    isWholeWordTerm(value)
-      ? (text: Expression<string>) => sql<boolean>`${text} ~* ${wholeWordPattern(value)}`
-      : (text: Expression<string>) => sql<boolean>`${text} ilike ${`%${escapeLikePattern(value)}%`}`;
+  // The cheap ILIKE rules out most rows before the word-boundary regex runs; it can never drop a regex match,
+  // because a whole-word match contains the term.
+  const matcher = (value: string) => (text: Expression<string>) =>
+    sql<boolean>`(${text} ilike ${`%${escapeLikePattern(value)}%`} and ${text} ~* ${wholeWordPattern(value)})`;
 
   const normalizedTerm = normalizeAbbreviations(term);
   const freeTextMatch = matcher(normalizedTerm);
