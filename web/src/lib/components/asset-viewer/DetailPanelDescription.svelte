@@ -9,7 +9,7 @@
   import { updateAsset, type AssetResponseDto } from '@immich/sdk';
   import { Button, Textarea, toastManager } from '@immich/ui';
   import { mdiPencilOutline } from '@mdi/js'; // fork: search results view
-  import { tick } from 'svelte'; // fork: search results view
+  import { tick, untrack } from 'svelte'; // fork: search results view
   import { t } from 'svelte-i18n';
   import { fromAction } from 'svelte/attachments';
 
@@ -34,9 +34,17 @@
     void asset.id;
     editing = false;
   });
+  const mentionCount = $derived(mentions.length);
+  const mentionKey = $derived(`${asset.id}|${savedDescription}`);
   $effect(() => {
-    cursor.setTotal(mentions.length);
-    cursor.reset();
+    // new asset or text: back to the first mention. untrack: the cursor reads its own position, which must not
+    // re-run this effect on every step.
+    const total = mentionCount;
+    void mentionKey;
+    untrack(() => {
+      cursor.setTotal(total);
+      cursor.reset();
+    });
   });
   const showMentions = $derived(mentionTerms.length > 0 && !editing && savedDescription !== '');
   const scrollToMention = async (index: number) => {

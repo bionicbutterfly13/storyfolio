@@ -1,6 +1,7 @@
 // fork: search results view
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { renderWithTooltips } from '$tests/helpers';
+import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import DatedResults from './DatedResults.svelte';
 
@@ -15,7 +16,7 @@ const assets = [
 ];
 
 const renderResults = (terms = ['rex']) =>
-  render(DatedResults, { props: { assets, terms, queryKey: 'rex', onOpen: vi.fn() } });
+  renderWithTooltips(DatedResults, { assets, terms, queryKey: 'rex', onOpen: vi.fn() });
 
 describe('DatedResults', () => {
   beforeAll(() => {
@@ -77,9 +78,22 @@ describe('DatedResults', () => {
     await fireEvent.keyDown(input, { key: 'n' });
     expect(current()).toBe('0');
     input.remove();
-    await rerender({ assets, terms: ['rex'], queryKey: 'rex', onOpen: vi.fn(), keys: false });
+    await rerender({
+      componentProps: { assets, terms: ['rex'], queryKey: 'rex', onOpen: vi.fn(), keys: false },
+    } as never);
     await fireEvent.keyDown(document, { key: 'n' });
     expect(current()).toBe('0');
+  });
+
+  it('keeps the current mention when more results load', async () => {
+    const { rerender } = renderResults();
+    const current = () => document.querySelector('mark[aria-current="true"]')?.getAttribute('data-mention');
+    await fireEvent.click(screen.getByTestId('mention-next'));
+    await waitFor(() => expect(current()).toBe('1'));
+    const more = [...assets, page('p4', '2021-01-01T10:00:00.000Z', 'Rex once more.')];
+    await rerender({ componentProps: { assets: more, terms: ['rex'], queryKey: 'rex', onOpen: vi.fn() } } as never);
+    await waitFor(() => expect(document.querySelectorAll('mark[data-mention]')).toHaveLength(4));
+    expect(current()).toBe('1');
   });
 
   it('builds the narrative summary on demand, in date order, from page text only', async () => {

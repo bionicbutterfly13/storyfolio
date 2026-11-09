@@ -11,7 +11,7 @@
   import { Button } from '@immich/ui';
   import { mdiTextBoxOutline } from '@mdi/js';
   import { DateTime } from 'luxon';
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -47,12 +47,20 @@
   let summary = $state<SummaryLine[] | undefined>();
 
   const cursor = new MentionCursor();
-  $effect(() => cursor.setTotal(mentions.total));
+  // untrack: the cursor reads its own state; only the total (more pages loaded) and the query may re-run these
   $effect(() => {
-    // a new query starts before the first mention
-    void queryKey;
-    cursor.reset();
-    summary = undefined;
+    const total = mentions.total;
+    untrack(() => cursor.setTotal(total));
+  });
+  // a derived only signals a real change of the key (props passed by spread re-fire on every update)
+  const currentQueryKey = $derived(queryKey);
+  $effect(() => {
+    // a new query starts on its first mention
+    void currentQueryKey;
+    untrack(() => {
+      cursor.reset();
+      summary = undefined;
+    });
   });
 
   const formatDay = (day: string) =>
