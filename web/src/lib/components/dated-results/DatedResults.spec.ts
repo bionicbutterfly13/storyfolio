@@ -1,0 +1,85 @@
+// fork: search results view
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { assetFactory } from '@test-data/factories/asset-factory';
+import DatedResults from './DatedResults.svelte';
+
+const page = (id: string, localDateTime: string, description: string) =>
+  assetFactory.build({ id, localDateTime, fileCreatedAt: localDateTime, originalFileName: `${id}.jpg`, exifInfo: { description } });
+
+// server order deliberately not date order
+const assets = [
+  page('p3', '2020-05-01T10:00:00.000Z', 'Rex again. And Rex.'),
+  page('p1', '2019-01-02T08:00:00.000Z', 'Lunch with Rex today.'),
+  page('xray', '2019-01-02T09:00:00.000Z', 'Had a chest X-rex.'),
+];
+
+const renderResults = (terms = ['rex']) =>
+  render(DatedResults, { props: { assets, terms, queryKey: 'rex', onOpen: vi.fn() } });
+
+describe('DatedResults', () => {
+  beforeAll(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
+  it('groups by journal date with headers, oldest first', () => {
+    renderResults();
+    const groups = screen.getAllByTestId('date-group');
+    expect(groups.map((group) => group.dataset.day)).toEqual(['2019-01-02', '2020-05-01']);
+    expect(screen.getAllByTestId('date-header')).toHaveLength(2);
+    expect(screen.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toEqual(['p1', 'xray', 'p3']);
+  });
+
+  it('shows each page image with its full page text beside it', () => {
+    renderResults();
+    const row = screen.getAllByTestId('dated-result')[0];
+    expect(within(row).getByRole('img')).toBeInTheDocument();
+    expect(within(row).getByTestId('mention-text')).toHaveTextContent('Lunch with Rex today.');
+  });
+
+  it('counts mentions across results and per page, without the X-rex page', () => {
+    renderResults();
+    expect(screen.getByTestId('mention-count')).toHaveTextContent('mention_count');
+    expect(document.querySelectorAll('mark[data-mention]')).toHaveLength(3);
+    expect(screen.getAllByTestId('page-mention-count')).toHaveLength(3);
+  });
+
+  it('next highlights mention 1, then 2; previous goes back; n and Shift+N do the same', async () => {
+    renderResults();
+    const current = () => document.querySelector('mark[aria-current="true"]')?.getAttribute('data-mention');
+    expect(current()).toBeUndefined();
+
+    await fireEvent.click(screen.getByTestId('mention-next'));
+    await waitFor(() => expect(current()).toBe('0'));
+    await fireEvent.click(screen.getByTestId('mention-next'));
+    await waitFor(() => expect(current()).toBe('1'));
+    // the second mention is the first "Rex" on the 2020 page
+    expect(document.querySelector('mark[aria-current="true"]')?.closest('[data-asset-id]')?.getAttribute('data-asset-id')).toBe('p3');
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+
+    await fireEvent.click(screen.getByTestId('mention-previous'));
+    await waitFor(() => expect(current()).toBe('0'));
+
+    await fireEvent.keyDown(document, { key: 'n' });
+    await waitFor(() => expect(current()).toBe('1'));
+    await fireEvent.keyDown(document, { key: 'N', shiftKey: true });
+    await waitFor(() => expect(current()).toBe('0'));
+  });
+
+  it('builds the narrative summary on demand, in date order, from page text only', async () => {
+    renderResults();
+    expect(screen.queryByTestId('summary-panel')).toBeNull();
+    await fireEvent.click(screen.getByTestId('summary-button'));
+    const lines = await screen.findAllByTestId('summary-line');
+    expect(lines.map((line) => line.textContent)).toEqual([
+      expect.stringContaining('Lunch with Rex today.'),
+      expect.stringContaining('Rex again.'),
+    ]);
+  });
+
+  it('has no counter without a term', () => {
+    renderResults([]);
+    expect(screen.queryByTestId('mention-bar')).toBeNull();
+    expect(screen.getAllByTestId('date-header')).toHaveLength(2);
+  });
+});
