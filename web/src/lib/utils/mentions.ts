@@ -73,10 +73,12 @@ export const queryTerms = (query: string): string[] => {
   const terms: string[] = [];
   for (const term of parseAllTextQuery(query).flat()) {
     const key = foldTerm(term);
-    if (key && !seen.has(key)) {
-      seen.add(key);
-      terms.push(term);
+    if (!key || seen.has(key)) {
+      continue;
     }
+
+    seen.add(key);
+    terms.push(term);
   }
   return terms;
 };
@@ -199,7 +201,10 @@ export const mentionTermsForSearch = (terms: TextTerms | null | undefined): stri
 
 /** A tag view counts the tag's own name: "Rex" for path "Rex" or "People/Rex". */
 export const mentionTermsForTagPath = (path: string | null | undefined): string[] => {
-  const name = path?.split('/').findLast((part) => part.trim())?.trim();
+  const name = path
+    ?.split('/')
+    .findLast((part) => part.trim())
+    ?.trim();
   return name ? [name] : [];
 };
 

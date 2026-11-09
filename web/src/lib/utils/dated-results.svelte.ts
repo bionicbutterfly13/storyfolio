@@ -15,7 +15,7 @@ const compareText = (a = '', b = '') => (a < b ? -1 : a > b ? 1 : 0);
  * timeline, and group consecutive assets that share a day. Input order does not matter.
  */
 export const groupByDay = <T extends DatedAsset>(assets: T[], descending = false): DateGroup<T>[] => {
-  const sorted = assets.toSorted((a, b) => {
+  const sorted = [...assets].sort((a, b) => {
     const order =
       compareText(a.localDateTime, b.localDateTime) ||
       compareText(a.fileCreatedAt, b.fileCreatedAt) ||

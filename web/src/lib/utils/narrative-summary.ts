@@ -33,13 +33,17 @@ export const sentenceAround = (text: string, range: MentionRange) => {
 export const buildNarrativeSummary = (sources: SummarySource[]): SummaryLine[] =>
   sources
     .filter((source) => source.mentions.length > 0)
-    .map((source) => ({ assetId: source.assetId, day: source.day, sentence: sentenceAround(source.text, source.mentions[0]) }));
+    .map((source) => ({
+      assetId: source.assetId,
+      day: source.day,
+      sentence: sentenceAround(source.text, source.mentions[0]),
+    }));
 
 const cache = new Map<string, SummaryLine[]>();
 
 /** Cached per query key and result set, so asking again is instant and a changed result set is rebuilt. */
 export const getNarrativeSummary = (queryKey: string, sources: SummarySource[]) => {
-  const key = `${queryKey}\u0000${sources.map((source) => source.assetId).join(',')}`;
+  const key = `${queryKey}\u{0}${sources.map((source) => source.assetId).join(',')}`;
   let lines = cache.get(key);
   if (!lines) {
     lines = buildNarrativeSummary(sources);

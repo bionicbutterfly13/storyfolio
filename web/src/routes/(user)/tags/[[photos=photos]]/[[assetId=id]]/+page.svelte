@@ -115,7 +115,7 @@
   <TreeBreadcrumbs node={tag} icon={mdiTagMultiple} title={$t('tags')} {getLink} />
 
   <section class="mt-2 h-[calc(100%-(--spacing(20)))] immich-scrollbar overflow-auto">
-    {#if tag.hasAssets && resultsViewManager.view === 'dated'}
+    {#if tag.hasAssets && tag.id && resultsViewManager.view === 'dated'}
       <!-- fork: search results view -->
       <TagDatedResults tagId={tag.id} path={tag.path} order={browseOrderManager.order} />
     {:else if tag.hasAssets}

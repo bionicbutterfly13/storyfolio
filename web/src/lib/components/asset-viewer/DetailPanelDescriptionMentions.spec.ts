@@ -1,7 +1,7 @@
 // fork: search results view - the viewer's description panel, opened from a search
 import '@testing-library/jest-dom';
-import { renderWithTooltips } from '$tests/helpers';
 import { fireEvent, screen, waitFor } from '@testing-library/svelte';
+import { renderWithTooltips } from '$tests/helpers';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import DetailPanelDescription from './DetailPanelDescription.svelte';
 
@@ -33,7 +33,7 @@ describe('DetailPanelDescription mentions', () => {
 
     expect(screen.getByTestId('description-mentions')).toBeInTheDocument();
     expect(document.querySelectorAll('mark[data-mention]')).toHaveLength(2);
-    const current = () => document.querySelector('mark[aria-current="true"]')?.getAttribute('data-mention');
+    const current = () => document.querySelector<HTMLElement>('mark[aria-current="true"]')?.dataset.mention;
     await waitFor(() => expect(current()).toBe('0'));
 
     await fireEvent.click(screen.getByTestId('mention-next'));

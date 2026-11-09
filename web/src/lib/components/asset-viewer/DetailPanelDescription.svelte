@@ -49,7 +49,9 @@
   const showMentions = $derived(mentionTerms.length > 0 && !editing && savedDescription !== '');
   const scrollToMention = async (index: number) => {
     await tick();
-    mentionBox?.querySelector(`[data-mention="${index}"]`)?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+    mentionBox
+      ?.querySelector(`[data-mention="${CSS.escape(String(index))}"]`)
+      ?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   };
 
   const handleFocusOut = async () => {

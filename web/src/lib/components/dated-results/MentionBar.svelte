@@ -47,8 +47,8 @@
 
 <div class="flex flex-wrap items-center gap-2 text-sm" data-testid="mention-bar">
   <span class="font-medium" data-testid="mention-count">
-    {$t('mention_count', { values: { count: cursor.total } })}{#if pages !== undefined}
-      {' '}{$t('mention_pages', { values: { pages, results: results ?? pages } })}{/if}
+    {$t('mention_count', { values: { count: cursor.total } })}
+    {#if pages !== undefined}{$t('mention_pages', { values: { pages, results: results ?? pages } })}{/if}
   </span>
   {#if cursor.total > 0}
     <span class="text-gray-600 dark:text-gray-300" data-testid="mention-position">

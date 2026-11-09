@@ -1,12 +1,18 @@
 // fork: search results view
 import '@testing-library/jest-dom';
-import { renderWithTooltips } from '$tests/helpers';
 import { fireEvent, screen, waitFor, within } from '@testing-library/svelte';
+import { renderWithTooltips } from '$tests/helpers';
 import { assetFactory } from '@test-data/factories/asset-factory';
 import DatedResults from './DatedResults.svelte';
 
 const page = (id: string, localDateTime: string, description: string) =>
-  assetFactory.build({ id, localDateTime, fileCreatedAt: localDateTime, originalFileName: `${id}.jpg`, exifInfo: { description } });
+  assetFactory.build({
+    id,
+    localDateTime,
+    fileCreatedAt: localDateTime,
+    originalFileName: `${id}.jpg`,
+    exifInfo: { description },
+  });
 
 // server order deliberately not date order
 const assets = [
@@ -47,14 +53,17 @@ describe('DatedResults', () => {
 
   it('starts on mention 1; one next highlights the 2nd; previous goes back; n and Shift+N do the same', async () => {
     renderResults();
-    const current = () => document.querySelector('mark[aria-current="true"]')?.getAttribute('data-mention');
+    const current = () => document.querySelector<HTMLElement>('mark[aria-current="true"]')?.dataset.mention;
     expect(screen.getByTestId('mention-position')).toHaveTextContent('mention_position');
     await waitFor(() => expect(current()).toBe('0'));
 
     await fireEvent.click(screen.getByTestId('mention-next'));
     await waitFor(() => expect(current()).toBe('1'));
     // the second mention is the first "Rex" on the 2020 page (the X-rex page has none)
-    expect(document.querySelector('mark[aria-current="true"]')?.closest('[data-asset-id]')?.getAttribute('data-asset-id')).toBe('p3');
+    expect(
+      document.querySelector<HTMLElement>('mark[aria-current="true"]')?.closest<HTMLElement>('[data-asset-id]')?.dataset
+        .assetId,
+    ).toBe('p3');
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
 
     await fireEvent.click(screen.getByTestId('mention-previous'));
@@ -72,7 +81,7 @@ describe('DatedResults', () => {
 
   it('ignores n while typing in a field and while keys are off (viewer open)', async () => {
     const { rerender } = renderResults();
-    const current = () => document.querySelector('mark[aria-current="true"]')?.getAttribute('data-mention');
+    const current = () => document.querySelector<HTMLElement>('mark[aria-current="true"]')?.dataset.mention;
     const input = document.createElement('input');
     document.body.append(input);
     await fireEvent.keyDown(input, { key: 'n' });
@@ -87,7 +96,7 @@ describe('DatedResults', () => {
 
   it('keeps the current mention when more results load', async () => {
     const { rerender } = renderResults();
-    const current = () => document.querySelector('mark[aria-current="true"]')?.getAttribute('data-mention');
+    const current = () => document.querySelector<HTMLElement>('mark[aria-current="true"]')?.dataset.mention;
     await fireEvent.click(screen.getByTestId('mention-next'));
     await waitFor(() => expect(current()).toBe('1'));
     const more = [...assets, page('p4', '2021-01-01T10:00:00.000Z', 'Rex once more.')];

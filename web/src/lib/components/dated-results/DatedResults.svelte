@@ -68,7 +68,7 @@
 
   const scrollToMention = async (index: number) => {
     await tick();
-    const element = document.querySelector(`[data-mention="${index}"]`);
+    const element = document.querySelector(`[data-mention="${CSS.escape(String(index))}"]`);
     element?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
   };
 
@@ -105,7 +105,7 @@
 <div class="mx-auto w-full max-w-6xl" data-testid="dated-results">
   {#if terms.length > 0}
     <div
-      class="sticky z-1 mb-4 flex flex-col gap-2 rounded-xl border border-gray-200 bg-immich-bg/95 px-4 py-2 backdrop-blur dark:border-gray-700 dark:bg-immich-dark-bg/95 {stickyClass}"
+      class="sticky z-1 mb-4 flex flex-col gap-2 rounded-xl border border-gray-200 bg-immich-bg/95 px-4 py-2 backdrop-blur-sm dark:border-gray-700 dark:bg-immich-dark-bg/95 {stickyClass}"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">
         <MentionBar
@@ -179,11 +179,13 @@
               class="max-h-[70vh] w-full object-contain"
             />
           </button>
-          <div class="min-w-0 text-base leading-relaxed text-black dark:text-white">
+          <div class="min-w-0 text-base/relaxed text-black dark:text-white">
             <div class="mb-1 flex flex-wrap items-baseline gap-x-3 text-xs text-gray-500 dark:text-gray-400">
               <span class="font-mono">{asset.originalFileName}</span>
               {#if terms.length > 0 && item}
-                <span data-testid="page-mention-count">{$t('mention_count', { values: { count: item.mentions.length } })}</span>
+                <span data-testid="page-mention-count"
+                  >{$t('mention_count', { values: { count: item.mentions.length } })}</span
+                >
               {/if}
             </div>
             {#if item?.text}
