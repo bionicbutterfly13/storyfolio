@@ -1,0 +1,125 @@
+{
+  "_doc": "Shared extraction cases for entry dates. Python (scripts/entry_dates.py) and TypeScript (server/src/utils/entry-dates.ts) both run every case. 'expect' lists ALL results (headers and mentions) in line order, then column order. confidence is compared exactly.",
+  "cases": [
+    {
+      "name": "mid-page spelled header with year, time and weekday after",
+      "pageDate": "1995-07-16",
+      "text": "sample text line one\nsample text line two\n\nJuly 16, 1995 9:30 a.m.\nsample entry A\nsample text\n\nJuly 28, 1995 7 a.m. Friday\nsample entry about the tulip test.",
+      "expect": [
+        { "date": "1995-07-16", "line": 4, "source": "header", "confidence": 0.9 },
+        { "date": "1995-07-28", "line": 8, "source": "header", "confidence": 0.9 }
+      ]
+    },
+    {
+      "name": "spelled header without year, weekday prefix, year from page",
+      "pageDate": "1995-07-27",
+      "text": "sample text.\n\nFriday, July 28\nsample entry.",
+      "expect": [{ "date": "1995-07-28", "line": 3, "source": "header", "confidence": 0.9 }]
+    },
+    {
+      "name": "ordinal day alone on a line",
+      "pageDate": "1995-07-27",
+      "text": "end of entry.\nJuly 28th\nnew entry",
+      "expect": [{ "date": "1995-07-28", "line": 2, "source": "header", "confidence": 0.9 }]
+    },
+    {
+      "name": "numeric slash and dash headers with two-digit year",
+      "pageDate": "1995-07-27",
+      "text": "7/27/95\nfirst entry\n7-28-95\nsecond entry",
+      "expect": [
+        { "date": "1995-07-27", "line": 1, "source": "header", "confidence": 0.9 },
+        { "date": "1995-07-28", "line": 3, "source": "header", "confidence": 0.9 }
+      ]
+    },
+    {
+      "name": "date mentioned inside a sentence is a mention, not a header",
+      "pageDate": "1995-07-27",
+      "text": "The sample event is on July 30 this year.\nsample text.",
+      "expect": [{ "date": "1995-07-30", "line": 1, "source": "mention", "confidence": 0.2 }]
+    },
+    {
+      "name": "numeric header without year",
+      "pageDate": "1995-07-27",
+      "text": "sample text\n7/28\nsample text",
+      "expect": [{ "date": "1995-07-28", "line": 2, "source": "header", "confidence": 0.9 }]
+    },
+    {
+      "name": "year boundary: January header on a late-December page",
+      "pageDate": "1995-12-30",
+      "text": "sample text\nJan. 2\nsample text",
+      "expect": [{ "date": "1996-01-02", "line": 2, "source": "header", "confidence": 0.9 }]
+    },
+    {
+      "name": "impossible date is ignored",
+      "pageDate": "1995-02-20",
+      "text": "2/30\nnothing here",
+      "expect": []
+    },
+    {
+      "name": "list item far from the page date is a low-confidence header",
+      "pageDate": "2017-04-20",
+      "text": "To do\n11/4 sample task",
+      "expect": [{ "date": "2017-11-04", "line": 2, "source": "header", "confidence": 0.3 }]
+    },
+    {
+      "name": "abbreviated month with dot and year",
+      "pageDate": "1995-09-01",
+      "text": "Sept. 3, 1995\nsample entry",
+      "expect": [{ "date": "1995-09-03", "line": 1, "source": "header", "confidence": 0.9 }]
+    },
+    {
+      "name": "leading list markers then date and other text",
+      "pageDate": "1996-10-16",
+      "text": "Sample list\n10/18 { sample item one\n* 10/21 sample item two",
+      "expect": [
+        { "date": "1996-10-18", "line": 2, "source": "header", "confidence": 0.7 },
+        { "date": "1996-10-21", "line": 3, "source": "header", "confidence": 0.7 }
+      ]
+    },
+    {
+      "name": "numeric without year inside a sentence is ignored (fractions)",
+      "pageDate": "1995-07-27",
+      "text": "The sample used 1/2 of it and 3/4 of the rest.",
+      "expect": []
+    },
+    {
+      "name": "numeric with year inside a sentence is a mention",
+      "pageDate": "1995-07-27",
+      "text": "The sample is due on 8/3/95 at noon.",
+      "expect": [{ "date": "1995-08-03", "line": 1, "source": "mention", "confidence": 0.2 }]
+    },
+    {
+      "name": "weekday abbreviation before numeric header",
+      "pageDate": "1995-07-27",
+      "text": "Fri. 7/28/95\nentry",
+      "expect": [{ "date": "1995-07-28", "line": 1, "source": "header", "confidence": 0.9 }]
+    },
+    {
+      "name": "header followed by text on the same line",
+      "pageDate": "1995-07-27",
+      "text": "July 28 - sample entry text.",
+      "expect": [{ "date": "1995-07-28", "line": 1, "source": "header", "confidence": 0.7 }]
+    },
+    {
+      "name": "four-digit year numeric and spelled with ordinal and year",
+      "pageDate": "2018-08-20",
+      "text": "8/26/2018\nentry\nAugust 27th, 2018\nentry",
+      "expect": [
+        { "date": "2018-08-26", "line": 1, "source": "header", "confidence": 0.9 },
+        { "date": "2018-08-27", "line": 3, "source": "header", "confidence": 0.9 }
+      ]
+    },
+    {
+      "name": "month word that is also a word (May, March) needs a day number",
+      "pageDate": "1995-05-10",
+      "text": "May I come in?\nMarch on.\nMay 11\nentry",
+      "expect": [{ "date": "1995-05-11", "line": 3, "source": "header", "confidence": 0.9 }]
+    },
+    {
+      "name": "spelled mention later in a line after a header-less start",
+      "pageDate": "1995-07-27",
+      "text": "Tomorrow, Friday July 28, the sample ends.",
+      "expect": [{ "date": "1995-07-28", "line": 1, "source": "mention", "confidence": 0.2 }]
+    }
+  ]
+}
