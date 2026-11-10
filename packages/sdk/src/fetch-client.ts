@@ -1773,6 +1773,27 @@ export type DuplicateResolveDto = {
     /** List of duplicate groups to resolve */
     groups: DuplicateResolveGroupDto[];
 };
+export type EntryDateSyncDto = {
+    /** Assets to rebuild; all assets with page text when omitted */
+    assetIds?: string[];
+    /** Count only, write nothing (default true) */
+    dryRun?: boolean;
+};
+export type EntryDateSyncResponseDto = {
+    /** Assets read */
+    assets: number;
+    /** Assets whose rows differ from the stored ones */
+    changedAssets: number;
+    dryRun: boolean;
+    /** Header rows */
+    headers: number;
+    /** Mention rows */
+    mentions: number;
+    /** Rows computed */
+    rows: number;
+    /** Rows from YYYY-MM-DD tags */
+    tags: number;
+};
 export type AssetFaceResponseDto = {
     /** Bounding box X1 coordinate */
     boundingBoxX1: number;
@@ -2456,6 +2477,44 @@ export type DescriptionSemanticSearchDto = {
     /** Filter by update date (before) */
     updatedBefore?: string;
     visibility?: AssetVisibility;
+};
+export type EntryDateSearchDto = {
+    /** Date (YYYY-MM-DD) */
+    date?: string;
+    day?: number;
+    /** Also dates mentioned inside a sentence */
+    includeMentions?: boolean;
+    journal?: JournalFilter;
+    /** Month (with day, every year unless year is set) */
+    month?: number;
+    /** Entry-date order (default asc) */
+    order?: AssetOrder;
+    /** Free text such as June 16 or 6/16/95; no items when it is not one date */
+    query?: string;
+    size?: number;
+    year?: number;
+};
+export type EntryDateItemDto = {
+    asset: AssetResponseDto;
+    confidence: number;
+    /** Date (YYYY-MM-DD) */
+    entryDate: string;
+    /** Line of the entry header (0 for tags and the page date) */
+    line: number;
+    /** The entry starts mid-page: entry date is not the asset's own date */
+    midPage: boolean;
+    /** The asset's own (local) date */
+    pageDate: string;
+    source: EntryDateSource;
+};
+export type EntryDateSearchResponseDto = {
+    /** Searched day */
+    day?: number;
+    items: EntryDateItemDto[];
+    /** Searched month (absent when query is not a date) */
+    month?: number;
+    /** Searched year (absent: every year) */
+    year?: number;
 };
 export type SearchExploreItem = {
     data: AssetResponseDto;
@@ -5781,6 +5840,21 @@ export function deleteDuplicate({ id }: {
     }));
 }
 /**
+ * Rebuild entry dates
+ */
+export function syncEntryDates({ entryDateSyncDto }: {
+    entryDateSyncDto: EntryDateSyncDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: EntryDateSyncResponseDto;
+    }>("/entry-dates/sync", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: entryDateSyncDto
+    })));
+}
+/**
  * Retrieve faces for asset
  */
 export function getFaces({ id }: {
@@ -6852,6 +6926,21 @@ export function searchDescriptionSemantic({ descriptionSemanticSearchDto }: {
         ...opts,
         method: "POST",
         body: descriptionSemanticSearchDto
+    })));
+}
+/**
+ * Pages by entry date
+ */
+export function searchEntryDate({ entryDateSearchDto }: {
+    entryDateSearchDto: EntryDateSearchDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: EntryDateSearchResponseDto;
+    }>("/search/entry-date", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: entryDateSearchDto
     })));
 }
 /**
@@ -8958,6 +9047,12 @@ export enum JobName {
     IntegrityChecksumFilesRefresh = "IntegrityChecksumFilesRefresh",
     IntegrityDeleteReportType = "IntegrityDeleteReportType",
     IntegrityDeleteReports = "IntegrityDeleteReports"
+}
+export enum EntryDateSource {
+    Header = "header",
+    Mention = "mention",
+    Tag = "tag",
+    Page = "page"
 }
 export enum SearchOrderField {
     FileCreatedAt = "fileCreatedAt",

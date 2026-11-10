@@ -7167,6 +7167,63 @@
         "x-immich-state": "Stable"
       }
     },
+    "/entry-dates/sync": {
+      "post": {
+        "description": "Re-extract the entry dates written on pages (description text) and YYYY-MM-DD tags into asset_entry_date. dryRun (default true) only counts.",
+        "operationId": "syncEntryDates",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntryDateSyncDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryDateSyncResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Rebuild entry dates",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-admin-only": true,
+        "x-immich-history": [
+          {
+            "version": "v3.3.5",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.5",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "job.create",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/faces": {
       "get": {
         "description": "Retrieve all faces belonging to an asset.",
@@ -11782,6 +11839,62 @@
           }
         ],
         "summary": "Search page descriptions semantically",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.5",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.5",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/search/entry-date": {
+      "post": {
+        "description": "Pages whose own date or a written entry date (an entry that starts mid-page) matches the date. month+day without year matches every year.",
+        "operationId": "searchEntryDate",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntryDateSearchDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EntryDateSearchResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Pages by entry date",
         "tags": [
           "Search"
         ],
@@ -24543,6 +24656,213 @@
             "type": "boolean"
           }
         },
+        "type": "object"
+      },
+      "EntryDateItemDto": {
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/AssetResponseDto"
+          },
+          "confidence": {
+            "format": "double",
+            "type": "number"
+          },
+          "entryDate": {
+            "description": "Date (YYYY-MM-DD)",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "line": {
+            "description": "Line of the entry header (0 for tags and the page date)",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "midPage": {
+            "description": "The entry starts mid-page: entry date is not the asset's own date",
+            "type": "boolean"
+          },
+          "pageDate": {
+            "description": "The asset's own (local) date",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/EntryDateSource"
+          }
+        },
+        "required": [
+          "asset",
+          "confidence",
+          "entryDate",
+          "line",
+          "midPage",
+          "pageDate",
+          "source"
+        ],
+        "type": "object"
+      },
+      "EntryDateSearchDto": {
+        "properties": {
+          "date": {
+            "description": "Date (YYYY-MM-DD)",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+            "type": "string"
+          },
+          "day": {
+            "maximum": 31,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "includeMentions": {
+            "default": false,
+            "description": "Also dates mentioned inside a sentence",
+            "type": "boolean"
+          },
+          "journal": {
+            "$ref": "#/components/schemas/JournalFilter"
+          },
+          "month": {
+            "description": "Month (with day, every year unless year is set)",
+            "maximum": 12,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "order": {
+            "$ref": "#/components/schemas/AssetOrder",
+            "description": "Entry-date order (default asc)"
+          },
+          "query": {
+            "description": "Free text such as June 16 or 6/16/95; no items when it is not one date",
+            "maxLength": 100,
+            "type": "string"
+          },
+          "size": {
+            "default": 250,
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "year": {
+            "maximum": 9999,
+            "minimum": 1000,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "EntryDateSearchResponseDto": {
+        "properties": {
+          "day": {
+            "description": "Searched day",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EntryDateItemDto"
+            },
+            "type": "array"
+          },
+          "month": {
+            "description": "Searched month (absent when query is not a date)",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "year": {
+            "description": "Searched year (absent: every year)",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "EntryDateSource": {
+        "enum": [
+          "header",
+          "mention",
+          "tag",
+          "page"
+        ],
+        "type": "string"
+      },
+      "EntryDateSyncDto": {
+        "properties": {
+          "assetIds": {
+            "description": "Assets to rebuild; all assets with page text when omitted",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 10000,
+            "type": "array"
+          },
+          "dryRun": {
+            "default": true,
+            "description": "Count only, write nothing (default true)",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "EntryDateSyncResponseDto": {
+        "properties": {
+          "assets": {
+            "description": "Assets read",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "changedAssets": {
+            "description": "Assets whose rows differ from the stored ones",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "headers": {
+            "description": "Header rows",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "mentions": {
+            "description": "Mention rows",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "rows": {
+            "description": "Rows computed",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "tags": {
+            "description": "Rows from YYYY-MM-DD tags",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assets",
+          "changedAssets",
+          "dryRun",
+          "headers",
+          "mentions",
+          "rows",
+          "tags"
+        ],
         "type": "object"
       },
       "EnumFilterAssetType": {
