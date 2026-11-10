@@ -1,0 +1,210 @@
+<script lang="ts">
+  // fork: search results view - results grouped under date headers (journal date = localDateTime), each page image
+  // with its full page text on the right, a mention counter with previous/next, and an on-demand narrative summary.
+  import HighlightedText from '$lib/components/dated-results/HighlightedText.svelte';
+  import MentionBar from '$lib/components/dated-results/MentionBar.svelte';
+  import { locale } from '$lib/stores/preferences.store';
+  import { getAssetMediaUrl } from '$lib/utils';
+  import { collectMentions, groupByDay, journalDay, MentionCursor } from '$lib/utils/dated-results.svelte';
+  import { getNarrativeSummary, type SummaryLine } from '$lib/utils/narrative-summary';
+  import { AssetMediaSize, type AssetResponseDto } from '@immich/sdk';
+  import { Button } from '@immich/ui';
+  import { mdiTextBoxOutline } from '@mdi/js';
+  import { DateTime } from 'luxon';
+  import { tick, untrack } from 'svelte';
+  import { t } from 'svelte-i18n';
+
+  interface Props {
+    assets: AssetResponseDto[];
+    /** terms whose mentions are counted and highlighted; empty for none */
+    terms: string[];
+    /** cache key of the summary (the query or tag path) */
+    queryKey: string;
+    descending?: boolean;
+    /** listen for n / Shift+N (off while the viewer is open) */
+    keys?: boolean;
+    stickyClass?: string;
+    onOpen: (asset: AssetResponseDto) => void;
+    onEndReached?: () => void;
+  }
+
+  let {
+    assets,
+    terms,
+    queryKey,
+    descending = false,
+    keys = true,
+    stickyClass = 'top-0',
+    onOpen,
+    onEndReached,
+  }: Props = $props();
+
+  const groups = $derived(groupByDay(assets, descending));
+  const ordered = $derived(groups.flatMap((group) => group.items));
+  const mentions = $derived(collectMentions(ordered, (asset) => asset.exifInfo?.description ?? '', terms));
+  const byId = $derived(new Map(mentions.items.map((item) => [item.asset.id, item])));
+
+  let summary = $state<SummaryLine[] | undefined>();
+
+  const cursor = new MentionCursor();
+  // untrack: the cursor reads its own state; only the total (more pages loaded) and the query may re-run these
+  $effect(() => {
+    const total = mentions.total;
+    untrack(() => cursor.setTotal(total));
+  });
+  // a derived only signals a real change of the key (props passed by spread re-fire on every update)
+  const currentQueryKey = $derived(queryKey);
+  $effect(() => {
+    // a new query starts on its first mention
+    void currentQueryKey;
+    untrack(() => {
+      cursor.reset();
+      summary = undefined;
+    });
+  });
+
+  const formatDay = (day: string) =>
+    DateTime.fromISO(day, { zone: 'UTC' }).toLocaleString(DateTime.DATE_HUGE, { locale: $locale });
+
+  const scrollToMention = async (index: number) => {
+    await tick();
+    const element = document.querySelector(`[data-mention="${CSS.escape(String(index))}"]`);
+    element?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+  };
+
+  const scrollToAsset = (id: string) =>
+    document.querySelector(`#dated-result-${CSS.escape(id)}`)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+
+  const showSummary = () => {
+    summary = getNarrativeSummary(
+      queryKey,
+      mentions.items.map((item) => ({
+        assetId: item.asset.id,
+        day: journalDay(item.asset),
+        text: item.text,
+        mentions: item.mentions,
+      })),
+    );
+  };
+
+  let sentinel = $state<HTMLElement>();
+  $effect(() => {
+    if (!sentinel || !onEndReached || typeof IntersectionObserver === 'undefined') {
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        onEndReached?.();
+      }
+    });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  });
+</script>
+
+<div class="mx-auto w-full max-w-6xl" data-testid="dated-results">
+  {#if terms.length > 0}
+    <div
+      class="sticky z-1 mb-4 flex flex-col gap-2 rounded-xl border border-gray-200 bg-immich-bg/95 px-4 py-2 backdrop-blur-sm dark:border-gray-700 dark:bg-immich-dark-bg/95 {stickyClass}"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <MentionBar
+          {cursor}
+          {keys}
+          pages={mentions.pages}
+          results={assets.length}
+          onStep={(index) => void scrollToMention(index)}
+        />
+        <Button
+          size="small"
+          variant="ghost"
+          color="secondary"
+          leadingIcon={mdiTextBoxOutline}
+          data-testid="summary-button"
+          onclick={() => (summary ? (summary = undefined) : showSummary())}
+        >
+          {summary ? $t('hide_summary') : $t('narrative_summary')}
+        </Button>
+      </div>
+      {#if summary}
+        <ol class="max-h-[40vh] list-none overflow-auto pb-1 text-sm" data-testid="summary-panel">
+          {#if summary.length === 0}
+            <li class="text-gray-600 dark:text-gray-300">{$t('no_mentions')}</li>
+          {/if}
+          {#each summary as line (line.assetId)}
+            <li class="py-0.5">
+              <button
+                type="button"
+                class="text-start hover:underline"
+                data-testid="summary-line"
+                onclick={() => scrollToAsset(line.assetId)}
+              >
+                <span class="font-semibold">{formatDay(line.day)}:</span>
+                <span>“{line.sentence}”</span>
+              </button>
+            </li>
+          {/each}
+        </ol>
+        <p class="text-xs text-gray-500">{$t('narrative_summary_note')}</p>
+      {/if}
+    </div>
+  {/if}
+
+  {#each groups as group (group.day)}
+    <section class="mb-6" data-testid="date-group" data-day={group.day}>
+      <h2
+        class="mb-2 border-b border-gray-200 pb-1 text-lg font-semibold text-immich-primary dark:border-gray-700 dark:text-immich-dark-primary"
+        data-testid="date-header"
+      >
+        {formatDay(group.day)}
+      </h2>
+      {#each group.items as asset (asset.id)}
+        {@const item = byId.get(asset.id)}
+        <article
+          id="dated-result-{asset.id}"
+          class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+          data-testid="dated-result"
+          data-asset-id={asset.id}
+        >
+          <button
+            type="button"
+            class="block self-start overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800"
+            aria-label={asset.originalFileName}
+            onclick={() => onOpen(asset)}
+          >
+            <img
+              src={getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey: asset.thumbhash })}
+              alt={asset.originalFileName}
+              loading="lazy"
+              width={asset.width ?? undefined}
+              height={asset.height ?? undefined}
+              class="max-h-[70vh] w-full object-contain"
+              style:aspect-ratio={asset.width && asset.height ? `${asset.width} / ${asset.height}` : undefined}
+            />
+          </button>
+          <div class="min-w-0 text-base/relaxed text-black dark:text-white">
+            <div class="mb-1 flex flex-wrap items-baseline gap-x-3 text-xs text-gray-500 dark:text-gray-400">
+              <span class="font-mono">{asset.originalFileName}</span>
+              {#if terms.length > 0 && item}
+                <span data-testid="page-mention-count"
+                  >{$t('mention_count', { values: { count: item.mentions.length } })}</span
+                >
+              {/if}
+            </div>
+            {#if item?.text}
+              <HighlightedText
+                text={item.text}
+                mentions={item.mentions}
+                firstMention={item.firstMention}
+                current={cursor.current}
+              />
+            {:else}
+              <p class="text-sm text-gray-500 italic">{$t('no_page_text')}</p>
+            {/if}
+          </div>
+        </article>
+      {/each}
+    </section>
+  {/each}
+  <div bind:this={sentinel} class="h-1"></div>
+</div>

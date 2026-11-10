@@ -56,6 +56,13 @@
     SearchPageLoader,
     type SearchTerms,
   } from '$lib/utils/search-request';
+  // fork: search results view
+  import DatedResults from '$lib/components/dated-results/DatedResults.svelte';
+  import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
+  import { resultsViewManager } from '$lib/managers/results-view-manager.svelte';
+  import { navigateToAsset } from '$lib/utils/asset-utils';
+  import { mentionTermsForSearch } from '$lib/utils/mentions';
+  import { mdiViewAgendaOutline, mdiViewGridOutline } from '@mdi/js';
   import { onMount, tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
@@ -81,6 +88,9 @@
   // fork: all text
   const searchPageLoader = new SearchPageLoader();
   let dateOrdered = $derived(isDateOrderedSearch(terms, smartSearchEnabled));
+  // fork: search results view
+  let datedView = $derived(resultsViewManager.view === 'dated');
+  let mentionTerms = $derived(mentionTermsForSearch(terms));
 
   // fork: all text
   const toggleOrder = () => {
@@ -343,28 +353,54 @@
           {searchOrderManager.order === AssetOrder.Asc ? $t('oldest_first') : $t('newest_first')}
         </Button>
       {/if}
+      <!-- fork: search results view -->
+      <Button
+        size="small"
+        variant="ghost"
+        color="secondary"
+        leadingIcon={datedView ? mdiViewAgendaOutline : mdiViewGridOutline}
+        data-testid="results-view-toggle"
+        onclick={() => resultsViewManager.toggle()}
+      >
+        {datedView ? $t('results_view_dated') : $t('results_view_grid')}
+      </Button>
     </div>
   </section>
 {/if}
 
 <section
-  class="m-4 mb-12 max-h-screen bg-immich-bg dark:bg-immich-dark-bg"
+  class="m-4 mb-12 {datedView ? '' : 'max-h-screen'} bg-immich-bg dark:bg-immich-dark-bg"
   bind:clientHeight={viewport.height}
   bind:clientWidth={viewport.width}
   bind:this={searchResultsElement}
 >
   <section id="search-content">
     {#if searchResultAssets.length > 0}
-      <GalleryViewer
-        assets={searchResultAssets}
-        assetInteraction={assetMultiSelectManager}
-        onEndReached={loadNextPage}
-        showArchiveIcon={true}
-        {viewport}
-        onReload={onSearchQueryUpdate}
-        slidingWindowOffset={searchResultsElement.offsetTop}
-        dateOrder={getResultsDateOrder(terms, smartSearchEnabled, searchOrderManager.order)}
-      />
+      <!-- fork: search results view - dated list; the grid stays mounted (hidden) because it owns the viewer -->
+      {#if datedView}
+        <DatedResults
+          assets={searchResultAssets}
+          terms={mentionTerms}
+          queryKey={`${searchQuery ?? ''}|${journalFilterManager.filter}`}
+          descending={dateOrdered && searchOrderManager.order === AssetOrder.Desc}
+          keys={!assetViewerManager.isViewing}
+          stickyClass="top-18"
+          onOpen={(asset) => void navigateToAsset(asset)}
+          onEndReached={() => void loadNextPage()}
+        />
+      {/if}
+      <div class:hidden={datedView}>
+        <GalleryViewer
+          assets={searchResultAssets}
+          assetInteraction={assetMultiSelectManager}
+          onEndReached={datedView ? undefined : loadNextPage}
+          showArchiveIcon={true}
+          viewport={datedView ? { width: viewport.width, height: 0 } : viewport}
+          onReload={onSearchQueryUpdate}
+          slidingWindowOffset={searchResultsElement.offsetTop}
+          dateOrder={getResultsDateOrder(terms, smartSearchEnabled, searchOrderManager.order)}
+        />
+      </div>
     {:else if !isLoading}
       <div class="flex min-h-[calc(66vh-11rem)] w-full place-content-center items-center dark:text-white">
         <div class="flex flex-col content-center items-center text-center">

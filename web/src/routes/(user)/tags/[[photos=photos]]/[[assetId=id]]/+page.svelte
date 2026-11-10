@@ -35,6 +35,11 @@
   import { mdiDotsVertical, mdiTag, mdiTagMultiple } from '@mdi/js';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
+  // fork: search results view
+  import TagDatedResults from '$lib/components/dated-results/TagDatedResults.svelte';
+  import { resultsViewManager } from '$lib/managers/results-view-manager.svelte';
+  import { Button } from '@immich/ui';
+  import { mdiViewAgendaOutline, mdiViewGridOutline } from '@mdi/js';
 
   interface Props {
     data: PageData;
@@ -86,7 +91,15 @@
 <OnEvents onTagCreate={onRefresh} {onTagUpdate} {onTagDelete} />
 
 <UserPageLayout title={data.meta.title} actions={[Create, Update, Delete]}>
-  {#snippet buttons()}{#if tag.hasAssets}<BrowseOrderToggle />{/if}{/snippet}<!-- fork: browse order -->
+  {#snippet buttons()}{#if tag.hasAssets}<BrowseOrderToggle /><!-- fork: search results view --><Button
+        size="small"
+        variant="ghost"
+        color="secondary"
+        leadingIcon={resultsViewManager.view === 'dated' ? mdiViewAgendaOutline : mdiViewGridOutline}
+        data-testid="results-view-toggle"
+        onclick={() => resultsViewManager.toggle()}
+        >{resultsViewManager.view === 'dated' ? $t('results_view_dated') : $t('results_view_grid')}</Button
+      >{/if}{/snippet}<!-- fork: browse order -->
   {#snippet sidebar()}
     <Sidebar>
       <SkipLink target={`#${headerId}`} text={$t('skip_to_tags')} breakpoint="md" />
@@ -102,7 +115,10 @@
   <TreeBreadcrumbs node={tag} icon={mdiTagMultiple} title={$t('tags')} {getLink} />
 
   <section class="mt-2 h-[calc(100%-(--spacing(20)))] immich-scrollbar overflow-auto">
-    {#if tag.hasAssets}
+    {#if tag.hasAssets && tag.id && resultsViewManager.view === 'dated'}
+      <!-- fork: search results view -->
+      <TagDatedResults tagId={tag.id} path={tag.path} order={browseOrderManager.order} />
+    {:else if tag.hasAssets}
       <!-- fork: journal filter (opt in) -->
       <Timeline
         enableRouting={true}
