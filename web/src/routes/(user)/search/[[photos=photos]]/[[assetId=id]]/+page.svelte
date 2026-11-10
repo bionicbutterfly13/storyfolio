@@ -50,6 +50,7 @@
   import { searchOrderManager } from '$lib/managers/search-order-manager.svelte';
   import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte'; // fork: journal filter
   import JournalFilterSwitch from '$lib/components/journal-filter/JournalFilterSwitch.svelte'; // fork: journal filter
+  import EntryDateSearchLink from '$lib/components/entry-dates/EntryDateSearchLink.svelte'; // fork: entry dates
   import {
     getResultsDateOrder, // fork: chrono arrows
     isDateOrderedSearch,
@@ -329,6 +330,7 @@
     <!-- fork: all text - date order for text-match results; fork: journal filter switch beside it -->
     <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
       <JournalFilterSwitch showLabel />
+      <EntryDateSearchLink query={terms.allText ?? terms.description ?? terms.query} />
       {#if dateOrdered}
         <Button
           size="small"

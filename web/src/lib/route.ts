@@ -111,6 +111,9 @@ export const Route = {
   // fork: find similar
   findSimilar: (params?: { albumId?: string; ref?: string }) => '/find-similar' + asQueryString(params),
 
+  // fork: entry dates
+  entryDates: (params?: { date?: string; md?: string }) => '/entry-dates' + asQueryString(params),
+
   // sharing
   sharing: () => '/sharing',
 

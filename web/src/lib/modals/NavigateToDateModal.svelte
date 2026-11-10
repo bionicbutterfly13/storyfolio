@@ -3,6 +3,7 @@
   import { TimelineManager } from '$lib/managers/timeline-manager/timeline-manager.svelte';
   import type { TimelineAsset } from '$lib/managers/timeline-manager/types';
   import { getPreferredTimeZone, getTimezones, toDatetime, type ZoneOption } from '$lib/modals/timezone-utils';
+  import { Route } from '$lib/route'; // fork: entry dates
   import { FormModal, HStack, VStack } from '@immich/ui';
   import { mdiNavigationVariantOutline } from '@mdi/js';
   import { DateTime } from 'luxon';
@@ -58,5 +59,16 @@
         bind:value={selectedDate}
       />
     </HStack>
+    <!-- fork: entry dates - pages whose entry for this day starts mid-page are not at this spot in the timeline -->
+    {#if date.isValid}
+      <a
+        class="text-sm text-primary hover:underline"
+        href={Route.entryDates({ date: selectedDate.slice(0, 10) })}
+        data-testid="entry-dates-link"
+        onclick={() => onClose()}
+      >
+        {$t('entry_dates_for_day')}
+      </a>
+    {/if}
   </VStack>
 </FormModal>
