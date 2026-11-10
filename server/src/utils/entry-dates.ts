@@ -113,6 +113,12 @@ const dayNumber = (y: number, m: number, d: number): number | null => {
   return t / DAY_MS;
 };
 
+/** true only for a strict YYYY-MM-DD string naming a real calendar day (2018-02-30 is false) */
+export const isIsoCalendarDate = (value: string): boolean => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return !!match && dayNumber(Number(match[1]), Number(match[2]), Number(match[3])) !== null;
+};
+
 const isoOf = (dayNum: number) => new Date(dayNum * DAY_MS).toISOString().slice(0, 10);
 
 const parsePageDate = (pageDate: string) => {

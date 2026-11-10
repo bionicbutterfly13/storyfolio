@@ -11,7 +11,13 @@ import {
 import { AssetOrder } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
-import { DateQuery, ENTRY_DATE_MIN_CONFIDENCE, extractEntryDates, parseDateQuery } from 'src/utils/entry-dates.js';
+import {
+  DateQuery,
+  ENTRY_DATE_MIN_CONFIDENCE,
+  extractEntryDates,
+  isIsoCalendarDate,
+  parseDateQuery,
+} from 'src/utils/entry-dates.js';
 import { journalFilterFor } from 'src/utils/journal-filter.js';
 
 const SYNC_BATCH = 500;
@@ -44,7 +50,8 @@ export const computeEntryDateRows = (source: {
   }
   const headerDates = new Set(rows.filter((r) => r.source === 'header').map((r) => r.date));
   for (const tag of new Set(source.tags)) {
-    if (!headerDates.has(tag) && !Number.isNaN(Date.parse(`${tag}T00:00:00Z`))) {
+    // a real calendar day only: Date.parse accepts 2018-02-30, which the Postgres date insert rejects
+    if (!headerDates.has(tag) && isIsoCalendarDate(tag)) {
       rows.push({ assetId: source.id, date: tag, line: 0, source: 'tag', confidence: 1, text: tag });
     }
   }
