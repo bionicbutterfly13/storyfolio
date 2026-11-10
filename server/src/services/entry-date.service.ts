@@ -11,7 +11,7 @@ import {
 import { AssetOrder } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
-import { ENTRY_DATE_MIN_CONFIDENCE, extractEntryDates } from 'src/utils/entry-dates.js';
+import { DateQuery, ENTRY_DATE_MIN_CONFIDENCE, extractEntryDates, parseDateQuery } from 'src/utils/entry-dates.js';
 import { journalFilterFor } from 'src/utils/journal-filter.js';
 
 const SYNC_BATCH = 500;
@@ -123,9 +123,22 @@ export class EntryDateService extends BaseService {
   }
 
   async search(auth: AuthDto, dto: EntryDateSearchDto): Promise<EntryDateSearchResponseDto> {
-    const date = dto.date
-      ? { year: Number(dto.date.slice(0, 4)), month: Number(dto.date.slice(5, 7)), day: Number(dto.date.slice(8, 10)) }
-      : { month: dto.month!, day: dto.day!, year: dto.year };
+    let date: DateQuery;
+    if (dto.query !== undefined && !dto.date && dto.month === undefined) {
+      const parsed = parseDateQuery(dto.query);
+      if (!parsed) {
+        return { items: [] };
+      }
+      date = parsed;
+    } else if (dto.date) {
+      date = {
+        year: Number(dto.date.slice(0, 4)),
+        month: Number(dto.date.slice(5, 7)),
+        day: Number(dto.date.slice(8, 10)),
+      };
+    } else {
+      date = { month: dto.month!, day: dto.day!, year: dto.year };
+    }
     const size = dto.size ?? 250;
     const partnerIds = await getMyPartnerIds({
       userId: auth.user.id,
@@ -187,6 +200,11 @@ export class EntryDateService extends BaseService {
         sign * (new Date(a.localDateTime).getTime() - new Date(b.localDateTime).getTime()) ||
         a.line - b.line,
     );
-    return { items: sorted.slice(0, size).map(({ localDateTime: _l, ...item }) => item) };
+    return {
+      items: sorted.slice(0, size).map(({ localDateTime: _l, ...item }) => item),
+      month: date.month,
+      day: date.day,
+      ...(date.year === undefined ? {} : { year: date.year }),
+    };
   }
 }

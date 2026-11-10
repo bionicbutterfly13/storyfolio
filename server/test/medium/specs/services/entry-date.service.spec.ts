@@ -144,6 +144,23 @@ describe(EntryDateService.name, () => {
     ]);
   });
 
+  it('free-text query: "June 16" and "6/16" parse to month+day; a non-date query returns nothing', async () => {
+    const { sut, auth, tagged, noYear } = await fixture();
+    await sut.sync({ assetIds: [tagged.id, noYear.id], dryRun: false });
+
+    for (const query of ['June 16', '6/16', 'june 16th']) {
+      const result = await sut.search(auth, search({ query }));
+      expect(
+        result.items.map((i) => i.asset.id),
+        query,
+      ).toEqual([tagged.id, noYear.id]);
+      expect(result, query).toMatchObject({ month: 6, day: 16 });
+      expect(result.year, query).toBeUndefined();
+    }
+    expect((await sut.search(auth, search({ query: '6/16/96' }))).items.map((i) => i.asset.id)).toEqual([noYear.id]);
+    expect(await sut.search(auth, search({ query: 'tulip' }))).toEqual({ items: [] });
+  });
+
   it('another user cannot see the pages', async () => {
     const { sut, ctx, midPage } = await fixture();
     await sut.sync({ assetIds: [midPage.id], dryRun: false });

@@ -39,6 +39,11 @@ export class EntryDateSyncResponseDto extends createZodDto(EntryDateSyncResponse
 
 export const EntryDateSearchSchema = z
   .object({
+    query: z
+      .string()
+      .max(100)
+      .optional()
+      .describe('Free text such as June 16 or 6/16/95; no items when it is not one date'),
     date: IsoDate.optional(),
     month: z.int().min(1).max(12).optional().describe('Month (with day, every year unless year is set)'),
     day: z.int().min(1).max(31).optional(),
@@ -48,8 +53,8 @@ export const EntryDateSearchSchema = z
     size: z.int().min(1).max(1000).default(250),
     journal: JournalFilterSchema.optional(),
   })
-  .refine((v) => !!v.date || (v.month !== undefined && v.day !== undefined), {
-    message: 'Either date or month+day is required',
+  .refine((v) => v.query !== undefined || !!v.date || (v.month !== undefined && v.day !== undefined), {
+    message: 'Either query, date or month+day is required',
   })
   .meta({ id: 'EntryDateSearchDto' });
 
@@ -70,7 +75,12 @@ export const EntryDateItemSchema = z
   .meta({ id: 'EntryDateItemDto' });
 
 export const EntryDateSearchResponseSchema = z
-  .object({ items: z.array(EntryDateItemSchema) })
+  .object({
+    items: z.array(EntryDateItemSchema),
+    month: z.int().optional().describe('Searched month (absent when query is not a date)'),
+    day: z.int().optional().describe('Searched day'),
+    year: z.int().optional().describe('Searched year (absent: every year)'),
+  })
   .meta({ id: 'EntryDateSearchResponseDto' });
 
 export class EntryDateSearchResponseDto extends createZodDto(EntryDateSearchResponseSchema) {}
