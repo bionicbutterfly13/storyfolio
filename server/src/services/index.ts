@@ -2,6 +2,7 @@ import { ActivityService } from 'src/services/activity.service.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { AllTextSearchService } from 'src/services/all-text-search.service.js'; // fork: all text
 import { EntryDateService } from 'src/services/entry-date.service.js'; // fork: entry dates
+import { ImportRunService } from 'src/services/import-run.service.js'; // fork: imports view
 import { ApiKeyService } from 'src/services/api-key.service.js';
 import { ApiService } from 'src/services/api.service.js';
 import { AssetClassifyService } from 'src/services/asset-classify.service.js'; // fork
@@ -72,6 +73,7 @@ export const services = [
   AssetClassifyService, // fork
   AllTextSearchService, // fork: all text
   EntryDateService, // fork: entry dates
+  ImportRunService, // fork: imports view
   AssetService,
   AuthService,
   AuthAdminService,

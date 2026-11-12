@@ -7473,6 +7473,107 @@
         "x-immich-state": "Stable"
       }
     },
+    "/import-runs": {
+      "get": {
+        "description": "Runs recorded by the library import tools (journal intake, video upload, message day pages), newest first, with counts of new, updated in place, held and problems.",
+        "operationId": "getImportRuns",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunListResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "List import runs",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.5",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.5",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/import-runs/{id}": {
+      "get": {
+        "description": "One run record with its affected assets grouped as new, updated in place and held.",
+        "operationId": "getImportRun",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportRunResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Get an import run",
+        "tags": [
+          "Assets"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.5",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.5",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/jobs": {
       "get": {
         "deprecated": true,
@@ -25195,6 +25296,239 @@
           "webp"
         ],
         "type": "string"
+      },
+      "ImportRunCountsDto": {
+        "properties": {
+          "held": {
+            "description": "Pages or files the run held back",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "new": {
+            "description": "Assets the run created",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "problems": {
+            "description": "Problems the run reported",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "updated": {
+            "description": "Existing assets the run updated in place",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "held",
+          "new",
+          "problems",
+          "updated"
+        ],
+        "type": "object"
+      },
+      "ImportRunHeldDto": {
+        "properties": {
+          "assetId": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ImportRunKind": {
+        "description": "What kind of import wrote the run",
+        "enum": [
+          "journal",
+          "video",
+          "messages",
+          "fix",
+          "other"
+        ],
+        "type": "string"
+      },
+      "ImportRunListResponseDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRunSummaryDto"
+            },
+            "type": "array"
+          },
+          "unreadable": {
+            "description": "Record files skipped because they are not valid run records",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "unreadable"
+        ],
+        "type": "object"
+      },
+      "ImportRunResponseDto": {
+        "properties": {
+          "assets": {
+            "description": "The affected assets you can see, in timeline order (oldest first)",
+            "properties": {
+              "held": {
+                "items": {
+                  "$ref": "#/components/schemas/AssetResponseDto"
+                },
+                "type": "array"
+              },
+              "new": {
+                "items": {
+                  "$ref": "#/components/schemas/AssetResponseDto"
+                },
+                "type": "array"
+              },
+              "updated": {
+                "items": {
+                  "$ref": "#/components/schemas/AssetResponseDto"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "new",
+              "updated",
+              "held"
+            ],
+            "type": "object"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ImportRunCountsDto"
+          },
+          "finishedAt": {
+            "nullable": true,
+            "type": "string"
+          },
+          "held": {
+            "items": {
+              "$ref": "#/components/schemas/ImportRunHeldDto"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ImportRunKind"
+          },
+          "log": {
+            "type": "string"
+          },
+          "missing": {
+            "description": "Listed assets that are gone, trashed, locked or not yours",
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Batch, file or thread name",
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assets",
+          "counts",
+          "finishedAt",
+          "held",
+          "id",
+          "kind",
+          "missing",
+          "name",
+          "notes",
+          "problems",
+          "startedAt",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ImportRunSummaryDto": {
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/ImportRunCountsDto"
+          },
+          "finishedAt": {
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ImportRunKind"
+          },
+          "name": {
+            "description": "Batch, file or thread name",
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "counts",
+          "finishedAt",
+          "id",
+          "kind",
+          "name",
+          "startedAt",
+          "status"
+        ],
+        "type": "object"
       },
       "IntegrityReport": {
         "description": "Integrity report type",

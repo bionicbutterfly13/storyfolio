@@ -1840,6 +1840,62 @@ export type FaceDto = {
     /** Face ID */
     id: string;
 };
+export type ImportRunCountsDto = {
+    /** Pages or files the run held back */
+    held: number;
+    /** Assets the run created */
+    "new": number;
+    /** Problems the run reported */
+    problems: number;
+    /** Existing assets the run updated in place */
+    updated: number;
+};
+export type ImportRunSummaryDto = {
+    counts: ImportRunCountsDto;
+    finishedAt: string | null;
+    id: string;
+    kind: ImportRunKind;
+    /** Batch, file or thread name */
+    name: string;
+    startedAt: string;
+    status: string;
+    title?: string;
+};
+export type ImportRunListResponseDto = {
+    items: ImportRunSummaryDto[];
+    /** Record files skipped because they are not valid run records */
+    unreadable: number;
+};
+export type ImportRunHeldDto = {
+    assetId: string | null;
+    name: string;
+    reason?: string;
+};
+export type ImportRunResponseDto = {
+    /** The affected assets you can see, in timeline order (oldest first) */
+    assets: {
+        held: AssetResponseDto[];
+        "new": AssetResponseDto[];
+        updated: AssetResponseDto[];
+    };
+    counts: ImportRunCountsDto;
+    finishedAt: string | null;
+    held: ImportRunHeldDto[];
+    id: string;
+    kind: ImportRunKind;
+    log?: string;
+    /** Listed assets that are gone, trashed, locked or not yours */
+    missing: number;
+    /** Batch, file or thread name */
+    name: string;
+    notes: string[];
+    problems: string[];
+    source?: string;
+    startedAt: string;
+    status: string;
+    title?: string;
+    tool?: string;
+};
 export type QueueStatisticsDto = {
     /** Number of active jobs */
     active: number;
@@ -5911,6 +5967,30 @@ export function reassignFacesById({ id, faceDto }: {
     })));
 }
 /**
+ * List import runs
+ */
+export function getImportRuns(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ImportRunListResponseDto;
+    }>("/import-runs", {
+        ...opts
+    }));
+}
+/**
+ * Get an import run
+ */
+export function getImportRun({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: ImportRunResponseDto;
+    }>(`/import-runs/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
  * Retrieve queue counts and status
  */
 export function getQueuesLegacy(opts?: Oazapfts.RequestOpts) {
@@ -8895,6 +8975,13 @@ export enum SourceType {
     MachineLearning = "machine-learning",
     Exif = "exif",
     Manual = "manual"
+}
+export enum ImportRunKind {
+    Journal = "journal",
+    Video = "video",
+    Messages = "messages",
+    Fix = "fix",
+    Other = "other"
 }
 export enum ManualJobName {
     PersonCleanup = "person-cleanup",

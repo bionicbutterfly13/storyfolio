@@ -33,6 +33,7 @@
     mdiToolboxOutline,
     mdiTrashCan,
     mdiTrashCanOutline,
+    mdiTrayArrowDown, // fork: imports view
     mdiUploadOutline,
   } from '@mdi/js';
   import { t } from 'svelte-i18n';
@@ -101,6 +102,9 @@
   {#if authManager.preferences.folders.enabled && authManager.preferences.folders.sidebarWeb}
     <NavbarItem title={$t('folders')} href={Route.folders()} icon={{ icon: mdiFolderOutline, flipped: true }} />
   {/if}
+
+  <!-- fork: imports view -->
+  <NavbarItem title={$t('imports')} href={Route.imports()} icon={mdiTrayArrowDown} />
 
   <NavbarItem title={$t('utilities')} href={Route.utilities()} icon={mdiToolboxOutline} activeIcon={mdiToolbox} />
 

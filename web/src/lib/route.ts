@@ -114,6 +114,11 @@ export const Route = {
   // fork: entry dates
   entryDates: (params?: { date?: string; md?: string }) => '/entry-dates' + asQueryString(params),
 
+  // fork: imports view
+  imports: () => '/imports',
+  viewImportRun: ({ id }: { id: string }, params?: { group?: string }) =>
+    `/imports/${encodeURIComponent(id)}` + asQueryString(params),
+
   // sharing
   sharing: () => '/sharing',
 
