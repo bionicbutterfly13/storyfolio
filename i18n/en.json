@@ -861,6 +861,7 @@
   "date_after": "Date after",
   "date_and_time": "Date and Time",
   "date_before": "Date before",
+  "date_group_page_count": "{count, plural, one {# page} other {# pages}}",
   "date_of_birth": "Date of birth",
   "date_of_birth_saved": "Date of birth saved successfully",
   "date_range": "Date range",

@@ -302,6 +302,16 @@
     }
   };
 
+  // fork: viewer delete fix - a reload the removal itself starts (the album page refreshes its data on AssetsDelete)
+  // can abort this navigation, which left the viewer on the removed asset. Retry once: the newer navigation wins.
+  const openAfterRemoval = async (asset: AssetResponseDto) => {
+    try {
+      await navigateToAsset(asset);
+    } catch {
+      await navigateToAsset(asset);
+    }
+  };
+
   const handleAction = async (action: Action) => {
     switch (action.type) {
       case AssetAction.ARCHIVE:
@@ -319,7 +329,7 @@
         }
         if (target && nextAsset) {
           directionTracker.expect(nextAsset.id, target.direction); // fork: chrono arrows
-          await navigateToAsset(nextAsset);
+          await openAfterRemoval(nextAsset); // fork: viewer delete fix
         }
         break;
       }
@@ -362,12 +372,19 @@
     const index = asset ? navigationAssets.findIndex(({ id }) => id === asset.id) : -1;
     if (asset && index !== -1) {
       lastListed = { id: asset.id, ids: navigationAssets.map(({ id }) => id), index };
-    } else if (journalFilterManager.isActive && journalFilterAppliesTo(page.url.pathname) && asset) {
+    } else if (asset) {
+      // fork: viewer delete fix - the shown asset left the list (trashed, archived) while it stays open: the arrows go
+      // to the listed assets around the spot it held, instead of both going dead
       const byPosition =
         lastListed?.id === asset.id
           ? listNeighboursByPosition(lastListed.ids, lastListed.index, navigationAssets)
           : undefined;
-      return byPosition ?? listNeighboursByDate(navigationAssets, asset, dateOrder);
+      if (byPosition) {
+        return byPosition;
+      }
+      if (journalFilterManager.isActive && journalFilterAppliesTo(page.url.pathname)) {
+        return listNeighboursByDate(navigationAssets, asset, dateOrder);
+      }
     }
     return { next: getNextAsset(navigationAssets, asset), previous: getPreviousAsset(navigationAssets, asset) };
   });

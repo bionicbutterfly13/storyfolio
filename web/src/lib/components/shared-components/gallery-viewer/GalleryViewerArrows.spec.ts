@@ -180,5 +180,48 @@ describe('GalleryViewer arrows (fork: chrono arrows)', () => {
       await waitForViewing(result, newer.id);
       await trash(result, current.id); // upstream: next grid position
     });
+
+    // fork: viewer delete fix - album search: the album page reloads its data on delete, which aborted
+    // the viewer's move to the neighbour; the viewer stayed on the trashed asset with both arrows dead.
+    it('CRITICAL: a navigation aborted by a page reload is retried and the viewer opens the neighbour', async () => {
+      const result = await renderGallery(AssetOrder.Asc, AssetOrder.Asc);
+      const settle = vi.mocked(navigate).getMockImplementation()!;
+      vi.mocked(navigate).mockClear();
+      vi.mocked(navigate).mockImplementationOnce(() => Promise.reject(new Error('navigation aborted')));
+      await fireEvent.click(result.getByLabelText('delete'));
+      await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
+      expect(vi.mocked(navigate).mock.calls.map(([change]) => change)).toEqual([
+        { targetRoute: 'current', assetId: newer.id },
+        { targetRoute: 'current', assetId: newer.id },
+      ]);
+      await waitForViewing(result, newer.id);
+      vi.mocked(navigate).mockImplementation(settle);
+      await press('ArrowRight', newest.id);
+    });
+
+    it('CRITICAL: the viewed asset left the list and the viewer did not move: both arrows still work', async () => {
+      const result = await renderGallery(AssetOrder.Asc, AssetOrder.Asc);
+      const settle = vi.mocked(navigate).getMockImplementation()!;
+      // the move after the delete lands back on the trashed asset (what the aborted navigation left on screen)
+      vi.mocked(navigate).mockImplementationOnce(() => Promise.resolve());
+      await fireEvent.click(result.getByLabelText('delete'));
+      await waitFor(() => expect(navigate).toHaveBeenCalled());
+      expect(assetViewerManager.asset?.id).toBe(current.id);
+      // the parent's results list (a $state array in the app) no longer holds the trashed asset
+      await result.rerender({
+        componentProps: {
+          assets: [oldest, older, newer, newest],
+          assetInteraction: new AssetMultiSelectManager(),
+          viewport: { width: 1000, height: 800 },
+          dateOrder: AssetOrder.Asc,
+        },
+      } as never);
+      vi.mocked(navigate).mockImplementation(settle);
+      await waitFor(() => expect(result.getByLabelText('view_next_asset')).toBeTruthy(), { timeout: 30_000 });
+      await waitFor(() => expect(result.getByLabelText('view_previous_asset')).toBeTruthy(), { timeout: 30_000 });
+      await press('ArrowRight', newer.id);
+      await waitForViewing(result, newer.id);
+      await press('ArrowLeft', older.id);
+    });
   });
 });

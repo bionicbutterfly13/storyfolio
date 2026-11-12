@@ -37,6 +37,15 @@ describe('DatedResults', () => {
     expect(screen.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toEqual(['p1', 'xray', 'p3']);
   });
 
+  // 8 pages under 7 date headers read as a missing page; a day with several pages says how many
+  it('shows the page count on a date header holding more than one page', () => {
+    renderResults();
+    const counts = screen.getAllByTestId('date-page-count');
+    expect(counts).toHaveLength(1);
+    expect(counts[0].closest<HTMLElement>('[data-testid="date-group"]')?.dataset.day).toBe('2019-01-02');
+    expect(counts[0]).toHaveTextContent('date_group_page_count');
+  });
+
   it('shows each page image with its full page text beside it', () => {
     renderResults();
     const row = screen.getAllByTestId('dated-result')[0];

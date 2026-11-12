@@ -598,6 +598,42 @@ describe(AllTextSearchService.name, { timeout: 120_000 }, () => {
       expect(ids(await sut.search(auth, albumDto('rex', album.id)))).toEqual([rex.id]);
     });
 
+    // An album search: pages written today by imports, two pages in the same minute and one exactly
+    // tied, all listed in date order; word forms (zephyrs, zephyrism) stay out under the whole-word rule
+    it('finds just-updated descriptions and same-minute pages, in date order, whole words only', async () => {
+      const { sut, ctx, auth, newAsset, user } = await fixture();
+      const page = async (iso: string, description: string) => {
+        const asset = await newAsset({ fileCreatedAt: new Date(iso), localDateTime: new Date(iso) });
+        await ctx.newExif({ assetId: asset.id, description });
+        return asset;
+      };
+      const january = await page('1994-01-31T12:02:00.500Z', 'by myself without zephyr');
+      const sameMinuteA = await page('1994-07-26T10:31:00.000Z', 'casual zephyr, no');
+      const sameMinuteB = await page('1994-07-26T10:31:00.000Z', 'nothing yet');
+      const nextMinute = await page('1994-07-26T10:32:00.000Z', 'zephyr again and zephyrism');
+      const plural = await page('1994-03-28T11:41:00.069Z', 'the zephyrs of spring');
+      const later = await page('1994-09-30T01:06:00.835Z', 'old text');
+      const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: '1994' }, [
+        later.id,
+        nextMinute.id,
+        plural.id,
+        sameMinuteB.id,
+        sameMinuteA.id,
+        january.id,
+      ]);
+      // the import rewrites descriptions after the asset exists: search reads the current text
+      await ctx.database
+        .updateTable('asset_exif')
+        .set({ description: 'rewritten today: zephyr' })
+        .where('assetId', 'in', [sameMinuteB.id, later.id])
+        .execute();
+
+      const tied = [sameMinuteA.id, sameMinuteB.id].toSorted();
+      const result = await sut.search(auth, albumDto('zephyr', album.id, { order: AssetOrder.Asc }));
+      expect(ids(result)).toEqual([january.id, ...tied, nextMinute.id, later.id]);
+      expect(ids(result)).not.toContain(plural.id);
+    });
+
     it('shows what the album grid shows: timeline and archived, never hidden or locked', async () => {
       const { sut, ctx, auth, newAsset, user } = await fixture();
       const make = async (visibility: AssetVisibility) => {

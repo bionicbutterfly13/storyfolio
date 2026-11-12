@@ -157,6 +157,12 @@
         data-testid="date-header"
       >
         {formatDay(group.day)}
+        <!-- fork: album search - one header per day; say when the day holds several pages, so the page counter adds up -->
+        {#if group.items.length > 1}
+          <span class="ms-2 text-sm font-normal text-gray-500 dark:text-gray-400" data-testid="date-page-count"
+            >{$t('date_group_page_count', { values: { count: group.items.length } })}</span
+          >
+        {/if}
       </h2>
       {#each group.items as asset (asset.id)}
         {@const item = byId.get(asset.id)}
