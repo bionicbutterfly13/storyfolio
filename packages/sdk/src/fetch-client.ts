@@ -1025,6 +1025,12 @@ export type AppLockStatusDto = {
     /** Whether this session currently holds an unlock grant */
     unlocked: boolean;
 };
+export type AppLockResetDto = {
+    /** New PIN code (6 digits) */
+    newPinCode: string;
+    /** The account login password */
+    password: string;
+};
 export type AppLockUnlockDto = {
     pinCode: string;
 };
@@ -5003,6 +5009,18 @@ export function lockApp(opts?: Oazapfts.RequestOpts) {
         ...opts,
         method: "POST"
     }));
+}
+export function resetAppLockPin({ appLockResetDto }: {
+    appLockResetDto: AppLockResetDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AppLockStatusDto;
+    }>("/app-lock/reset", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: appLockResetDto
+    })));
 }
 export function unlockApp({ appLockUnlockDto }: {
     appLockUnlockDto: AppLockUnlockDto;

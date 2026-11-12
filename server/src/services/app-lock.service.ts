@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, Injectable, UnauthorizedException } from '@nestjs/common';
 import { IncomingHttpHeaders } from 'node:http';
-import { AppLockStatusDto, AppLockUnlockDto } from 'src/dtos/app-lock.dto.js';
+import { SALT_ROUNDS } from 'src/constants.js';
+import { AppLockResetDto, AppLockStatusDto, AppLockUnlockDto } from 'src/dtos/app-lock.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { ImmichHeader, ImmichQuery } from 'src/enum.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
@@ -126,23 +127,51 @@ export class AppLockService {
       throw new HttpException('No PIN code is set for this account', HttpStatus.BAD_REQUEST);
     }
     if (!this.cryptoRepository.compareBcrypt(dto.pinCode, pinCode)) {
-      const failures = (this.failures.get(sessionId) ?? 0) + 1;
-      this.grants.delete(sessionId);
-      if (failures >= APP_LOCK_MAX_FAILURES) {
-        this.failures.delete(sessionId);
-        await this.sessionRepository.delete(sessionId);
-        this.logger.warn(`App lock: ${failures} wrong PIN attempts, session ${sessionId} logged out`);
-        throw new UnauthorizedException('Too many wrong PIN attempts, log in again');
-      }
-      this.failures.set(sessionId, failures);
-      throw new HttpException(
-        { statusCode: 400, message: 'Wrong PIN code', attemptsRemaining: APP_LOCK_MAX_FAILURES - failures },
-        HttpStatus.BAD_REQUEST,
-      );
+      await this.failedAttempt(sessionId, 'Wrong PIN code');
     }
+    return this.grant(auth, request, sessionId);
+  }
+
+  /**
+   * Forgot PIN: the account's login password re-authenticates the session, sets the new PIN and unlocks.
+   * Wrong passwords count toward the same attempt limit as wrong PINs.
+   */
+  async reset(auth: AuthDto, request: AppLockRequest, dto: AppLockResetDto): Promise<AppLockStatusDto> {
+    const sessionId = this.requireSession(auth);
+    this.pinCache.delete(auth.user.id);
+    const { password } = await this.userRepository.getForPinCode(auth.user.id);
+    if (!password) {
+      throw new HttpException('This account has no login password', HttpStatus.BAD_REQUEST);
+    }
+    if (!this.cryptoRepository.compareBcrypt(dto.password, password)) {
+      await this.failedAttempt(sessionId, 'Wrong password');
+    }
+    const pinCode = await this.cryptoRepository.hashBcrypt(dto.newPinCode, SALT_ROUNDS);
+    await this.userRepository.update(auth.user.id, { pinCode });
+    this.logger.log(`App lock: PIN reset with the account password (session ${sessionId})`);
+    return this.grant(auth, request, sessionId);
+  }
+
+  private grant(auth: AuthDto, request: AppLockRequest, sessionId: string) {
     this.failures.delete(sessionId);
     this.grants.set(sessionId, Date.now() + APP_LOCK_GRANT_MS);
     return this.status(auth, request);
+  }
+
+  private async failedAttempt(sessionId: string, message: string): Promise<never> {
+    const failures = (this.failures.get(sessionId) ?? 0) + 1;
+    this.grants.delete(sessionId);
+    if (failures >= APP_LOCK_MAX_FAILURES) {
+      this.failures.delete(sessionId);
+      await this.sessionRepository.delete(sessionId);
+      this.logger.warn(`App lock: ${failures} wrong attempts, session ${sessionId} logged out`);
+      throw new UnauthorizedException('Too many wrong attempts, log in again');
+    }
+    this.failures.set(sessionId, failures);
+    throw new HttpException(
+      { statusCode: 400, message, attemptsRemaining: APP_LOCK_MAX_FAILURES - failures },
+      HttpStatus.BAD_REQUEST,
+    );
   }
 
   /** Real user input in the web client. Never creates a grant, only extends a live one. */

@@ -20,3 +20,13 @@ export class AppLockUnlockDto extends createZodDto(
     .strict()
     .meta({ id: 'AppLockUnlockDto' }),
 ) {}
+
+export class AppLockResetDto extends createZodDto(
+  z
+    .object({
+      password: z.string().min(1).describe('The account login password'),
+      newPinCode: z.string().regex(pinCodeRegex).describe('New PIN code (6 digits)'),
+    })
+    .strict()
+    .meta({ id: 'AppLockResetDto' }),
+) {}

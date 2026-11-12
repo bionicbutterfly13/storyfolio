@@ -46,6 +46,9 @@ describe(AppLockService.name, () => {
     vi.useRealTimers();
   });
 
+  const reset = (password: string, newPinCode = '654321') =>
+    sut.reset(sessionAuth(), browser('POST', '/api/app-lock/reset'), { password, newPinCode });
+
   describe('server rejection while locked', () => {
     it('rejects data routes with 423 for a fresh session (locked after login)', async () => {
       for (const [method, path] of [
@@ -166,6 +169,62 @@ describe(AppLockService.name, () => {
       await sut.unlock(sessionAuth(), browser('POST', '/x'), { pinCode: '123456' });
       await sut.unlock(sessionAuth(), browser('POST', '/x'), { pinCode: '000000' }).catch(() => {});
       expect(mocks.session.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  // Lockout fix: an owner who cannot produce the PIN must still get in with their login password,
+  // choosing a new PIN in the same step, so the lock can never shut them out.
+  describe('password recovery (forgot PIN)', () => {
+    beforeEach(() => {
+      mocks.crypto.compareBcrypt.mockImplementation(
+        (data, hash) => (hash === 'hashed-pin' && data === '123456') || (hash === 'hashed-password' && data === 'pw'),
+      );
+      mocks.crypto.hashBcrypt.mockResolvedValue('hashed-new-pin');
+      mocks.user.update.mockResolvedValue({} as never);
+    });
+
+    it('the recovery route is reachable while locked', async () => {
+      await expect(sut.check(sessionAuth(), browser('POST', '/api/app-lock/reset'))).resolves.toBeUndefined();
+    });
+
+    it('the correct password sets the new PIN and unlocks the session', async () => {
+      await expect(reset('pw')).resolves.toMatchObject({ enforced: true, unlocked: true });
+      expect(mocks.crypto.hashBcrypt).toHaveBeenCalledWith('654321', expect.any(Number));
+      expect(mocks.user.update).toHaveBeenCalledWith('user-1', { pinCode: 'hashed-new-pin' });
+      await expect(sut.check(sessionAuth(), browser('GET', '/api/albums'))).resolves.toBeUndefined();
+    });
+
+    it('works even after wrong PIN attempts and clears the failure count', async () => {
+      for (let index = 1; index < APP_LOCK_MAX_FAILURES; index++) {
+        await sut.unlock(sessionAuth(), browser('POST', '/x'), { pinCode: '000000' }).catch(() => {});
+      }
+      await reset('pw');
+      await sut.unlock(sessionAuth(), browser('POST', '/x'), { pinCode: '000000' }).catch(() => {});
+      expect(mocks.session.delete).not.toHaveBeenCalled();
+    });
+
+    it('a wrong password changes nothing, keeps the session locked and counts as a failed attempt', async () => {
+      const error = await reset('nope').catch((error_) => error_);
+      expect(statusOf(error)).toBe(400);
+      expect((error as HttpException).getResponse()).toMatchObject({ attemptsRemaining: APP_LOCK_MAX_FAILURES - 1 });
+      expect(mocks.user.update).not.toHaveBeenCalled();
+      expect(statusOf(await sut.check(sessionAuth(), browser('GET', '/api/albums')).catch((error_) => error_))).toBe(
+        423,
+      );
+    });
+
+    it(`logs the session out after ${APP_LOCK_MAX_FAILURES} wrong passwords`, async () => {
+      for (let index = 1; index < APP_LOCK_MAX_FAILURES; index++) {
+        await reset('nope').catch(() => {});
+      }
+      expect(statusOf(await reset('nope').catch((error_) => error_))).toBe(401);
+      expect(mocks.session.delete).toHaveBeenCalledWith('session-1');
+    });
+
+    it('refuses an account without a login password', async () => {
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed-pin', password: '' });
+      expect(statusOf(await reset('').catch((error_) => error_))).toBe(400);
+      expect(mocks.user.update).not.toHaveBeenCalled();
     });
   });
 

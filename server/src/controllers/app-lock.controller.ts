@@ -2,7 +2,7 @@ import { Body, Controller, Get, Header, HttpCode, HttpStatus, Post, Req, Res } f
 import { ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { AuthDto } from 'src/dtos/auth.dto.js';
-import { AppLockStatusDto, AppLockUnlockDto } from 'src/dtos/app-lock.dto.js';
+import { AppLockResetDto, AppLockStatusDto, AppLockUnlockDto } from 'src/dtos/app-lock.dto.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
 import { APP_LOCK_HEADER, AppLockService } from 'src/services/app-lock.service.js';
 
@@ -25,6 +25,18 @@ export class AppLockController {
   @Header('Cache-Control', 'private, no-store')
   unlockApp(@Auth() auth: AuthDto, @Req() request: Request, @Body() dto: AppLockUnlockDto): Promise<AppLockStatusDto> {
     return this.service.unlock(auth, request, dto);
+  }
+
+  @Post('reset')
+  @HttpCode(HttpStatus.OK)
+  @Authenticated({ permission: false })
+  @Header('Cache-Control', 'private, no-store')
+  resetAppLockPin(
+    @Auth() auth: AuthDto,
+    @Req() request: Request,
+    @Body() dto: AppLockResetDto,
+  ): Promise<AppLockStatusDto> {
+    return this.service.reset(auth, request, dto);
   }
 
   @Post('activity')

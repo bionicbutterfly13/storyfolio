@@ -19,15 +19,26 @@ const T0 = new Date('2026-11-12T12:00:00Z').getTime();
 
 const makeServer = () => {
   let grantUntil = 0;
+  let pin = PIN;
   const routes: Record<string, Route> = {
     'GET /api/app-lock': () =>
       json({ enforced: true, unlocked: Date.now() < grantUntil, expiresAt: grantUntil ? new Date(grantUntil) : null }),
     'POST /api/app-lock/unlock': (init) => {
       const { pinCode } = JSON.parse(String(init?.body));
-      if (pinCode !== PIN) {
+      if (pinCode !== pin) {
         grantUntil = 0;
         return json({ message: 'Wrong PIN code', attemptsRemaining: 9 }, 400);
       }
+      grantUntil = Date.now() + 30_000;
+      return json({ enforced: true, unlocked: true, expiresAt: new Date(grantUntil).toISOString() });
+    },
+    'POST /api/app-lock/reset': (init) => {
+      const { password, newPinCode } = JSON.parse(String(init?.body));
+      if (password !== 'pw') {
+        grantUntil = 0;
+        return json({ message: 'Wrong password', attemptsRemaining: 9 }, 400);
+      }
+      pin = newPinCode;
       grantUntil = Date.now() + 30_000;
       return json({ enforced: true, unlocked: true, expiresAt: new Date(grantUntil).toISOString() });
     },
@@ -144,6 +155,36 @@ describe('AppLock', () => {
       await unlocked();
       expect(document.querySelector(`#${APP_LOCK_SCREEN_ID}`)).toBeNull();
       expect(document.querySelector(`#${APP_LOCK_SHIELD_ID}`)).toBeNull();
+    });
+  });
+
+  // Lockout fix: the lock screen must always offer a way in for an owner who cannot produce the PIN.
+  describe('forgot PIN (password recovery)', () => {
+    it('the lock screen says which PIN it wants and offers the password path', async () => {
+      await lock.start();
+      await flush();
+      const screen = document.querySelector(`#${APP_LOCK_SCREEN_ID}`)!;
+      expect(screen.textContent).toContain('Locked Folder');
+      const forgot = screen.querySelector<HTMLButtonElement>('[data-testid="app-lock-forgot"]');
+      expect(forgot).not.toBeNull();
+      forgot!.click();
+      await flush();
+      expect(screen.querySelector('input[type="password"][data-testid="app-lock-password"]')).not.toBeNull();
+    });
+
+    it('the login password plus a new PIN unlocks, and the new PIN works next time', async () => {
+      await lock.start();
+      await expect(lock.resetPin('pw', '654321')).resolves.toEqual({ ok: true });
+      expect(lock.current).toBe('unlocked');
+      expect(document.querySelector(`#${APP_LOCK_SCREEN_ID}`)).toBeNull();
+      lock.lock('idle');
+      await expect(lock.unlock('654321')).resolves.toEqual({ ok: true });
+    });
+
+    it('a wrong password stays locked and reports remaining attempts', async () => {
+      await lock.start();
+      await expect(lock.resetPin('nope', '654321')).resolves.toEqual({ ok: false, attemptsRemaining: 9 });
+      expect(lock.current).toBe('locked');
     });
   });
 

@@ -139,8 +139,17 @@ export class AppLock {
   }
 
   async unlock(pinCode: string): Promise<UnlockResult> {
+    return this.grantFrom(() => this.request<AppLockStatus>('/unlock', 'POST', { pinCode }));
+  }
+
+  /** Forgot PIN: the login password sets a new PIN and unlocks, so the lock can never shut the owner out. */
+  async resetPin(password: string, newPinCode: string): Promise<UnlockResult> {
+    return this.grantFrom(() => this.request<AppLockStatus>('/reset', 'POST', { password, newPinCode }));
+  }
+
+  private async grantFrom(send: () => Promise<AppLockStatus>): Promise<UnlockResult> {
     try {
-      const status = await this.request<AppLockStatus>('/unlock', 'POST', { pinCode });
+      const status = await send();
       if (!status.unlocked || !status.expiresAt) {
         return { ok: false };
       }
@@ -285,6 +294,7 @@ export class AppLock {
         props: {
           id: APP_LOCK_SCREEN_ID,
           unlock: (pinCode: string) => this.unlock(pinCode),
+          resetPin: (password: string, newPinCode: string) => this.resetPin(password, newPinCode),
           signOut: () => this.signOut(),
         },
       });

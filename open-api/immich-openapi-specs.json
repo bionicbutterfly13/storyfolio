@@ -3561,6 +3561,48 @@
         ]
       }
     },
+    "/app-lock/reset": {
+      "post": {
+        "operationId": "resetAppLockPin",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppLockResetDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppLockStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "App lock"
+        ]
+      }
+    },
     "/app-lock/unlock": {
       "post": {
         "operationId": "unlockApp",
@@ -21747,6 +21789,26 @@
             "type": "array"
           }
         },
+        "type": "object"
+      },
+      "AppLockResetDto": {
+        "additionalProperties": false,
+        "properties": {
+          "newPinCode": {
+            "description": "New PIN code (6 digits)",
+            "pattern": "^\\d{6}$",
+            "type": "string"
+          },
+          "password": {
+            "description": "The account login password",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "newPinCode",
+          "password"
+        ],
         "type": "object"
       },
       "AppLockStatusDto": {
