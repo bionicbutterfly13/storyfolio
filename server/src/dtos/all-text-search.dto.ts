@@ -23,6 +23,14 @@ export const AllTextSearchSchema = BaseSearchSchema.omit({ trashedBefore: true, 
     size: z.int().min(1).max(1000).default(250).describe('Number of results to return'),
     page: z.int().min(1).optional().describe('Page number'),
     order: AssetOrderSchema.optional().describe('Date order of results (fileCreatedAt); defaults to asc, oldest first'),
+    // fork: album search
+    pageTextOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        'Match only page text (description and OCR), with the same word rules. With albumIds and no visibility, ' +
+          'results follow the album grid: timeline and archived assets.',
+      ),
   })
   .meta({ id: 'AllTextSearchDto' });
 

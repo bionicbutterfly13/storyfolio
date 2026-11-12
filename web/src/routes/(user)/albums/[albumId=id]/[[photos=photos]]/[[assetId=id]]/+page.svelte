@@ -1,6 +1,9 @@
 <script lang="ts">
   import { goto, invalidate, onNavigate } from '$app/navigation';
-  import { navigating } from '$app/state';
+  import { navigating, page } from '$app/state';
+  import AlbumSearchBar from '$lib/components/album-page/AlbumSearchBar.svelte'; // fork: album search
+  import AlbumSearchResults from '$lib/components/album-page/AlbumSearchResults.svelte'; // fork: album search
+  import { getAlbumSearchQuery, withAlbumSearchQuery } from '$lib/utils/album-search'; // fork: album search
   import { scrollMemoryClearer } from '$lib/actions/scroll-memory';
   import AlbumMap from '$lib/components/album-page/AlbumMap.svelte';
   import AlbumSummary from '$lib/components/album-page/AlbumSummary.svelte';
@@ -49,7 +52,7 @@
   import { handlePromiseError } from '$lib/utils';
   import { handleError } from '$lib/utils/handle-error';
   import { isAlbumsRoute, navigate, type AssetGridRouteSearchParams } from '$lib/utils/navigation';
-  import { AlbumUserRole, AssetVisibility, updateAlbumInfo, type AlbumResponseDto } from '@immich/sdk';
+  import { AlbumUserRole, AssetOrder, AssetVisibility, updateAlbumInfo, type AlbumResponseDto } from '@immich/sdk';
   import { ActionButton, CommandPaletteDefaultProvider, Icon, IconButton, toastManager } from '@immich/ui';
   import {
     mdiAccountEye,
@@ -107,7 +110,10 @@
   };
 
   const handleEscape = async () => {
-    timelineManager.suspendTransitions = true;
+    // fork: album search - timelineManager is unset while the search results replace the grid
+    if (timelineManager) {
+      timelineManager.suspendTransitions = true;
+    }
     if (viewMode === AlbumPageViewMode.SELECT_THUMBNAIL) {
       viewMode = AlbumPageViewMode.VIEW;
       return;
@@ -121,6 +127,11 @@
     }
     if (assetMultiSelectManager.selectionActive) {
       assetMultiSelectManager.clear();
+      return;
+    }
+    // fork: album search - Escape leaves the search first, back to the album grid
+    if (isSearching) {
+      await goto(withAlbumSearchQuery(page.url, ''));
       return;
     }
     await goto(Route.albums());
@@ -140,7 +151,9 @@
   };
 
   const setModeToView = async () => {
-    timelineManager.suspendTransitions = true;
+    if (timelineManager) {
+      timelineManager.suspendTransitions = true; // fork: album search - unset while searching
+    }
     viewMode = AlbumPageViewMode.VIEW;
     await navigate(
       { targetRoute: 'current', assetId: null, assetGridRouteSearchParams: { at: oldAt?.at } },
@@ -256,6 +269,11 @@
 
   const isOwned = $derived(isAlbumOwner(album));
 
+  // fork: album search - a query (?q=) replaces the album grid with this album's dated page-text results
+  const albumQuery = $derived(getAlbumSearchQuery(page.url));
+  const isSearching = $derived(viewMode === AlbumPageViewMode.VIEW && albumQuery !== '');
+  const albumSearchOrder = $derived(album.order === AssetOrder.Desc ? AssetOrder.Desc : AssetOrder.Asc);
+
   let showActivityStatus = $derived(
     album.albumUsers.length > 1 &&
       !assetViewerManager.isViewing &&
@@ -346,107 +364,122 @@
 <div class="flex overflow-hidden" use:scrollMemoryClearer={{ routeStartsWith: Route.albums() }}>
   <div class="relative w-full shrink">
     <main class="relative h-dvh overflow-hidden px-2 pt-(--navbar-height) max-md:pt-(--navbar-height-md) md:px-6">
-      <!-- fork: journal filter (opt in) -->
-      <Timeline
-        enableRouting={viewMode === AlbumPageViewMode.SELECT_ASSETS ? false : true}
-        journalFilter
-        {album}
-        {albumUsers}
-        galleryAlbumId={viewMode === AlbumPageViewMode.VIEW &&
-        getAlbumGalleryLayout(album.id, $albumGalleryLayouts) === 'gallery'
-          ? album.id
-          : undefined}
-        bind:timelineManager
-        {options}
-        assetInteraction={currentAssetIntersection}
-        {isShared}
-        {isSelectionMode}
-        {singleSelect}
-        {showArchiveIcon}
-        {onSelect}
-        onEscape={handleEscape}
-        withStacked={true}
-      >
-        {#if viewMode !== AlbumPageViewMode.SELECT_ASSETS}
-          {#if viewMode !== AlbumPageViewMode.SELECT_THUMBNAIL}
-            <!-- ALBUM TITLE -->
-            <section class="pt-8 md:pt-24">
-              <AlbumTitle
-                id={album.id}
-                albumName={album.albumName}
-                {isEditor}
-                onUpdate={(albumName) => (album = { ...album, albumName })}
-              />
+      {#if isSearching}
+        <!-- fork: album search - the query's results replace the grid; clearing the query brings the grid back -->
+        <div class="h-full immich-scrollbar overflow-y-auto pb-12" data-testid="album-search-view">
+          <section class="pt-8 md:pt-12">
+            <AlbumTitle
+              id={album.id}
+              albumName={album.albumName}
+              {isEditor}
+              onUpdate={(albumName) => (album = { ...album, albumName })}
+            />
+          </section>
+          <AlbumSearchResults albumId={album.id} query={albumQuery} order={albumSearchOrder} />
+        </div>
+      {:else}
+        <!-- fork: journal filter (opt in) -->
+        <Timeline
+          enableRouting={viewMode === AlbumPageViewMode.SELECT_ASSETS ? false : true}
+          journalFilter
+          {album}
+          {albumUsers}
+          galleryAlbumId={viewMode === AlbumPageViewMode.VIEW &&
+          getAlbumGalleryLayout(album.id, $albumGalleryLayouts) === 'gallery'
+            ? album.id
+            : undefined}
+          bind:timelineManager
+          {options}
+          assetInteraction={currentAssetIntersection}
+          {isShared}
+          {isSelectionMode}
+          {singleSelect}
+          {showArchiveIcon}
+          {onSelect}
+          onEscape={handleEscape}
+          withStacked={true}
+        >
+          {#if viewMode !== AlbumPageViewMode.SELECT_ASSETS}
+            {#if viewMode !== AlbumPageViewMode.SELECT_THUMBNAIL}
+              <!-- ALBUM TITLE -->
+              <section class="pt-8 md:pt-24">
+                <AlbumTitle
+                  id={album.id}
+                  albumName={album.albumName}
+                  {isEditor}
+                  onUpdate={(albumName) => (album = { ...album, albumName })}
+                />
 
-              {#if album.assetCount > 0}
-                <AlbumSummary {album} />
-              {/if}
+                {#if album.assetCount > 0}
+                  <AlbumSummary {album} />
+                {/if}
 
-              <!-- ALBUM SHARING -->
-              {#if album.albumUsers.length > 1 || (album.hasSharedLink && isOwned)}
-                <div class="my-3 flex gap-x-1">
+                <!-- ALBUM SHARING -->
+                {#if album.albumUsers.length > 1 || (album.hasSharedLink && isOwned)}
+                  <div class="my-3 flex gap-x-1">
+                    <button
+                      class="flex gap-x-1"
+                      type="button"
+                      onclick={(event) => Actions.Options.onAction({ event, action: Actions.Options })}
+                    >
+                      <!-- owner & users with write access (collaborators) -->
+                      {#each album.albumUsers.filter(({ role }) => role === AlbumUserRole.Editor || role === AlbumUserRole.Owner) as { user } (user.id)}
+                        <UserAvatar {user} size="md" />
+                      {/each}
+
+                      <!-- display ellipsis if there are readonly users too -->
+                      {#if albumHasViewers}
+                        <IconButton
+                          shape="round"
+                          aria-label={$t('view_all_users')}
+                          color="secondary"
+                          size="medium"
+                          icon={mdiDotsHorizontal}
+                        />
+                      {/if}
+
+                      {#if album.hasSharedLink && isOwned}
+                        <IconButton
+                          aria-label={$t('shared_link_manage_links')}
+                          color="secondary"
+                          size="medium"
+                          shape="round"
+                          icon={mdiLink}
+                        />
+                      {/if}
+                    </button>
+
+                    <ActionButton action={Actions.Share} />
+                  </div>
+                {/if}
+                <AlbumDescription
+                  id={album.id}
+                  {isEditor}
+                  bind:description={() => album.description, (description) => (album = { ...album, description })}
+                />
+              </section>
+            {/if}
+
+            {#if album.assetCount === 0}
+              <section id="empty-album" class="mt-50 flex place-content-center place-items-center">
+                <div class="w-75">
+                  <p class="text-xs uppercase dark:text-immich-dark-fg">{$t('add_photos')}</p>
                   <button
-                    class="flex gap-x-1"
                     type="button"
-                    onclick={(event) => Actions.Options.onAction({ event, action: Actions.Options })}
+                    onclick={() => (viewMode = AlbumPageViewMode.SELECT_ASSETS)}
+                    class="mt-5 flex w-full place-items-center gap-6 rounded-2xl border bg-subtle p-8 text-immich-fg transition-all hover:bg-gray-100 hover:text-immich-primary dark:border-none dark:text-immich-dark-fg dark:hover:bg-gray-500/20 dark:hover:text-immich-dark-primary"
                   >
-                    <!-- owner & users with write access (collaborators) -->
-                    {#each album.albumUsers.filter(({ role }) => role === AlbumUserRole.Editor || role === AlbumUserRole.Owner) as { user } (user.id)}
-                      <UserAvatar {user} size="md" />
-                    {/each}
-
-                    <!-- display ellipsis if there are readonly users too -->
-                    {#if albumHasViewers}
-                      <IconButton
-                        shape="round"
-                        aria-label={$t('view_all_users')}
-                        color="secondary"
-                        size="medium"
-                        icon={mdiDotsHorizontal}
-                      />
-                    {/if}
-
-                    {#if album.hasSharedLink && isOwned}
-                      <IconButton
-                        aria-label={$t('shared_link_manage_links')}
-                        color="secondary"
-                        size="medium"
-                        shape="round"
-                        icon={mdiLink}
-                      />
-                    {/if}
+                    <span class="text-primary">
+                      <Icon icon={mdiPlus} size="24" />
+                    </span>
+                    <span class="text-lg">{$t('select_photos')}</span>
                   </button>
-
-                  <ActionButton action={Actions.Share} />
                 </div>
-              {/if}
-              <AlbumDescription
-                id={album.id}
-                {isEditor}
-                bind:description={() => album.description, (description) => (album = { ...album, description })}
-              />
-            </section>
+              </section>
+            {/if}
           {/if}
-
-          {#if album.assetCount === 0}
-            <section id="empty-album" class="mt-50 flex place-content-center place-items-center">
-              <div class="w-75">
-                <p class="text-xs uppercase dark:text-immich-dark-fg">{$t('add_photos')}</p>
-                <button
-                  type="button"
-                  onclick={() => (viewMode = AlbumPageViewMode.SELECT_ASSETS)}
-                  class="mt-5 flex w-full place-items-center gap-6 rounded-2xl border bg-subtle p-8 text-immich-fg transition-all hover:bg-gray-100 hover:text-immich-primary dark:border-none dark:text-immich-dark-fg dark:hover:bg-gray-500/20 dark:hover:text-immich-dark-primary"
-                >
-                  <span class="text-primary">
-                    <Icon icon={mdiPlus} size="24" />
-                  </span>
-                  <span class="text-lg">{$t('select_photos')}</span>
-                </button>
-              </div>
-            </section>
-          {/if}
-        {/if}
-      </Timeline>
+        </Timeline>
+      {/if}
 
       {#if showActivityStatus}
         <div class="absolute inset-e-0 bottom-0 z-2 me-12 mb-6">
@@ -507,6 +540,10 @@
     {:else}
       {#if viewMode === AlbumPageViewMode.VIEW}
         <ControlAppBar backIcon={mdiArrowLeft} onClose={() => goto(Route.albums())}>
+          <!-- fork: album search - every album page searches its own page text -->
+          <div class="mx-auto w-full max-w-xl px-2">
+            <AlbumSearchBar />
+          </div>
           {#snippet trailing()}
             <!-- fork: journal filter - the album header replaces the top bar, so the switch lives here -->
             <JournalFilterSwitch />
@@ -537,7 +574,7 @@
               <AlbumMap {album} />
             {/if}
 
-            {#if album.assetCount > 0}
+            {#if album.assetCount > 0 && !isSearching}
               <IconButton
                 shape="round"
                 variant="ghost"

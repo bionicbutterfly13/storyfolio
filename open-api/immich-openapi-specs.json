@@ -21202,6 +21202,10 @@
             "minimum": 1,
             "type": "integer"
           },
+          "pageTextOnly": {
+            "description": "Match only page text (description and OCR), with the same word rules. With albumIds and no visibility, results follow the album grid: timeline and archived assets.",
+            "type": "boolean"
+          },
           "personIds": {
             "deprecated": true,
             "description": "Filter by person IDs",

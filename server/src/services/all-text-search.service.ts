@@ -46,6 +46,8 @@ export class AllTextSearchService extends BaseService {
 
     const page = dto.page ?? 1;
     const size = dto.size;
+    // fork: album search - an album-scoped search with no visibility shows what the album grid shows
+    const albumDefaultVisibility = !!dto.albumIds?.length && dto.visibility === undefined;
     const { hasNextPage, items } =
       query.length === 0
         ? { hasNextPage: false, items: [] }
@@ -56,11 +58,15 @@ export class AllTextSearchService extends BaseService {
               journal: journalFilterFor(auth, dto.journal, dto), // fork: journal filter
               entryDate: parseDateQuery(dto.query) ?? undefined, // fork: entry dates
               entryDateMinConfidence: ENTRY_DATE_MIN_CONFIDENCE, // fork: entry dates
+              pageTextOnly: dto.pageTextOnly, // fork: album search
+              albumDefaultVisibility, // fork: album search
               query,
               userIds,
               viewingUserId: auth.user.id,
               mediaLocation: getMediaLocation(),
-              visibility: dto.visibility ?? (auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
+              visibility:
+                dto.visibility ??
+                (albumDefaultVisibility || auth.session?.hasElevatedPermission ? undefined : 'not-locked'),
               // Oldest first by default, so the viewer's next arrow moves forward in time.
               orderDirection: dto.order ?? AssetOrder.Asc,
             },
