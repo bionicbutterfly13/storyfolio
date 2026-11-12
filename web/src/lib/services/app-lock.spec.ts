@@ -104,6 +104,13 @@ describe('AppLock', () => {
       expect(document.title).toBe('Immich');
     });
 
+    it('focuses the PIN field so typing works at once', async () => {
+      await lock.start();
+      await flush();
+      expect(document.activeElement?.closest(`#${APP_LOCK_SCREEN_ID}`)).not.toBeNull();
+      expect(document.activeElement?.tagName).toBe('INPUT');
+    });
+
     it('is off without a login cookie', async () => {
       document.cookie = 'immich_is_authenticated=; expires=Thu, 01 Jan 1970 00:00:00 GMT';
       await lock.start();

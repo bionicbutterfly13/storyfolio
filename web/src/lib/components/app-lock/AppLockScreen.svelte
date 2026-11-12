@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Icon, PinInput } from '@immich/ui';
   import { mdiLockOutline } from '@mdi/js';
+  import { onMount, tick } from 'svelte';
   import type { UnlockResult } from '$lib/services/app-lock';
 
   // fork: app-wide PIN lock screen. Mounted straight into <body> by the app-lock service, outside the
@@ -37,6 +38,8 @@
       isBadPinCode = true;
       attemptsRemaining = result.attemptsRemaining;
       pinCode = '';
+      await tick();
+      focusPin();
     } finally {
       busy = false;
     }
@@ -44,6 +47,19 @@
 
   // Keys typed here must never reach page shortcuts underneath.
   const stop = (event: Event) => event.stopPropagation();
+
+  // Ready to type the PIN at once: on mount, when the tab returns, and after a wrong PIN.
+  const focusPin = () => document.querySelector<HTMLInputElement>(`#${id} input`)?.focus();
+  onMount(() => {
+    focusPin();
+    const onVisible = () => document.visibilityState === 'visible' && focusPin();
+    document.addEventListener('visibilitychange', onVisible);
+    addEventListener('focus', focusPin);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      removeEventListener('focus', focusPin);
+    };
+  });
 </script>
 
 <div
