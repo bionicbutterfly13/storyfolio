@@ -155,7 +155,16 @@ export const storageRootPattern = (mediaLocation: string) => {
  */
 export const allTextTermPredicate = (
   term: string,
-  { viewingUserId, mediaLocation }: { viewingUserId: string; mediaLocation: string },
+  {
+    viewingUserId,
+    mediaLocation,
+    pageTextOnly = false,
+  }: {
+    viewingUserId: string;
+    mediaLocation: string;
+    /** fork: album search - match only the page text (description and OCR), same word rules */
+    pageTextOnly?: boolean;
+  },
 ): Expression<SqlBool> => {
   const eb = expressionBuilder<DB, 'asset'>();
   // The cheap ILIKE rules out most rows before the word-boundary regex runs; it can never drop a regex match,
@@ -171,6 +180,28 @@ export const allTextTermPredicate = (
     );
   const fileMatchers = [...new Set([term, normalizedTerm])].map((value) => matcher(value));
   const matchesFile = (text: Expression<string>) => eb.or(fileMatchers.map((match) => match(sql`f_unaccent(${text})`)));
+
+  const ocrMatch = eb.exists(
+    eb
+      .selectFrom('ocr_search as all_text_ocr')
+      .select(sql.lit(1).as('exists'))
+      .whereRef('all_text_ocr.assetId', '=', 'asset.id')
+      .where(matches('all_text_ocr.text')),
+  );
+
+  // fork: album search - page text only: the description and the OCR text, nothing else
+  if (pageTextOnly) {
+    return eb.or([
+      eb.exists(
+        eb
+          .selectFrom('asset_exif as all_text_exif')
+          .select(sql.lit(1).as('exists'))
+          .whereRef('all_text_exif.assetId', '=', 'asset.id')
+          .where(matches('all_text_exif.description')),
+      ),
+      ocrMatch,
+    ]);
+  }
 
   return eb.or([
     matchesFile(sql.ref('asset.originalFileName')),
@@ -188,13 +219,7 @@ export const allTextTermPredicate = (
           ),
         ),
     ),
-    eb.exists(
-      eb
-        .selectFrom('ocr_search as all_text_ocr')
-        .select(sql.lit(1).as('exists'))
-        .whereRef('all_text_ocr.assetId', '=', 'asset.id')
-        .where(matches('all_text_ocr.text')),
-    ),
+    ocrMatch,
     // Only the viewer's own tags, so another user's tag names on a shared/partner asset cannot be probed.
     eb.exists(
       eb

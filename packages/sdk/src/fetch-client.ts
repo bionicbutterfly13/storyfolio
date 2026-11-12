@@ -2366,6 +2366,8 @@ export type AllTextSearchDto = {
     order?: AssetOrder;
     /** Page number */
     page?: number;
+    /** Match only page text (description and OCR), with the same word rules. With albumIds and no visibility, results follow the album grid: timeline and archived assets. */
+    pageTextOnly?: boolean;
     /** Filter by person IDs */
     personIds?: string[];
     /** Words to find in the description, OCR text, file name, path, tags, people names, album names, place or camera fields. Every word must appear (AND); `a OR b` accepts either. Case/accent-insensitive; dots in abbreviations are ignored (UN matches U.N.). Words of 1-3 characters match whole words, longer ones substrings. Double quotes group a phrase. At most 20 terms (400 Bad Request otherwise). */

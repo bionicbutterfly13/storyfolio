@@ -6,7 +6,8 @@ import { appendFileSync } from 'node:fs';
 import { StorageCore } from 'src/cores/storage.core.js';
 import { AllTextSearchDto } from 'src/dtos/all-text-search.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
-import { AssetOrder, AssetVisibility } from 'src/enum.js';
+import { JournalFilter } from 'src/dtos/journal-filter.dto.js'; // fork: album search
+import { AlbumUserRole, AssetOrder, AssetVisibility } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
 import { AlbumRepository } from 'src/repositories/album.repository.js';
 import { AssetRepository } from 'src/repositories/asset.repository.js';
@@ -48,6 +49,10 @@ const dto = (query: string, extra: Partial<AllTextSearchDto> = {}) =>
   ({ query, size: 250, visibility: AssetVisibility.Timeline, ...extra }) as AllTextSearchDto;
 
 const ids = (response: { assets: { items: Array<{ id: string }> } }) => response.assets.items.map(({ id }) => id);
+
+// fork: album search - what the album page sends: the album id, page text only, no visibility
+const albumDto = (query: string, albumId: string, extra: Partial<AllTextSearchDto> = {}) =>
+  ({ query, size: 250, albumIds: [albumId], pageTextOnly: true, ...extra }) as AllTextSearchDto;
 
 beforeAll(async () => {
   defaultDatabase = await getKyselyDB();
@@ -534,6 +539,123 @@ describe(AllTextSearchService.name, { timeout: 120_000 }, () => {
       } finally {
         StorageCore.setMediaLocation(undefined as unknown as string);
       }
+    });
+  });
+
+  // fork: album search
+  describe('album-scoped page-text search', () => {
+    it('never returns an asset outside the album, even with the same page text', async () => {
+      const { sut, ctx, auth, newAsset, user } = await fixture();
+      const inside = await newAsset();
+      await ctx.newExif({ assetId: inside.id, description: 'the pomegranate ledger' });
+      const outside = await newAsset();
+      await ctx.newExif({ assetId: outside.id, description: 'the pomegranate ledger' });
+      const otherAlbumOnly = await newAsset();
+      await ctx.newExif({ assetId: otherAlbumOnly.id, description: 'the pomegranate ledger' });
+      const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Review A' }, [inside.id]);
+      await ctx.newAlbum({ ownerId: user.id, albumName: 'Review B' }, [otherAlbumOnly.id]);
+
+      // the global search sees all three, so the album filter is what removes the other two
+      expect(ids(await sut.search(auth, dto('pomegranate'))).toSorted()).toEqual(
+        [inside.id, outside.id, otherAlbumOnly.id].toSorted(),
+      );
+      expect(ids(await sut.search(auth, albumDto('pomegranate', album.id)))).toEqual([inside.id]);
+    });
+
+    it('matches page text only: description and OCR, not the album name, file name or tags', async () => {
+      const { sut, ctx, auth, newAsset, user } = await fixture();
+      const described = await newAsset();
+      await ctx.newExif({ assetId: described.id, description: 'a quokka on the stairs' });
+      const ocr = await newAsset();
+      await ctx.database.insertInto('ocr_search').values({ assetId: ocr.id, text: 'QUOKKA CROSSING' }).execute();
+      const named = await newAsset({ originalFileName: 'quokka_photo.jpg' });
+      const tagged = await newAsset();
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'Quokka' });
+      await ctx.newTagAsset({ tagIds: [tag.id!], assetIds: [tagged.id] });
+      const plain = await newAsset();
+      const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Quokka review' }, [
+        described.id,
+        ocr.id,
+        named.id,
+        tagged.id,
+        plain.id,
+      ]);
+
+      expect(ids(await sut.search(auth, albumDto('quokka', album.id))).toSorted()).toEqual(
+        [described.id, ocr.id].toSorted(),
+      );
+      // without pageTextOnly the album name alone would match every asset in it
+      expect(ids(await sut.search(auth, albumDto('quokka', album.id, { pageTextOnly: undefined })))).toHaveLength(5);
+    });
+
+    it('keeps the whole-word rule (rex is not X-rex)', async () => {
+      const { sut, ctx, auth, newAsset, user } = await fixture();
+      const rex = await newAsset();
+      await ctx.newExif({ assetId: rex.id, description: "Rex's letter came" });
+      const xray = await newAsset();
+      await ctx.newExif({ assetId: xray.id, description: 'the X-rex was clear' });
+      const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Letters' }, [rex.id, xray.id]);
+      expect(ids(await sut.search(auth, albumDto('rex', album.id)))).toEqual([rex.id]);
+    });
+
+    it('shows what the album grid shows: timeline and archived, never hidden or locked', async () => {
+      const { sut, ctx, auth, newAsset, user } = await fixture();
+      const make = async (visibility: AssetVisibility) => {
+        const asset = await newAsset({ visibility });
+        await ctx.newExif({ assetId: asset.id, description: 'saffron notebook' });
+        return asset;
+      };
+      const timeline = await make(AssetVisibility.Timeline);
+      const archived = await make(AssetVisibility.Archive);
+      const hidden = await make(AssetVisibility.Hidden);
+      const locked = await make(AssetVisibility.Locked);
+      const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Saffron' }, [
+        timeline.id,
+        archived.id,
+        hidden.id,
+        locked.id,
+      ]);
+      expect(ids(await sut.search(auth, albumDto('saffron', album.id))).toSorted()).toEqual(
+        [timeline.id, archived.id].toSorted(),
+      );
+      const elevated = factory.auth({ user: { id: user.id }, session: { hasElevatedPermission: true } });
+      expect(ids(await sut.search(elevated, albumDto('saffron', album.id))).toSorted()).toEqual(
+        [timeline.id, archived.id].toSorted(),
+      );
+    });
+
+    it('applies the Journals only / Photos only switch inside the album', async () => {
+      const { sut, ctx, auth, newAsset, user } = await fixture();
+      const page = await newAsset();
+      await ctx.newExif({ assetId: page.id, description: 'cardamom tea' });
+      const { tag } = await ctx.newTag({ userId: user.id, value: 'Journal' });
+      await ctx.newTagAsset({ tagIds: [tag.id!], assetIds: [page.id] });
+      const photo = await newAsset();
+      await ctx.newExif({ assetId: photo.id, description: 'cardamom tea' });
+      const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Tea' }, [page.id, photo.id]);
+
+      expect(ids(await sut.search(auth, albumDto('cardamom', album.id))).toSorted()).toEqual(
+        [page.id, photo.id].toSorted(),
+      );
+      expect(ids(await sut.search(auth, albumDto('cardamom', album.id, { journal: JournalFilter.Only })))).toEqual([
+        page.id,
+      ]);
+      expect(ids(await sut.search(auth, albumDto('cardamom', album.id, { journal: JournalFilter.Exclude })))).toEqual([
+        photo.id,
+      ]);
+    });
+
+    it("refuses an album the caller cannot read and finds a shared album's other-owner assets", async () => {
+      const { sut, ctx, auth, user } = await fixture();
+      const { user: other } = await ctx.newUser();
+      const { asset: theirs } = await ctx.newAsset({ ownerId: other.id });
+      await ctx.newExif({ assetId: theirs.id, description: 'juniper diary' });
+      const { album: privateAlbum } = await ctx.newAlbum({ ownerId: other.id, albumName: 'Private' }, [theirs.id]);
+      await expect(sut.search(auth, albumDto('juniper', privateAlbum.id))).rejects.toThrow();
+
+      const { album: shared } = await ctx.newAlbum({ ownerId: other.id, albumName: 'Shared' }, [theirs.id]);
+      await ctx.newAlbumUser({ albumId: shared.id, userId: user.id, role: AlbumUserRole.Viewer });
+      expect(ids(await sut.search(auth, albumDto('juniper', shared.id)))).toEqual([theirs.id]);
     });
   });
 

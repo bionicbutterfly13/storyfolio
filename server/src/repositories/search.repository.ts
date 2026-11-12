@@ -20,6 +20,7 @@ import {
   searchRandomV3Examples,
   searchSmartV3Examples,
   searchStatisticsV3Examples,
+  withDefaultVisibility, // fork: album search
   withExifInner,
   withSearchOrder,
 } from 'src/utils/database.js';
@@ -739,9 +740,20 @@ export class SearchRepository {
       mediaLocation: string;
       entryDate?: { month: number; day: number; year?: number }; // fork: entry dates
       entryDateMinConfidence?: number; // fork: entry dates
+      pageTextOnly?: boolean; // fork: album search - description and OCR only
+      albumDefaultVisibility?: boolean; // fork: album search - timeline + archive, as the album grid shows
     },
   ) {
-    const { query, viewingUserId, mediaLocation, entryDate, entryDateMinConfidence = 0.5, ...rest } = options;
+    const {
+      query,
+      viewingUserId,
+      mediaLocation,
+      entryDate,
+      entryDateMinConfidence = 0.5,
+      pageTextOnly,
+      albumDefaultVisibility,
+      ...rest
+    } = options;
     if (query.length === 0) {
       // An empty query must match nothing, not everything.
       return paginationHelper([], pagination.size);
@@ -770,11 +782,13 @@ export class SearchRepository {
       .where((eb) =>
         eb.or([eb('asset.visibility', '!=', AssetVisibility.Locked), eb('asset.ownerId', '=', viewingUserId)]),
       )
+      // fork: album search
+      .$if(!!albumDefaultVisibility, withDefaultVisibility)
       // AND of OR-groups
       .where((eb) => {
         const text = eb.and(
           groups.map((group) =>
-            eb.or(group.map((term) => allTextTermPredicate(term, { viewingUserId, mediaLocation }))),
+            eb.or(group.map((term) => allTextTermPredicate(term, { viewingUserId, mediaLocation, pageTextOnly }))),
           ),
         );
         // fork: entry dates - a query that is a date also finds pages with that entry date
