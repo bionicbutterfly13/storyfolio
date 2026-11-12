@@ -182,12 +182,12 @@ describe('GalleryViewer arrows (fork: chrono arrows)', () => {
     });
 
     // fork: viewer delete fix - album search: the album page reloads its data on delete, which aborted
-    // the viewer's move to the neighbour; the viewer stayed on the trashed asset with both arrows dead.
-    it('CRITICAL: a navigation aborted by a page reload is retried and the viewer opens the neighbour', async () => {
+    // the viewer's move to the neighbour (goto resolves without moving); the viewer stayed on the trashed asset with
+    // both arrows dead.
+    it('CRITICAL: a navigation that did not arrive (aborted by a page reload) is retried and opens the neighbour', async () => {
       const result = await renderGallery(AssetOrder.Asc, AssetOrder.Asc);
-      const settle = vi.mocked(navigate).getMockImplementation()!;
       vi.mocked(navigate).mockClear();
-      vi.mocked(navigate).mockImplementationOnce(() => Promise.reject(new Error('navigation aborted')));
+      vi.mocked(navigate).mockImplementationOnce(() => Promise.resolve());
       await fireEvent.click(result.getByLabelText('delete'));
       await waitFor(() => expect(navigate).toHaveBeenCalledTimes(2));
       expect(vi.mocked(navigate).mock.calls.map(([change]) => change)).toEqual([
@@ -195,15 +195,14 @@ describe('GalleryViewer arrows (fork: chrono arrows)', () => {
         { targetRoute: 'current', assetId: newer.id },
       ]);
       await waitForViewing(result, newer.id);
-      vi.mocked(navigate).mockImplementation(settle);
       await press('ArrowRight', newest.id);
     });
 
     it('CRITICAL: the viewed asset left the list and the viewer did not move: both arrows still work', async () => {
       const result = await renderGallery(AssetOrder.Asc, AssetOrder.Asc);
       const settle = vi.mocked(navigate).getMockImplementation()!;
-      // the move after the delete lands back on the trashed asset (what the aborted navigation left on screen)
-      vi.mocked(navigate).mockImplementationOnce(() => Promise.resolve());
+      // both moves after the delete land back on the trashed asset
+      vi.mocked(navigate).mockImplementation(() => Promise.resolve());
       await fireEvent.click(result.getByLabelText('delete'));
       await waitFor(() => expect(navigate).toHaveBeenCalled());
       expect(assetViewerManager.asset?.id).toBe(current.id);

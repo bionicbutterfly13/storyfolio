@@ -303,11 +303,12 @@
   };
 
   // fork: viewer delete fix - a reload the removal itself starts (the album page refreshes its data on AssetsDelete)
-  // can abort this navigation, which left the viewer on the removed asset. Retry once: the newer navigation wins.
+  // can abort this navigation; SvelteKit's goto then resolves without moving, which left the viewer on the removed
+  // asset. Navigate once more when the viewer did not arrive: the newer navigation wins over that reload.
   const openAfterRemoval = async (asset: AssetResponseDto) => {
-    try {
-      await navigateToAsset(asset);
-    } catch {
+    const arrived = () => assetViewerManager.asset?.id === asset.id || page.url.pathname.endsWith(`/${asset.id}`);
+    await navigateToAsset(asset);
+    if (!arrived()) {
       await navigateToAsset(asset);
     }
   };
