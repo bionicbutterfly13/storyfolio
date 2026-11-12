@@ -3465,6 +3465,144 @@
         "x-immich-permission": "apiKey.rotate"
       }
     },
+    "/app-lock": {
+      "get": {
+        "operationId": "getAppLockStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppLockStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "App lock"
+        ]
+      }
+    },
+    "/app-lock/activity": {
+      "post": {
+        "operationId": "renewAppLockActivity",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppLockStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "App lock"
+        ]
+      }
+    },
+    "/app-lock/lock": {
+      "post": {
+        "operationId": "lockApp",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppLockStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "App lock"
+        ]
+      }
+    },
+    "/app-lock/unlock": {
+      "post": {
+        "operationId": "unlockApp",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppLockUnlockDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppLockStatusDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "tags": [
+          "App lock"
+        ]
+      }
+    },
     "/asset-files": {
       "get": {
         "description": "Returns all matching asset files.",
@@ -21605,6 +21743,42 @@
             "type": "array"
           }
         },
+        "type": "object"
+      },
+      "AppLockStatusDto": {
+        "properties": {
+          "enforced": {
+            "description": "Whether the PIN lock applies to this session",
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "description": "When the unlock grant expires without activity",
+            "nullable": true,
+            "type": "string"
+          },
+          "unlocked": {
+            "description": "Whether this session currently holds an unlock grant",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enforced",
+          "expiresAt",
+          "unlocked"
+        ],
+        "type": "object"
+      },
+      "AppLockUnlockDto": {
+        "additionalProperties": false,
+        "properties": {
+          "pinCode": {
+            "pattern": "^\\d{6}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pinCode"
+        ],
         "type": "object"
       },
       "AssetBulkDeleteDto": {

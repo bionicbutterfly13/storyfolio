@@ -79,6 +79,7 @@ import { ViewRepository } from 'src/repositories/view-repository.js';
 import { WebsocketRepository } from 'src/repositories/websocket.repository.js';
 import { WorkflowRepository } from 'src/repositories/workflow.repository.js';
 import { DB } from 'src/schema/index.js';
+import { AppLockService } from 'src/services/app-lock.service.js'; // fork: app lock
 import { AuthService } from 'src/services/auth.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { getKyselyConfig } from 'src/utils/database.js';
@@ -139,6 +140,8 @@ export const controllerSetup = async (controller: ControllerClass | ControllerCl
       { provide: AuthService, useValue: { authenticate: vi.fn(), requireSetupAvailable: vi.fn() } },
       // fork: AuthGuard injects VaultRepository (hidden galleries); null skips the vault sync check like upstream
       { provide: VaultRepository, useValue: null },
+      // fork: AuthGuard injects AppLockService (app-wide PIN lock); null skips the lock check like upstream
+      { provide: AppLockService, useValue: null },
       ...providers,
     ],
   })

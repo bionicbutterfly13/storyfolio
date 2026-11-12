@@ -4,6 +4,7 @@ import { AllTextSearchService } from 'src/services/all-text-search.service.js'; 
 import { EntryDateService } from 'src/services/entry-date.service.js'; // fork: entry dates
 import { ApiKeyService } from 'src/services/api-key.service.js';
 import { ApiService } from 'src/services/api.service.js';
+import { AppLockService } from 'src/services/app-lock.service.js'; // fork: app lock
 import { AssetClassifyService } from 'src/services/asset-classify.service.js'; // fork
 import { AssetFileService } from 'src/services/asset-file.service.js';
 import { AssetMediaService } from 'src/services/asset-media.service.js';
@@ -62,6 +63,7 @@ import { WorkflowService } from 'src/services/workflow.service.js';
 
 export const services = [
   VaultService,
+  AppLockService, // fork: app lock
   ApiKeyService,
   ActivityService,
   AlbumService,

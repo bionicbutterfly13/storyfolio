@@ -14,6 +14,7 @@
   import ServerRestartingModal from '$lib/modals/ServerRestartingModal.svelte';
   import { Route } from '$lib/route';
   import { vaultContentBlocked } from '$lib/services/vault.service';
+  import { appLock, appLockState } from '$lib/services/app-lock'; // fork: app lock
   import { lang, locale } from '$lib/stores/preferences.store';
   import { sidebarStore } from '$lib/stores/sidebar.svelte';
   import { closeWebsocketConnection, openWebsocketConnection, websocketStore } from '$lib/stores/websocket';
@@ -202,8 +203,15 @@
 
   const { serverRestarting } = websocketStore;
 
+  // fork: app lock. Content (routes, panels, websocket data) exists only while unlocked or when the lock is off.
+  const appLockOpen = $derived($appLockState === 'unlocked' || $appLockState === 'off');
+  const contentHidden = $derived($vaultContentBlocked || !appLockOpen);
+
   $effect.pre(() => {
-    if (authManager.authenticated || $serverRestarting || page.url.pathname.startsWith(Route.maintenanceMode())) {
+    if (
+      appLockOpen &&
+      (authManager.authenticated || $serverRestarting || page.url.pathname.startsWith(Route.maintenanceMode()))
+    ) {
       openWebsocketConnection();
     } else {
       closeWebsocketConnection();
@@ -231,17 +239,17 @@
   };
 </script>
 
-<OnEvents {onWebsocketConnect} />
+<OnEvents {onWebsocketConnect} onAuthLogin={() => void appLock.refresh()} onAuthLogout={() => appLock.setOff()} />
 
 <VersionAnnouncement />
 
 <svelte:head>
-  <title>{$vaultContentBlocked ? 'Immich' : `${page.data.meta?.title || 'Web'} - Immich`}</title>
+  <title>{contentHidden ? 'Immich' : `${page.data.meta?.title || 'Web'} - Immich`}</title>
   <link rel="manifest" href="/manifest.json" crossorigin="use-credentials" />
   <meta name="theme-color" content="white" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="black" media="(prefers-color-scheme: dark)" />
 
-  {#if page.data.meta && !$vaultContentBlocked}
+  {#if page.data.meta && !contentHidden}
     <meta name="description" content={page.data.meta.description} />
 
     <!-- Facebook Meta Tags -->
@@ -258,17 +266,19 @@
 </svelte:head>
 
 <TooltipProvider>
-  {#if page.data.error}
-    <ErrorLayout error={page.data.error}></ErrorLayout>
-  {:else}
-    {@render children?.()}
+  {#if appLockOpen}
+    {#if page.data.error}
+      <ErrorLayout error={page.data.error}></ErrorLayout>
+    {:else}
+      {@render children?.()}
+    {/if}
   {/if}
 
   {#if showNavigationLoadingBar}
     <NavigationLoadingBar />
   {/if}
 
-  {#if !$vaultContentBlocked}
+  {#if !contentHidden}
     <DownloadPanel />
     <UploadPanel />
     <ScreencastOverlay />
