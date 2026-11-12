@@ -1,7 +1,8 @@
-import { ExecutionContext } from '@nestjs/common';
+import { ExecutionContext, HttpException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { AuthGuard, Authenticated } from 'src/middleware/auth.guard.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { AppLockService } from 'src/services/app-lock.service.js';
 import { AuthService } from 'src/services/auth.service.js';
 import { mockEnvData } from 'test/repositories/config.repository.mock.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
@@ -12,6 +13,9 @@ class TestController {
 
   @Authenticated({ public: true })
   publicRoute() {}
+
+  @Authenticated()
+  authenticatedRoute() {}
 
   undecoratedRoute() {}
 }
@@ -80,6 +84,58 @@ describe(AuthGuard.name, () => {
       );
 
       expect(authenticate).not.toHaveBeenCalled();
+    });
+  });
+
+  // fork: app-wide PIN lock
+  describe('app lock', () => {
+    // eslint-disable-next-line unicorn/consistent-function-scoping
+    const lockedContext = (path: string, setHeader: ReturnType<typeof vitest.fn>) =>
+      ({
+        getHandler: () => TestController.prototype.authenticatedRoute,
+        switchToHttp: () => ({
+          getRequest: () => ({
+            method: 'GET',
+            path,
+            headers: { 'user-agent': 'Mozilla/5.0 Chrome/140', cookie: 'immich_access_token=t' },
+            query: {},
+          }),
+          getResponse: () => ({ setHeader }),
+        }),
+      }) as unknown as ExecutionContext;
+
+    beforeEach(() => {
+      const appLock = new AppLockService(
+        mocks.logger as unknown as LoggingRepository,
+        mocks.user as never,
+        mocks.session as never,
+        mocks.crypto as never,
+      );
+      mocks.user.getForPinCode.mockResolvedValue({ pinCode: 'hashed-pin', password: null });
+      vitest
+        .spyOn(authService, 'authenticate')
+        .mockResolvedValue({ user: { id: 'user-1' }, session: { id: 's1', hasElevatedPermission: false } } as never);
+      sut = new AuthGuard(
+        mocks.logger as unknown as LoggingRepository,
+        new Reflector(),
+        authService,
+        undefined,
+        appLock,
+      );
+    });
+
+    it('rejects a locked browser session on a data route with 423 and the lock header', async () => {
+      const setHeader = vitest.fn();
+      const error = await sut.canActivate(lockedContext('/api/albums', setHeader)).catch((error_) => error_);
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(423);
+      expect(setHeader).toHaveBeenCalledWith('x-immich-app-lock', 'locked');
+    });
+
+    it('lets a locked browser session reach the unlock route', async () => {
+      const setHeader = vitest.fn();
+      await expect(sut.canActivate(lockedContext('/api/app-lock/unlock', setHeader))).resolves.toBe(true);
+      expect(setHeader).not.toHaveBeenCalledWith('x-immich-app-lock', 'locked');
     });
   });
 });

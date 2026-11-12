@@ -15,6 +15,7 @@ import { AuthDto } from 'src/dtos/auth.dto.js';
 import { ApiCustomExtension, ImmichQuery, MetadataKey, Permission } from 'src/enum.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { VaultRepository } from 'src/repositories/vault.repository.js';
+import { APP_LOCK_HEADER, AppLockService } from 'src/services/app-lock.service.js'; // fork: app lock
 import { AuthService, LoginDetails } from 'src/services/auth.service.js';
 import { getUserAgentDetails } from 'src/utils/request.js';
 import { setVaultAccessContext } from 'src/utils/vault-access.js';
@@ -97,6 +98,7 @@ export class AuthGuard implements CanActivate {
     private reflector: Reflector,
     private authService: AuthService,
     @Inject(VaultRepository) private vaultRepository?: VaultRepository,
+    @Inject(AppLockService) private appLockService?: AppLockService, // fork: app lock
   ) {
     this.logger.setContext(AuthGuard.name);
   }
@@ -127,6 +129,13 @@ export class AuthGuard implements CanActivate {
     });
 
     setVaultAccessContext(request.user);
+    // fork: app-wide PIN lock. A locked browser session gets 423 on every data route.
+    try {
+      await this.appLockService?.check(request.user, request);
+    } catch (error) {
+      context.switchToHttp().getResponse<Response>()?.setHeader?.(APP_LOCK_HEADER, 'locked');
+      throw error;
+    }
     if (
       /^\/(?:api\/)?sync(?:\/|$)/i.test(request.path) &&
       (await this.vaultRepository?.hasAffectedHiddenAlbums(request.user.user.id))

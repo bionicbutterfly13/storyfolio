@@ -3,6 +3,7 @@ import { AlbumController } from 'src/controllers/album.controller.js';
 import { AllTextSearchController } from 'src/controllers/all-text-search.controller.js'; // fork: all text
 import { EntryDateController } from 'src/controllers/entry-date.controller.js'; // fork: entry dates
 import { ApiKeyController } from 'src/controllers/api-key.controller.js';
+import { AppLockController } from 'src/controllers/app-lock.controller.js'; // fork: app lock
 import { AppController } from 'src/controllers/app.controller.js';
 import { AssetClassifyController } from 'src/controllers/asset-classify.controller.js'; // fork
 import { AssetFilesController } from 'src/controllers/asset-file.controller.js';
@@ -54,6 +55,7 @@ import { WorkflowController } from 'src/controllers/workflow.controller.js';
 
 export const controllers = [
   VaultController,
+  AppLockController, // fork: app lock
   ApiKeyController,
   ActivityController,
   AlbumController,

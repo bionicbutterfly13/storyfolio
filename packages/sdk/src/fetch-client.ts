@@ -1017,6 +1017,17 @@ export type ApiKeyUpdateDto = {
     /** List of permissions */
     permissions?: Permission[];
 };
+export type AppLockStatusDto = {
+    /** Whether the PIN lock applies to this session */
+    enforced: boolean;
+    /** When the unlock grant expires without activity */
+    expiresAt: string | null;
+    /** Whether this session currently holds an unlock grant */
+    unlocked: boolean;
+};
+export type AppLockUnlockDto = {
+    pinCode: string;
+};
 export type AssetFileResponseDto = {
     /** Creation date */
     createdAt: string;
@@ -4966,6 +4977,44 @@ export function rotateApiKey({ id }: {
         ...opts,
         method: "POST"
     }));
+}
+export function getAppLockStatus(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AppLockStatusDto;
+    }>("/app-lock", {
+        ...opts
+    }));
+}
+export function renewAppLockActivity(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AppLockStatusDto;
+    }>("/app-lock/activity", {
+        ...opts,
+        method: "POST"
+    }));
+}
+export function lockApp(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AppLockStatusDto;
+    }>("/app-lock/lock", {
+        ...opts,
+        method: "POST"
+    }));
+}
+export function unlockApp({ appLockUnlockDto }: {
+    appLockUnlockDto: AppLockUnlockDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: AppLockStatusDto;
+    }>("/app-lock/unlock", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: appLockUnlockDto
+    })));
 }
 /**
  * Search asset files

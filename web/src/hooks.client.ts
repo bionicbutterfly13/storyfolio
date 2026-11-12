@@ -1,5 +1,6 @@
 import { isHttpError, type ApiHttpError } from '@immich/sdk';
 import type { ClientInit, HandleClientError } from '@sveltejs/kit';
+import { initializeAppLockDocument } from '$lib/services/app-lock';
 import { initializeVaultDocument } from '$lib/services/vault.service';
 
 const DEFAULT_MESSAGE = 'Hmm, not sure about that. Check the logs or open a ticket?';
@@ -38,4 +39,8 @@ export const handleError: HandleClientError = ({ error, status, message }) => {
 };
 
 // Complete the reload lock before SvelteKit starts any media/album route loader.
-export const init: ClientInit = initializeVaultDocument;
+// fork: app lock first, so its fetch gate is in place before the vault and any route loader.
+export const init: ClientInit = async () => {
+  await initializeAppLockDocument();
+  await initializeVaultDocument();
+};
