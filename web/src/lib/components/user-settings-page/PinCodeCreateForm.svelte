@@ -47,10 +47,10 @@
       <Heading>{$t('setup_pin_code')}</Heading>
     {/if}
     <Field label={$t('new_pin_code')}>
-      <PinInput bind:value={newPinCode} />
+      <PinInput password bind:value={newPinCode} />
     </Field>
     <Field label={$t('confirm_new_pin_code')}>
-      <PinInput bind:value={confirmPinCode} />
+      <PinInput password bind:value={confirmPinCode} />
     </Field>
   </div>
 

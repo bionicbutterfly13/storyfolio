@@ -5,7 +5,8 @@
   import { Route } from '$lib/route';
   import { handleError } from '$lib/utils/handle-error';
   import { signUpAdmin } from '@immich/sdk';
-  import { Alert, Button, Field, Input, PasswordInput, Text } from '@immich/ui';
+  import { Alert, Button, Field, Input, Text } from '@immich/ui';
+  import PasswordInput from '$lib/components/shared-components/MaskedPasswordInput.svelte';
   import { t } from 'svelte-i18n';
   import type { PageData } from './$types';
 

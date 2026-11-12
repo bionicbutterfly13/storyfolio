@@ -1,6 +1,7 @@
 <script lang="ts">
   import SharedLinkExpiration from '$lib/components/SharedLinkExpiration.svelte';
-  import { Field, HelperText, Input, PasswordInput, Switch, Text } from '@immich/ui';
+  import { Field, HelperText, Input, Switch, Text } from '@immich/ui';
+  import PasswordInput from '$lib/components/shared-components/MaskedPasswordInput.svelte';
   import { t } from 'svelte-i18n';
 
   type Props = {

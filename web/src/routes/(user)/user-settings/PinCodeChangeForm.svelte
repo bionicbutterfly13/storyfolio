@@ -40,13 +40,13 @@
   <div class="flex flex-col place-content-center place-items-center gap-6">
     <Heading>{$t('change_pin_code')}</Heading>
     <Field label={$t('current_pin_code')}>
-      <PinInput bind:value={currentPinCode} />
+      <PinInput password bind:value={currentPinCode} />
     </Field>
     <Field label={$t('new_pin_code')}>
-      <PinInput bind:value={newPinCode} />
+      <PinInput password bind:value={newPinCode} />
     </Field>
     <Field label={$t('confirm_new_pin_code')}>
-      <PinInput bind:value={confirmPinCode} />
+      <PinInput password bind:value={confirmPinCode} />
     </Field>
     <button type="button" onclick={() => modalManager.show(PinCodeResetModal, {})}>
       <Text color="muted" class="underline" size="small">{$t('forgot_pin_code_question')}</Text>

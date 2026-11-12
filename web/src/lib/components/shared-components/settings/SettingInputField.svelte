@@ -1,6 +1,6 @@
 <script lang="ts">
   import { SettingInputFieldType } from '$lib/constants';
-  import { PasswordInput } from '@immich/ui';
+  import PasswordInput from '$lib/components/shared-components/MaskedPasswordInput.svelte';
   import { onMount, tick, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import { quintOut } from 'svelte/easing';

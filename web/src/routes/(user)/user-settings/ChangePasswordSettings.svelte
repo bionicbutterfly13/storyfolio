@@ -1,6 +1,7 @@
 <script lang="ts">
   import { handleChangePassword } from '$lib/services/user.service';
-  import { Button, Field, PasswordInput, Switch } from '@immich/ui';
+  import { Button, Field, Switch } from '@immich/ui';
+  import PasswordInput from '$lib/components/shared-components/MaskedPasswordInput.svelte';
   import { t } from 'svelte-i18n';
   import { fade } from 'svelte/transition';
 
