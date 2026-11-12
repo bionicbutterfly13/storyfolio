@@ -10,6 +10,8 @@ import {
   type SmartSearchDto,
 } from '@immich/sdk';
 import { type JournalFilter, journalParams } from '$lib/managers/journal-filter-manager.svelte';
+import { RELATED_PAGE_SIZE, type SectionFetchers } from '$lib/utils/expanding-search';
+// fork: search expand
 import { handleError } from '$lib/utils/handle-error';
 
 // fork: journal filter
@@ -18,7 +20,12 @@ export type SearchTerms = MetadataSearchDto &
   Pick<SmartSearchDto, 'query' | 'queryAssetId'> & { pageText?: string; allText?: string };
 
 // fork: journal filter - `journal` All (or absent) adds nothing to the request
-type SearchContext = { smartSearchEnabled: boolean; language?: string; order: AssetOrder; journal?: JournalFilter };
+export type SearchContext = {
+  smartSearchEnabled: boolean;
+  language?: string;
+  order: AssetOrder;
+  journal?: JournalFilter;
+};
 
 const isSmart = (terms: SearchTerms, smartSearchEnabled: boolean) =>
   ('query' in terms || 'queryAssetId' in terms) && smartSearchEnabled;
@@ -76,21 +83,74 @@ export type SearchResult = Awaited<ReturnType<typeof runSearch>>;
 export type SearchPageOutcome = 'done' | 'failed' | 'stale';
 
 /**
+ * fork: search expand - an all-text search as groups: whole words (the plain all-text search), words that start with
+ * a term, then the pages closest in meaning (page-text embeddings), with the same filters.
+ */
+export const allTextFetchers = (searchDto: SearchTerms, { order, journal }: SearchContext): SectionFetchers => {
+  const { allText = '', ...otherFilters } = searchDto;
+  const journalFilter = journal ? journalParams(journal) : {};
+  const pageOf = async (request: Promise<SearchResult>) => {
+    const { assets } = await request;
+    return { items: assets.items, nextPage: assets.nextPage };
+  };
+  const allTextPage = (page: number, wordForms: boolean) =>
+    pageOf(
+      searchAllText({
+        allTextSearchDto: {
+          visibility: AssetVisibility.Timeline,
+          ...otherFilters,
+          query: allText,
+          order,
+          page,
+          ...(wordForms && { wordForms: true }),
+          ...journalFilter,
+        },
+      }),
+    );
+  return {
+    word: (page) => allTextPage(page, false),
+    forms: (page) => allTextPage(page, true),
+    related: (page) =>
+      pageOf(
+        searchDescriptionSemantic({
+          descriptionSemanticSearchDto: {
+            visibility: AssetVisibility.Timeline,
+            ...otherFilters,
+            query: allText,
+            page,
+            size: RELATED_PAGE_SIZE,
+            ...journalFilter,
+          },
+        }),
+      ),
+  };
+};
+
+/**
  * Runs the results page's searches so only the newest request lands: a slow response for an earlier query, order or
  * page is dropped instead of being appended to the current results, and its errors are not shown.
  */
 export class SearchPageLoader {
   #latest = 0;
 
-  async load(
+  load(
     searchDto: SearchTerms,
     context: SearchContext,
     onResult: (result: SearchResult) => void,
     errorMessage: string,
   ): Promise<SearchPageOutcome> {
+    return this.run(() => runSearch(searchDto, context), onResult, errorMessage);
+  }
+
+  /** fork: search expand - the same newest-request-wins rule for any search task. */
+  async run<T>(
+    task: () => Promise<T>,
+    onResult: (result: T) => void,
+    errorMessage: string,
+  ): Promise<SearchPageOutcome> {
     const request = ++this.#latest;
     try {
-      const result = await runSearch(searchDto, context);
+      const result = await task();
       if (request !== this.#latest) {
         return 'stale';
       }

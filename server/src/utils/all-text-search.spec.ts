@@ -7,6 +7,7 @@ import {
   parseAllTextQuery,
   storageRootPattern,
   wholeWordPattern,
+  wordFormPattern, // fork: search expand
 } from 'src/utils/all-text-search.js';
 
 describe('parseAllTextQuery', () => {
@@ -133,6 +134,39 @@ describe('whole-word terms', () => {
     expect(matchesWord('of rex', 'a sketch of Rex - a sketch')).toBe(true);
     expect(matchesWord('of rex', 'cost-of Rex')).toBe(false);
     expect(matchesWord('of rex', 'of Rex-Ban')).toBe(false);
+  });
+});
+
+// fork: search expand
+const matchesForm = (term: string, text: string) =>
+  new RegExp(wordFormPattern(term).replaceAll('[:alnum:]', String.raw`0-9A-Za-z\u00C0-\u024F`), 'i').test(text);
+
+describe('word-form terms', () => {
+  it('matches the whole word and longer words that start with the term', () => {
+    expect(matchesForm('zest', 'about zest.')).toBe(true);
+    expect(matchesForm('zest', 'a zestful remark')).toBe(true);
+    expect(matchesForm('zest', 'Zesty')).toBe(true);
+    expect(matchesForm('zest', 'Zestfulness, again')).toBe(true);
+    expect(matchesForm('zest', "the zests' rights")).toBe(true);
+  });
+
+  it('still needs the word to start where the term starts', () => {
+    expect(matchesForm('zest', 'a lemonzest jacket')).toBe(false);
+    expect(matchesForm('rex', 'had a chest X-rex today')).toBe(false);
+    expect(matchesForm('rex', 'an array')).toBe(false);
+  });
+
+  it('keeps a hyphenated word one word', () => {
+    expect(matchesForm('zest', 'the zest-ed class')).toBe(false);
+    expect(matchesForm('rex', 'new Rex-Ban glasses')).toBe(false);
+    expect(matchesForm('zest', 'zestful-ity')).toBe(true);
+  });
+
+  it('treats ends like the whole-word rule: none after a symbol, more digits after a digit', () => {
+    expect(matchesForm('100%', 'at 100%x')).toBe(true);
+    expect(matchesForm('100%', 'at 1100%')).toBe(false);
+    expect(matchesForm('#1', 'page #12')).toBe(true);
+    expect(matchesWord('#1', 'page #12')).toBe(false);
   });
 });
 

@@ -212,5 +212,19 @@ describe(SearchController.name, () => {
         );
       });
     });
+
+    // fork: search expand - the album search's related group sends albumIds and withExif; both must reach the service
+    describe('POST /search/description-semantic', () => {
+      it('passes the album scope and withExif through', async () => {
+        const albumId = '4b33417b-c31b-4b5a-bae1-6d863443c24c';
+        await request(ctx.getHttpServer())
+          .post('/search/description-semantic')
+          .send({ query: 'zest', albumIds: [albumId], withExif: true, page: 1, size: 20 });
+        expect(service.searchDescriptionSemantic).toHaveBeenCalledWith(
+          undefined,
+          expect.objectContaining({ query: 'zest', albumIds: [albumId], withExif: true, page: 1, size: 20 }),
+        );
+      });
+    });
   });
 });

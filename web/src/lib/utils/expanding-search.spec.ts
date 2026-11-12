@@ -1,0 +1,101 @@
+// fork: search expand - the grouped text search: whole words, word forms, related pages; each asset once, groups in
+// order, each group by date; related pages load one batch on their own and more only on request.
+import type { AssetResponseDto } from '@immich/sdk';
+import { ExpandingSearch, orderBySection, type SearchPage } from '$lib/utils/expanding-search';
+
+const asset = (id: string, day: string) =>
+  ({ id, localDateTime: `${day}T10:00:00.000Z`, fileCreatedAt: `${day}T10:00:00.000Z` }) as AssetResponseDto;
+
+const pages = (...list: SearchPage[]) => {
+  const fn = vi.fn((page: number) => Promise.resolve(list[page - 1] ?? { items: [], nextPage: null }));
+  return fn;
+};
+
+describe(ExpandingSearch.name, () => {
+  it('lists whole-word hits, then word forms, then related pages, each asset once, each group by date', async () => {
+    const w1 = asset('w1', '1994-07-26');
+    const w2 = asset('w2', '1994-02-14');
+    const f1 = asset('f1', '1994-03-01');
+    const r1 = asset('r1', '1994-09-01');
+    const r2 = asset('r2', '1994-01-02');
+    const search = new ExpandingSearch({
+      word: pages({ items: [w2, w1], nextPage: null }),
+      forms: pages({ items: [w1, f1], nextPage: null }),
+      related: pages(
+        { items: [r1, w1, f1, r2], nextPage: '2' },
+        { items: [asset('r3', '1994-05-05')], nextPage: null },
+      ),
+    });
+
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['w2', 'w1']);
+    expect(search.stage).toBe('forms');
+    expect(search.canAutoLoad).toBe(true);
+
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['w2', 'w1', 'f1']);
+    expect(search.sectionOf(w1)).toBe('word'); // first group that found it wins
+
+    await search.next();
+    // related by date (r2 before r1), never repeating w1/f1
+    expect(search.items.map(({ id }) => id)).toEqual(['w2', 'w1', 'f1', 'r2', 'r1']);
+    expect(search.sectionOf(r1)).toBe('related');
+    // the first related batch came on its own; more only on request
+    expect(search.stage).toBe('related');
+    expect(search.canAutoLoad).toBe(false);
+    expect(search.done).toBe(false);
+
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['w2', 'w1', 'f1', 'r2', 'r3', 'r1']);
+    expect(search.done).toBe(true);
+    expect([search.count('word'), search.count('forms'), search.count('related')]).toEqual([2, 1, 3]);
+  });
+
+  it('moves on by itself when a page adds nothing new, so an empty whole-word search still shows word forms', async () => {
+    const word = pages({ items: [], nextPage: null });
+    const forms = pages({ items: [asset('f1', '1994-03-01')], nextPage: null });
+    const related = pages({ items: [asset('r1', '1994-01-01')], nextPage: null });
+    const search = new ExpandingSearch({ word, forms, related });
+    expect(await search.next()).toBe(1);
+    expect(search.items.map(({ id }) => id)).toEqual(['f1']);
+    expect(related).not.toHaveBeenCalled();
+  });
+
+  it('without forms and related fetchers it is the plain whole-word search, paged', async () => {
+    const word = pages(
+      { items: [asset('a', '2019-01-01')], nextPage: '2' },
+      { items: [asset('b', '2019-01-02')], nextPage: null },
+    );
+    const search = new ExpandingSearch({ word });
+    await search.next();
+    expect(search.canAutoLoad).toBe(true);
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['a', 'b']);
+    expect(search.done).toBe(true);
+    expect(word.mock.calls.map(([page]) => page)).toEqual([1, 2]);
+  });
+
+  it('newest-first lists each group newest first; removed assets leave the list and the counts', async () => {
+    const search = new ExpandingSearch(
+      {
+        word: pages({ items: [asset('old', '1994-01-01'), asset('new', '1994-12-01')], nextPage: null }),
+        related: pages({ items: [asset('r-old', '1994-02-01'), asset('r-new', '1994-11-01')], nextPage: null }),
+      },
+      { descending: true },
+    );
+    await search.next();
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['new', 'old', 'r-new', 'r-old']);
+    search.remove(['old', 'r-new']);
+    expect(search.items.map(({ id }) => id)).toEqual(['new', 'r-old']);
+    expect(search.count('related')).toBe(1);
+  });
+});
+
+describe(orderBySection.name, () => {
+  it('keeps group order over date order', () => {
+    const sections: Record<string, 'word' | 'forms' | 'related'> = { a: 'related', b: 'word', c: 'forms' };
+    const list = [asset('a', '1990-01-01'), asset('b', '2000-01-01'), asset('c', '1995-01-01')];
+    expect(orderBySection(list, ({ id }) => sections[id]).map(({ id }) => id)).toEqual(['b', 'c', 'a']);
+  });
+});

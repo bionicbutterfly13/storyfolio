@@ -129,18 +129,36 @@ export const wholeWordRegex = (term: string) => {
   return new RegExp(`${start}${escapeRegex(folded)}${end}`, 'gu');
 };
 
+/**
+ * fork: search expand - the server's wordFormPattern: the term as a whole word or as the start of a longer word
+ * ("zest" in "zestful", "Zesty"); the mention covers the whole word. A hyphenated word stays one word ("zest-ed" and
+ * "X-ray" are not forms of "zest" and "ray").
+ */
+export const wordFormRegex = (term: string) => {
+  const folded = foldTerm(term);
+  const chars = [...folded];
+  const start = isAlphanumeric(chars[0]) ? WORD_START : '';
+  const end = isAlphanumeric(chars.at(-1)) ? String.raw`(?:[\p{L}\p{N}]+|${WORD_END})` : '';
+  return new RegExp(`${start}${escapeRegex(folded)}${end}`, 'gu');
+};
+
 /** Mentions of any of `terms` in `text`, as ranges into the original text, in order, overlaps merged. */
-export const findMentions = (text: string | null | undefined, terms: string[]): MentionRange[] => {
+export const findMentions = (
+  text: string | null | undefined,
+  terms: string[],
+  { wordForms = false }: { wordForms?: boolean } = {},
+): MentionRange[] => {
   if (!text || terms.length === 0) {
     return [];
   }
+  const regex = wordForms ? wordFormRegex : wholeWordRegex;
   const { folded, map } = foldText(text);
   const ranges: MentionRange[] = [];
   for (const term of terms) {
     if (!foldTerm(term).trim()) {
       continue;
     }
-    for (const match of folded.matchAll(wholeWordRegex(term))) {
+    for (const match of folded.matchAll(regex(term))) {
       if (match[0].length === 0) {
         continue;
       }

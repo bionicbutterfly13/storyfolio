@@ -37,13 +37,21 @@ export const groupByDay = <T extends DatedAsset>(assets: T[], descending = false
 
 export type MentionedItem<T> = { asset: T; text: string; mentions: MentionRange[]; firstMention: number };
 
-/** Mentions per asset in display order; `firstMention` is the global index of the asset's first mention. */
-export const collectMentions = <T>(assets: T[], getText: (asset: T) => string, terms: string[]) => {
+/**
+ * Mentions per asset in display order; `firstMention` is the global index of the asset's first mention.
+ * `wordForms` (fork: search expand) also counts words that start with a term ("zestful" for "zest").
+ */
+export const collectMentions = <T>(
+  assets: T[],
+  getText: (asset: T) => string,
+  terms: string[],
+  { wordForms = false }: { wordForms?: boolean } = {},
+) => {
   let total = 0;
   let pages = 0;
   const items: MentionedItem<T>[] = assets.map((asset) => {
     const text = getText(asset);
-    const mentions = findMentions(text, terms);
+    const mentions = findMentions(text, terms, { wordForms });
     const item = { asset, text, mentions, firstMention: total };
     total += mentions.length;
     if (mentions.length > 0) {

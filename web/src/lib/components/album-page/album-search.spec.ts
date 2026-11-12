@@ -7,6 +7,8 @@ import { init, register, waitLocale } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { JournalFilter, journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
+import { searchExpandManager } from '$lib/managers/search-expand-manager.svelte';
+// fork: search expand
 import { getAlbumSearchQuery, withAlbumSearchQuery } from '$lib/utils/album-search';
 import { renderWithTooltips } from '$tests/helpers';
 import { albumFactory } from '@test-data/factories/album-factory';
@@ -14,14 +16,15 @@ import { assetFactory } from '@test-data/factories/asset-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import AlbumPage from '../../../routes/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]/+page.svelte';
 
-const { searchAllText, location } = vi.hoisted(() => ({
+const { searchAllText, searchDescriptionSemantic, location } = vi.hoisted(() => ({
   searchAllText: vi.fn(),
+  searchDescriptionSemantic: vi.fn(),
   location: { href: 'http://localhost/albums/x' },
 }));
 
 vi.mock('@immich/sdk', async () => {
   const actual = await vi.importActual<typeof import('@immich/sdk')>('@immich/sdk');
-  return { ...actual, searchAllText };
+  return { ...actual, searchAllText, searchDescriptionSemantic };
 });
 vi.mock('$app/navigation', () => ({
   goto: vi.fn(),
@@ -99,6 +102,9 @@ afterAll(() => {
 beforeEach(() => {
   localStorage.clear();
   journalFilterManager.reload();
+  // the tests below 'album page search' cover the whole-word search (the earlier behaviour, still selectable)
+  localStorage.setItem('search-expand', 'exact');
+  searchExpandManager.reload();
 });
 
 afterEach(() => {
@@ -223,5 +229,115 @@ describe('album page search', () => {
     vi.mocked(goto).mockClear();
     await fireEvent.keyDown(searching.getByTestId('album-search-input'), { key: 'Escape' });
     expect((vi.mocked(goto).mock.calls[0][0] as URL).searchParams.has('q')).toBe(false);
+  });
+});
+
+// fork: search expand - an album search for zest used to match only the whole word
+describe('album page search, expanded (default)', () => {
+  // the end-of-list sentinel reports "on screen" at once, as a short list in a real browser does
+  class OnScreen {
+    constructor(private callback: IntersectionObserverCallback) {}
+    observe() {
+      queueMicrotask(() => this.callback([{ isIntersecting: true } as IntersectionObserverEntry], this as never));
+    }
+    disconnect() {}
+    unobserve() {}
+  }
+
+  beforeEach(() => {
+    localStorage.removeItem('search-expand');
+    searchExpandManager.reload();
+    vi.stubGlobal('IntersectionObserver', OnScreen);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const w1 = pageAsset('w1', '1994-07-26T08:00:00.000Z', 'We talked about zest.');
+  const w2 = pageAsset('w2', '1994-02-14T08:00:00.000Z', 'zest again');
+  const f1 = pageAsset('f1', '1994-03-01T08:00:00.000Z', 'a zestful remark');
+  const f2 = pageAsset('f2', '1994-01-05T08:00:00.000Z', 'Zesty, he said');
+  const r1 = pageAsset('r1', '1994-09-01T08:00:00.000Z', 'desire and longing');
+  const r2 = pageAsset('r2', '1994-01-02T08:00:00.000Z', 'the body, intimacy');
+
+  const serve = () => {
+    searchAllText.mockImplementation(({ allTextSearchDto }) =>
+      Promise.resolve(allTextSearchDto.wordForms ? result([w1, f1, f2]) : result([w2, w1])),
+    );
+    searchDescriptionSemantic.mockImplementation(({ descriptionSemanticSearchDto }) =>
+      Promise.resolve(
+        descriptionSemanticSearchDto.page === 1
+          ? result([r1, w1, f1, r2], '2')
+          : result([pageAsset('r3', '1994-05-05T08:00:00.000Z', 'later')]),
+      ),
+    );
+  };
+
+  it('CRITICAL: whole-word hits first, then word forms, then related by meaning, each labelled, scoped to the album', async () => {
+    serve();
+    const value = album();
+    const sut = renderAlbum(value, '?q=zest');
+
+    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(3), { timeout: 30_000 });
+    expect(sut.getAllByTestId('result-section-header').map((header) => header.dataset.section)).toEqual([
+      'word',
+      'forms',
+      'related',
+    ]);
+    expect(sut.getAllByTestId('result-section-header')[0]).toHaveTextContent('Exact word');
+    expect(sut.getAllByTestId('result-section-header')[1]).toHaveTextContent('Word forms');
+    expect(sut.getAllByTestId('result-section-header')[2]).toHaveTextContent('Related by meaning');
+    // each page once, in its first group; dates ascending within each group
+    expect(sut.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toEqual([
+      'w2',
+      'w1',
+      'f2',
+      'f1',
+      'r2',
+      'r1',
+    ]);
+
+    // every request is scoped to this album on the server
+    const [word, forms] = searchAllText.mock.calls.map(([{ allTextSearchDto }]) => allTextSearchDto);
+    expect(word).toMatchObject({ query: 'zest', albumIds: [value.id], pageTextOnly: true });
+    expect(word).not.toHaveProperty('wordForms');
+    expect(forms).toMatchObject({ query: 'zest', albumIds: [value.id], pageTextOnly: true, wordForms: true });
+    expect(searchDescriptionSemantic.mock.calls[0][0].descriptionSemanticSearchDto).toEqual({
+      query: 'zest',
+      albumIds: [value.id],
+      withExif: true,
+      page: 1,
+      size: 20,
+    });
+
+    // word forms are highlighted as mentions too
+    expect([...sut.container.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(
+      expect.arrayContaining(['zest', 'zestful', 'Zesty']),
+    );
+
+    // more related pages only on request
+    expect(searchDescriptionSemantic).toHaveBeenCalledOnce();
+    await fireEvent.click(sut.getByTestId('more-related'));
+    await waitFor(() => expect(searchDescriptionSemantic).toHaveBeenCalledTimes(2));
+    expect(searchDescriptionSemantic.mock.calls[1][0].descriptionSemanticSearchDto.page).toBe(2);
+    await waitFor(() => expect(sut.getAllByTestId('dated-result')).toHaveLength(7));
+  });
+
+  it('"Exact words only" goes back to the whole-word search with no groups', async () => {
+    serve();
+    const sut = renderAlbum(album(), '?q=zest');
+    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(3), { timeout: 30_000 });
+
+    searchAllText.mockClear();
+    searchDescriptionSemantic.mockClear();
+    await fireEvent.click(sut.getByTestId('search-expand-toggle'));
+    flushSync();
+    await waitFor(() => expect(sut.getAllByTestId('dated-result')).toHaveLength(2));
+    expect(sut.queryAllByTestId('result-section-header')).toHaveLength(0);
+    expect(searchAllText).toHaveBeenCalledOnce();
+    expect(searchAllText.mock.calls[0][0].allTextSearchDto).not.toHaveProperty('wordForms');
+    expect(searchDescriptionSemantic).not.toHaveBeenCalled();
+    expect(localStorage.getItem('search-expand')).toBe('exact');
   });
 });

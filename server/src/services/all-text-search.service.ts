@@ -59,6 +59,7 @@ export class AllTextSearchService extends BaseService {
               entryDate: parseDateQuery(dto.query) ?? undefined, // fork: entry dates
               entryDateMinConfidence: ENTRY_DATE_MIN_CONFIDENCE, // fork: entry dates
               pageTextOnly: dto.pageTextOnly, // fork: album search
+              wordForms: dto.wordForms, // fork: search expand
               albumDefaultVisibility, // fork: album search
               query,
               userIds,

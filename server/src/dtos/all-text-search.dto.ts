@@ -31,6 +31,14 @@ export const AllTextSearchSchema = BaseSearchSchema.omit({ trashedBefore: true, 
         'Match only page text (description and OCR), with the same word rules. With albumIds and no visibility, ' +
           'results follow the album grid: timeline and archived assets.',
       ),
+    // fork: search expand
+    wordForms: z
+      .boolean()
+      .optional()
+      .describe(
+        'Also match words that start with each term (zest matches zestful, zesty, zestfulness). The word must start ' +
+          'where the term starts, and a hyphenated word stays one word. Off: whole words only.',
+      ),
   })
   .meta({ id: 'AllTextSearchDto' });
 

@@ -2383,6 +2383,8 @@ export type AllTextSearchDto = {
     withExif?: boolean;
     /** Include stacked assets */
     withStacked?: boolean;
+    /** Also match words that start with each term (zest matches zestful, zesty, zestfulness). The word must start where the term starts, and a hyphenated word stays one word. Off: whole words only. */
+    wordForms?: boolean;
 };
 export type SearchFacetCountResponseDto = {
     /** Number of assets with this facet value */
@@ -2479,6 +2481,8 @@ export type DescriptionSemanticSearchDto = {
     /** Filter by update date (before) */
     updatedBefore?: string;
     visibility?: AssetVisibility;
+    /** Include EXIF data (the page text) in response */
+    withExif?: boolean;
 };
 export type EntryDateSearchDto = {
     /** Date (YYYY-MM-DD) */

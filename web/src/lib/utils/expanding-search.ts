@@ -1,0 +1,133 @@
+// fork: search expand - a text search that, after its whole-word matches, adds the pages whose words only start
+// with a search term (zest -> zestful, zesty) and then the pages closest in meaning (page-text embeddings). Each asset
+// is listed once, in the first group that found it; the groups follow each other and each is in date order.
+import type { AssetResponseDto } from '@immich/sdk';
+import { groupByDay } from '$lib/utils/dated-results.svelte';
+
+export type ResultSection = 'word' | 'forms' | 'related';
+
+/** Display order of the groups. */
+export const RESULT_SECTIONS: readonly ResultSection[] = ['word', 'forms', 'related'];
+
+/** How many related-by-meaning pages one load adds (the first batch loads on its own, later ones on request). */
+export const RELATED_PAGE_SIZE = 20;
+
+export type SearchPage = { items: AssetResponseDto[]; nextPage: string | null };
+
+/** One page of a group's results; `page` starts at 1. A missing fetcher skips that group. */
+export type SectionFetchers = {
+  word: (page: number) => Promise<SearchPage>;
+  forms?: (page: number) => Promise<SearchPage>;
+  related?: (page: number) => Promise<SearchPage>;
+};
+
+type Sectioned = { id: string; localDateTime: string; fileCreatedAt?: string; originalFileName?: string };
+
+/** Assets in display order: group by group, each group by date (oldest first unless `descending`). */
+export const orderBySection = <T extends Sectioned>(
+  assets: T[],
+  sectionOf: (asset: T) => ResultSection | undefined,
+  descending = false,
+): T[] =>
+  RESULT_SECTIONS.flatMap((section) =>
+    groupByDay(
+      assets.filter((asset) => (sectionOf(asset) ?? 'word') === section),
+      descending,
+    ).flatMap((group) => group.items),
+  );
+
+// A load that adds nothing new (e.g. a word-forms page that only repeats whole-word matches) moves on by itself,
+// so the list never waits on a scroll that cannot happen; this caps the requests one load may make.
+const MAX_REQUESTS_PER_LOAD = 10;
+
+export class ExpandingSearch {
+  readonly #stages: ResultSection[];
+  readonly #fetchers: SectionFetchers;
+  readonly #descending: boolean;
+  #stage = 0;
+  #page = 1;
+  #items: AssetResponseDto[] = [];
+  #relatedBatches = 0;
+  readonly #sections = new Map<string, ResultSection>();
+
+  constructor(fetchers: SectionFetchers, { descending = false }: { descending?: boolean } = {}) {
+    this.#fetchers = fetchers;
+    this.#descending = descending;
+    this.#stages = RESULT_SECTIONS.filter((section) => section === 'word' || fetchers[section] !== undefined);
+  }
+
+  /** Every group is exhausted. */
+  get done() {
+    return this.#stage >= this.#stages.length;
+  }
+
+  /** The group the next load reads from, or undefined when done. */
+  get stage(): ResultSection | undefined {
+    return this.#stages[this.#stage];
+  }
+
+  /**
+   * Whether scrolling to the end may load more. Related pages are a ranked list without an end that matters: the
+   * first batch comes on its own, more only through an explicit request (a "more related pages" button calling next).
+   */
+  get canAutoLoad() {
+    return !this.done && !(this.stage === 'related' && this.#relatedBatches > 0);
+  }
+
+  /** All results so far in display order. */
+  get items(): AssetResponseDto[] {
+    return orderBySection(this.#items, (asset) => this.#sections.get(asset.id), this.#descending);
+  }
+
+  sectionOf = (asset: { id: string }): ResultSection | undefined => this.#sections.get(asset.id);
+
+  count(section: ResultSection) {
+    let total = 0;
+    for (const value of this.#sections.values()) {
+      if (value === section) {
+        total++;
+      }
+    }
+    return total;
+  }
+
+  /** Drop assets (deleted, archived) from the results. */
+  remove(ids: Iterable<string>) {
+    const gone = new Set(ids);
+    this.#items = this.#items.filter((asset) => !gone.has(asset.id));
+    for (const id of gone) {
+      this.#sections.delete(id);
+    }
+  }
+
+  /** Load the next page of the current group; returns how many new assets it added. */
+  async next(): Promise<number> {
+    let added = 0;
+    for (let request = 0; request < MAX_REQUESTS_PER_LOAD && !this.done; request++) {
+      const section = this.#stages[this.#stage];
+      const { items, nextPage } = await this.#fetchers[section]!(this.#page);
+      if (section === 'related') {
+        this.#relatedBatches++;
+      }
+      if (nextPage && items.length > 0) {
+        this.#page++;
+      } else {
+        this.#stage++;
+        this.#page = 1;
+      }
+      for (const asset of items) {
+        if (this.#sections.has(asset.id)) {
+          continue;
+        }
+        this.#sections.set(asset.id, section);
+        this.#items.push(asset);
+        added++;
+      }
+      // related pages: one batch per load, even if it repeated what the other groups already list
+      if (added > 0 || section === 'related') {
+        break;
+      }
+    }
+    return added;
+  }
+}

@@ -12,6 +12,27 @@ import {
 const found = (text: string, ...terms: string[]) =>
   findMentions(text, terms).map(({ start, end }) => text.slice(start, end));
 
+// fork: search expand
+const foundForms = (text: string, ...terms: string[]) =>
+  findMentions(text, terms, { wordForms: true }).map(({ start, end }) => text.slice(start, end));
+
+describe('findMentions with word forms (server wordFormPattern)', () => {
+  it('marks the whole longer word, and the word itself', () => {
+    expect(foundForms('Zest, zestful talk, a Zesty dress, Zestfulness.', 'zest')).toEqual([
+      'Zest',
+      'zestful',
+      'Zesty',
+      'Zestfulness',
+    ]);
+    expect(found('Zest, zestful talk', 'zest')).toEqual(['Zest']);
+  });
+
+  it('never starts inside a word and keeps hyphenated words whole', () => {
+    expect(foundForms('a lemonzest jacket, the zest-ed class, an X-rex', 'zest', 'rex')).toEqual([]);
+    expect(foundForms('zestful-ity', 'zest')).toEqual(['zestful']);
+  });
+});
+
 describe('findMentions (same word rule as the server all-text matcher)', () => {
   it('never matches inside a hyphenated word', () => {
     expect(found('had a chest X-rex today', 'rex')).toEqual([]);

@@ -2,14 +2,20 @@
   // fork: album search - this album's page-text matches as the dated list (page text on the right, mention counter
   // with previous/next). The server scopes the search to the album; the hidden GalleryViewer provides the asset viewer
   // for these results, as on the search page and the tag page.
+  // fork: search expand - with the expanded search on (default) the list has three labelled groups: whole-word
+  // matches, word forms (zest -> zestful, zesty), then the pages closest in meaning; each group in date order. The
+  // viewer arrows follow the list as shown.
   import DatedResults from '$lib/components/dated-results/DatedResults.svelte';
+  import SearchExpandToggle from '$lib/components/dated-results/SearchExpandToggle.svelte';
   import GalleryViewer from '$lib/components/shared-components/gallery-viewer/GalleryViewer.svelte';
   import { assetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
+  import { searchExpandManager } from '$lib/managers/search-expand-manager.svelte';
   import type { Viewport } from '$lib/managers/timeline-manager/types';
-  import { searchAlbumPageText } from '$lib/utils/album-search';
+  import { albumSearchFetchers } from '$lib/utils/album-search';
   import { navigateToAsset } from '$lib/utils/asset-utils';
+  import { ExpandingSearch } from '$lib/utils/expanding-search';
   import { handleError } from '$lib/utils/handle-error';
   import { queryTerms } from '$lib/utils/mentions';
   import { AssetOrder, type AssetResponseDto } from '@immich/sdk';
@@ -28,40 +34,46 @@
   let { albumId, query, order, stickyClass = 'top-0' }: Props = $props();
 
   let assets = $state<AssetResponseDto[]>([]);
-  let nextPage = $state(1);
   let isLoading = $state(false);
   let loaded = $state(false);
-  let request = 0;
+  let canLoadMoreRelated = $state(false);
+  // the search of the current query; a newer one replaces it, and a reply for the old one is dropped
+  let search: ExpandingSearch | undefined;
   const viewport: Viewport = $state({ width: 0, height: 0 });
 
-  const loadPage = async (reset: boolean) => {
+  /** `related`: the "more related pages" button; otherwise a scroll to the end (never loads past the first batch). */
+  const load = async (reset: boolean, { related = false } = {}) => {
     if (reset) {
+      search = new ExpandingSearch(
+        albumSearchFetchers(albumId, query, {
+          order,
+          journal: journalFilterManager.filter,
+          expanded: searchExpandManager.expanded,
+        }),
+        { descending: order === AssetOrder.Desc },
+      );
       assets = [];
-      nextPage = 1;
       loaded = false;
-    } else if (!nextPage || isLoading) {
+      canLoadMoreRelated = false;
+    } else if (!search || isLoading || (related ? search.stage !== 'related' : !search.canAutoLoad)) {
       return;
     }
-    const current = ++request;
+    const current = search;
     isLoading = true;
     try {
-      const { assets: result } = await searchAlbumPageText(albumId, query, {
-        page: nextPage,
-        order,
-        journal: journalFilterManager.filter,
-      });
-      if (current !== request) {
+      await current.next();
+      if (current !== search) {
         return;
       }
-      assets.push(...result.items);
-      nextPage = Number(result.nextPage) || 0;
+      assets = current.items;
+      canLoadMoreRelated = current.stage === 'related' && !current.canAutoLoad;
       loaded = true;
     } catch (error) {
-      if (current === request) {
+      if (current === search) {
         handleError(error, $t('loading_search_results_failed'));
       }
     } finally {
-      if (current === request) {
+      if (current === search) {
         isLoading = false;
       }
     }
@@ -72,23 +84,31 @@
     void query;
     void order;
     void journalFilterManager.filter;
-    untrack(() => void loadPage(true));
+    void searchExpandManager.mode;
+    untrack(() => void load(true));
   });
 
   const terms = $derived(queryTerms(query));
+  const sectionOf = (asset: AssetResponseDto) => search?.sectionOf(asset);
 </script>
 
 <div class="pt-2" data-testid="album-search-results">
+  <div class="mb-2 flex justify-center">
+    <SearchExpandToggle />
+  </div>
   {#if assets.length > 0}
     <DatedResults
       {assets}
       {terms}
-      queryKey={`album:${albumId}|${query}|${journalFilterManager.filter}`}
+      queryKey={`album:${albumId}|${query}|${journalFilterManager.filter}|${searchExpandManager.mode}`}
       descending={order === AssetOrder.Desc}
       keys={!assetViewerManager.isViewing}
       {stickyClass}
+      sectionOf={searchExpandManager.expanded ? sectionOf : undefined}
+      wordForms={searchExpandManager.expanded}
       onOpen={(asset) => void navigateToAsset(asset)}
-      onEndReached={() => void loadPage(false)}
+      onEndReached={() => void load(false)}
+      onMoreRelated={canLoadMoreRelated ? () => void load(false, { related: true }) : undefined}
     />
   {:else if loaded && !isLoading}
     <div

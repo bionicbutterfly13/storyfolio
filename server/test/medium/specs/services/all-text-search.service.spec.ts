@@ -693,6 +693,36 @@ describe(AllTextSearchService.name, { timeout: 120_000 }, () => {
       await ctx.newAlbumUser({ albumId: shared.id, userId: user.id, role: AlbumUserRole.Viewer });
       expect(ids(await sut.search(auth, albumDto('juniper', shared.id)))).toEqual([theirs.id]);
     });
+    // fork: search expand - an album search for zest: word forms are a separate, opt-in match
+    it('matches word forms only with wordForms: longer words that start with the term, inside the album', async () => {
+      const { sut, ctx, auth, newAsset, user } = await fixture();
+      const make = async (description: string) => {
+        const asset = await newAsset();
+        await ctx.newExif({ assetId: asset.id, description });
+        return asset;
+      };
+      const whole = await make('we talked about zest and money');
+      const zestful = await make('a zestful remark at dinner');
+      const zesty = await make('she said it was Zesty');
+      const zestfulness = await make('Zestfulness, again');
+      const ocr = await newAsset();
+      await ctx.database.insertInto('ocr_search').values({ assetId: ocr.id, text: 'ZESTS SEPARATED' }).execute();
+      const lemonzest = await make('a lemonzest jacket');
+      const hyphen = await make('the zest-ed class was cancelled');
+      const outside = await make('another zestful remark');
+      const inAlbum = [whole, zestful, zesty, zestfulness, ocr, lemonzest, hyphen];
+      const { album } = await ctx.newAlbum(
+        { ownerId: user.id, albumName: 'Words' },
+        inAlbum.map(({ id }) => id),
+      );
+
+      expect(ids(await sut.search(auth, albumDto('zest', album.id)))).toEqual([whole.id]);
+      expect(ids(await sut.search(auth, albumDto('zest', album.id, { wordForms: true }))).toSorted()).toEqual(
+        [whole.id, zestful.id, zesty.id, zestfulness.id, ocr.id].toSorted(),
+      );
+      // the album scope still holds, and the global search finds the outside page too
+      expect(ids(await sut.search(auth, dto('zest', { wordForms: true })))).toContain(outside.id);
+    });
   });
 
   describe('hidden gallery (vault)', () => {

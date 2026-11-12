@@ -52,6 +52,7 @@
   import JournalFilterSwitch from '$lib/components/journal-filter/JournalFilterSwitch.svelte'; // fork: journal filter
   import EntryDateSearchLink from '$lib/components/entry-dates/EntryDateSearchLink.svelte'; // fork: entry dates
   import {
+    allTextFetchers, // fork: search expand
     getResultsDateOrder, // fork: chrono arrows
     isDateOrderedSearch,
     SearchPageLoader,
@@ -63,6 +64,10 @@
   import { resultsViewManager } from '$lib/managers/results-view-manager.svelte';
   import { navigateToAsset } from '$lib/utils/asset-utils';
   import { mentionTermsForSearch } from '$lib/utils/mentions';
+  // fork: search expand
+  import SearchExpandToggle from '$lib/components/dated-results/SearchExpandToggle.svelte';
+  import { searchExpandManager } from '$lib/managers/search-expand-manager.svelte';
+  import { ExpandingSearch } from '$lib/utils/expanding-search';
   import { mdiViewAgendaOutline, mdiViewGridOutline } from '@mdi/js';
   import { onMount, tick, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
@@ -105,6 +110,8 @@
     terms;
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     journalFilterManager.filter;
+    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+    searchExpandManager.mode; // fork: search expand
     untrack(() => handlePromiseError(onSearchQueryUpdate()));
   });
 
@@ -140,6 +147,7 @@
 
   const onAssetDelete = (assetIds: string[]) => {
     const assetIdSet = new Set(assetIds);
+    expandingSearch?.remove(assetIds); // fork: search expand
     searchResultAssets = searchResultAssets.filter((asset: AssetResponseDto) => !assetIdSet.has(asset.id));
   };
 
@@ -156,12 +164,55 @@
     nextPage = 1;
     searchResultAssets = [];
     searchResultAlbums = [];
+    expandingSearch = undefined; // fork: search expand
+    canLoadMoreRelated = false;
     await loadNextPage(true);
   }
+
+  // fork: search expand - an all-text search lists whole-word matches, then word forms, then related pages (labelled
+  // groups, each by date) unless the user chose exact words only
+  let expandingSearch: ExpandingSearch | undefined;
+  let canLoadMoreRelated = $state(false);
+  let expandedAllText = $derived(terms.allText !== undefined && searchExpandManager.expanded);
+  const sectionOf = (asset: AssetResponseDto) => expandingSearch?.sectionOf(asset);
+
+  const loadExpanded = async ({ related = false } = {}) => {
+    if (!expandingSearch) {
+      expandingSearch = new ExpandingSearch(
+        allTextFetchers(
+          { withExif: true, ...terms },
+          { smartSearchEnabled, order: searchOrderManager.order, journal: journalFilterManager.filter },
+        ),
+        { descending: searchOrderManager.order === AssetOrder.Desc },
+      );
+    } else if (related ? expandingSearch.stage !== 'related' : !expandingSearch.canAutoLoad) {
+      nextPage = 0;
+      return;
+    }
+    const current = expandingSearch;
+    isLoading = true;
+    const outcome = await searchPageLoader.run(
+      () => current.next(),
+      () => {
+        searchResultAssets = current.items;
+        nextPage = current.canAutoLoad ? 1 : 0;
+        canLoadMoreRelated = current.stage === 'related' && !current.canAutoLoad;
+      },
+      $t('loading_search_results_failed'),
+    );
+    if (outcome !== 'stale') {
+      isLoading = false;
+    }
+  };
 
   // eslint-disable-next-line svelte/valid-prop-names-in-kit-pages
   export const loadNextPage = async (force?: boolean) => {
     if (!nextPage || (isLoading && !force)) {
+      return;
+    }
+    // fork: search expand
+    if (expandedAllText) {
+      await loadExpanded();
       return;
     }
     isLoading = true;
@@ -340,6 +391,10 @@
     <!-- fork: all text - date order for text-match results; fork: journal filter switch beside it -->
     <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
       <JournalFilterSwitch showLabel />
+      <!-- fork: search expand -->
+      {#if terms.allText !== undefined}
+        <SearchExpandToggle />
+      {/if}
       <EntryDateSearchLink query={terms.allText ?? terms.description ?? terms.query} />
       {#if dateOrdered}
         <Button
@@ -387,8 +442,11 @@
           descending={dateOrdered && searchOrderManager.order === AssetOrder.Desc}
           keys={!assetViewerManager.isViewing}
           stickyClass="top-18"
+          sectionOf={expandedAllText ? sectionOf : undefined}
+          wordForms={expandedAllText}
           onOpen={(asset) => void navigateToAsset(asset)}
           onEndReached={() => void loadNextPage()}
+          onMoreRelated={expandedAllText && canLoadMoreRelated ? () => void loadExpanded({ related: true }) : undefined}
         />
       {/if}
       <div class:hidden={datedView}>

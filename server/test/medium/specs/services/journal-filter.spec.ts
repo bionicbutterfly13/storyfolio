@@ -6,6 +6,7 @@ import { JournalFilter } from 'src/dtos/journal-filter.dto.js';
 import { MetadataSearchDto } from 'src/dtos/search.dto.js';
 import { AssetOrder, AssetStatus, AssetVisibility, SystemMetadataKey } from 'src/enum.js';
 import { AccessRepository } from 'src/repositories/access.repository.js';
+import { AlbumRepository } from 'src/repositories/album.repository.js'; // fork: search expand
 import { AssetRepository } from 'src/repositories/asset.repository.js';
 import { DatabaseRepository } from 'src/repositories/database.repository.js';
 import { DescriptionSearchRepository } from 'src/repositories/description-search.repository.js';
@@ -420,6 +421,59 @@ describe('journal filter', { timeout: 120_000 }, () => {
       await expect(search()).resolves.toEqual(lib.all.toSorted());
       await expect(search(JournalFilter.Only)).resolves.toEqual(lib.journals.toSorted());
       await expect(search(JournalFilter.Exclude)).resolves.toEqual(lib.photos.toSorted());
+    });
+
+    // fork: search expand - the album search's "related by meaning" group
+    it('page-text search scoped to an album ranks only its pages and returns their page text', async () => {
+      const medium = newMediumService(SearchService, {
+        database: defaultDatabase,
+        real: [...real, AlbumRepository],
+        mock: [LoggingRepository, MachineLearningRepository, SystemMetadataRepository],
+      });
+      const { sut, ctx } = medium;
+      const descriptions = new DescriptionSearchRepository(defaultDatabase);
+      const textEmbedding = { embed: vi.fn() };
+      Object.assign(sut, { descriptionSearchRepository: descriptions, textEmbeddingRepository: textEmbedding });
+      const lib = await library(ctx);
+      for (const [index, id] of lib.all.entries()) {
+        await descriptions.upsert(id, unitVector(768, index));
+      }
+      const config = structuredClone(defaults);
+      config.machineLearning.textEmbedding.enabled = true;
+      vi.spyOn(sut, 'getConfig').mockResolvedValue(config);
+      ctx
+        .getMock(SystemMetadataRepository)
+        .get.mockImplementation(
+          (key) =>
+            Promise.resolve(
+              key === SystemMetadataKey.DescriptionEmbeddingModel ? { modelId: 'stub', dimension: 768 } : null,
+            ) as never,
+        );
+      // the query sits on journal2 (index 3), which is NOT in the album; next closest in the album: photo2 (index 2)
+      textEmbedding.embed.mockResolvedValue(
+        JSON.stringify(Array.from({ length: 768 }, (_, i) => (i === 3 ? 1 : i === 2 ? 0.5 : 0))),
+      );
+      const { album } = await ctx.newAlbum({ ownerId: lib.user.id, albumName: '1994' }, [
+        lib.journal1.id,
+        lib.photo2.id,
+        lib.journal3.id,
+      ]);
+
+      const global = await sut.searchDescriptionSemantic(lib.auth, { query: 'page', size: 100 });
+      expect(ids(global)[0]).toBe(lib.journal2.id);
+
+      const scoped = await sut.searchDescriptionSemantic(lib.auth, {
+        query: 'page',
+        size: 100,
+        albumIds: [album.id],
+        withExif: true,
+      });
+      expect(ids(scoped)[0]).toBe(lib.photo2.id);
+      expect(ids(scoped).toSorted()).toEqual([lib.journal1.id, lib.photo2.id, lib.journal3.id].toSorted());
+      expect(scoped.assets.items[0].exifInfo?.description).toBe('photo2 marker');
+      // without withExif the page text is not sent (the earlier response)
+      const plain = await sut.searchDescriptionSemantic(lib.auth, { query: 'page', size: 100, albumIds: [album.id] });
+      expect(plain.assets.items[0].exifInfo).toBeUndefined();
     });
   });
 });

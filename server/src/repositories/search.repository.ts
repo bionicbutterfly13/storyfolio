@@ -741,6 +741,7 @@ export class SearchRepository {
       entryDate?: { month: number; day: number; year?: number }; // fork: entry dates
       entryDateMinConfidence?: number; // fork: entry dates
       pageTextOnly?: boolean; // fork: album search - description and OCR only
+      wordForms?: boolean; // fork: search expand - terms also match words that start with them
       albumDefaultVisibility?: boolean; // fork: album search - timeline + archive, as the album grid shows
     },
   ) {
@@ -751,6 +752,7 @@ export class SearchRepository {
       entryDate,
       entryDateMinConfidence = 0.5,
       pageTextOnly,
+      wordForms,
       albumDefaultVisibility,
       ...rest
     } = options;
@@ -788,7 +790,11 @@ export class SearchRepository {
       .where((eb) => {
         const text = eb.and(
           groups.map((group) =>
-            eb.or(group.map((term) => allTextTermPredicate(term, { viewingUserId, mediaLocation, pageTextOnly }))),
+            eb.or(
+              group.map((term) =>
+                allTextTermPredicate(term, { viewingUserId, mediaLocation, pageTextOnly, wordForms }),
+              ),
+            ),
           ),
         );
         // fork: entry dates - a query that is a date also finds pages with that entry date

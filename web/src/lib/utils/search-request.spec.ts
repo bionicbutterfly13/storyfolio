@@ -2,7 +2,13 @@
 import { AssetOrder, searchAllText, searchAssets, searchDescriptionSemantic, searchSmart } from '@immich/sdk';
 import { JournalFilter } from '$lib/managers/journal-filter-manager.svelte';
 import { handleError } from '$lib/utils/handle-error';
-import { isDateOrderedSearch, runSearch, SearchPageLoader, type SearchResult } from '$lib/utils/search-request';
+import {
+  allTextFetchers,
+  isDateOrderedSearch,
+  runSearch,
+  SearchPageLoader,
+  type SearchResult,
+} from '$lib/utils/search-request';
 
 vi.mock('@immich/sdk', async () => {
   const sdk = await vi.importActual<typeof import('@immich/sdk')>('@immich/sdk');
@@ -28,6 +34,23 @@ const calls = () => ({
 
 describe('runSearch', () => {
   beforeEach(() => vi.clearAllMocks());
+
+  // fork: search expand - the global all-text search adds word forms and related pages with the same filters
+  it('expanded all-text: whole words, then word forms, then related by meaning, same filters', async () => {
+    const fetchers = allTextFetchers(
+      { allText: 'zest', city: 'Boston', withExif: true },
+      { ...context, journal: JournalFilter.Only },
+    );
+    await fetchers.word(1);
+    await fetchers.forms!(2);
+    await fetchers.related!(1);
+    const base = { visibility: 'timeline', city: 'Boston', withExif: true, query: 'zest', journal: JournalFilter.Only };
+    expect(calls().allText).toEqual([
+      [{ allTextSearchDto: { ...base, order: 'asc', page: 1 } }],
+      [{ allTextSearchDto: { ...base, order: 'asc', page: 2, wordForms: true } }],
+    ]);
+    expect(calls().pageText).toEqual([[{ descriptionSemanticSearchDto: { ...base, page: 1, size: 20 } }]]);
+  });
 
   it('sends all text to the all-text endpoint, oldest first', async () => {
     await runSearch({ allText: 'river mother', city: 'Boston', page: 1 }, context);

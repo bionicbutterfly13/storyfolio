@@ -1,7 +1,10 @@
 // fork: album search - page-text search scoped to one album. The album filter is applied by the server
 // (albumIds on POST /search/all-text), never by filtering a global result page here.
-import { AssetOrder, searchAllText } from '@immich/sdk';
+import { AssetOrder, type AssetResponseDto, searchAllText, searchDescriptionSemantic } from '@immich/sdk';
 import { type JournalFilter, journalParams } from '$lib/managers/journal-filter-manager.svelte';
+import { RELATED_PAGE_SIZE, type SectionFetchers } from '$lib/utils/expanding-search';
+
+// fork: search expand
 
 /** URL parameter of the album page's search, e.g. /albums/<id>?q=Rex */
 export const ALBUM_SEARCH_PARAM = 'q';
@@ -25,7 +28,14 @@ export const withAlbumSearchQuery = (url: URL, query: string) => {
   return next;
 };
 
-type AlbumSearchOptions = { page: number; order?: AssetOrder; journal: JournalFilter; size?: number };
+type AlbumSearchOptions = {
+  page: number;
+  order?: AssetOrder;
+  journal: JournalFilter;
+  size?: number;
+  /** fork: search expand - words that start with a term too (zest -> zestful) */
+  wordForms?: boolean;
+};
 
 /**
  * One page of the album's page-text matches (description and OCR, whole-word rules of the all-text search).
@@ -34,7 +44,7 @@ type AlbumSearchOptions = { page: number; order?: AssetOrder; journal: JournalFi
 export const searchAlbumPageText = (
   albumId: string,
   query: string,
-  { page, order = AssetOrder.Asc, journal, size = ALBUM_SEARCH_PAGE_SIZE }: AlbumSearchOptions,
+  { page, order = AssetOrder.Asc, journal, size = ALBUM_SEARCH_PAGE_SIZE, wordForms }: AlbumSearchOptions,
 ) =>
   searchAllText({
     allTextSearchDto: {
@@ -45,6 +55,42 @@ export const searchAlbumPageText = (
       order,
       page,
       size,
+      ...(wordForms && { wordForms: true }),
       ...journalParams(journal),
     },
   });
+
+/** fork: search expand - one page of this album's pages ranked by meaning (page-text embeddings). */
+export const searchAlbumRelated = (albumId: string, query: string, { page, journal }: AlbumSearchOptions) =>
+  searchDescriptionSemantic({
+    descriptionSemanticSearchDto: {
+      query,
+      albumIds: [albumId],
+      withExif: true,
+      page,
+      size: RELATED_PAGE_SIZE,
+      ...journalParams(journal),
+    },
+  });
+
+/**
+ * fork: search expand - the album search as groups: whole words, then (expanded) word forms and related pages.
+ * `expanded` false is the earlier search: whole words only.
+ */
+export const albumSearchFetchers = (
+  albumId: string,
+  query: string,
+  { order, journal, expanded }: { order: AssetOrder; journal: JournalFilter; expanded: boolean },
+): SectionFetchers => {
+  const pageOf = async (request: Promise<{ assets: { items: AssetResponseDto[]; nextPage: string | null } }>) => {
+    const { assets } = await request;
+    return { items: assets.items, nextPage: assets.nextPage };
+  };
+  return {
+    word: (page) => pageOf(searchAlbumPageText(albumId, query, { page, order, journal })),
+    ...(expanded && {
+      forms: (page: number) => pageOf(searchAlbumPageText(albumId, query, { page, order, journal, wordForms: true })),
+      related: (page: number) => pageOf(searchAlbumRelated(albumId, query, { page, journal })),
+    }),
+  };
+};

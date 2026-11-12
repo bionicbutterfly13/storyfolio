@@ -135,6 +135,18 @@ export const wholeWordPattern = (term: string) => {
 };
 
 /**
+ * fork: search expand - like wholeWordPattern, but the term may also be the start of a longer word: "zest" matches
+ * "zest", "zestful", "zesty" and "Zestfulness". The word must still start where the term starts, and a hyphenated word is
+ * still one word ("zest" does not match "zest-ed", "ray" does not match "X-ray").
+ */
+export const wordFormPattern = (term: string) => {
+  const chars = [...term];
+  const start = isAlphanumeric(chars[0]) ? WORD_START : '';
+  const end = isAlphanumeric(chars.at(-1)) ? `([[:alnum:]]|${WORD_END})` : '';
+  return `${start}${escapeRegexPattern(term)}${end}`;
+};
+
+/**
  * Regex matching the storage root of an upload/library original (`<media location>/upload/<user>/` or
  * `<media location>/library/<user or storage label>/`), so generic words like "upload" or a user's UUID do not
  * match every asset. Paths outside the media location (external libraries) are left whole.
@@ -159,18 +171,22 @@ export const allTextTermPredicate = (
     viewingUserId,
     mediaLocation,
     pageTextOnly = false,
+    wordForms = false,
   }: {
     viewingUserId: string;
     mediaLocation: string;
     /** fork: album search - match only the page text (description and OCR), same word rules */
     pageTextOnly?: boolean;
+    /** fork: search expand - a term also matches words that start with it (wordFormPattern) */
+    wordForms?: boolean;
   },
 ): Expression<SqlBool> => {
   const eb = expressionBuilder<DB, 'asset'>();
+  const pattern = wordForms ? wordFormPattern : wholeWordPattern;
   // The cheap ILIKE rules out most rows before the word-boundary regex runs; it can never drop a regex match,
   // because a whole-word match contains the term.
   const matcher = (value: string) => (text: Expression<string>) =>
-    sql<boolean>`(${text} ilike ${`%${escapeLikePattern(value)}%`} and ${text} ~* ${wholeWordPattern(value)})`;
+    sql<boolean>`(${text} ilike ${`%${escapeLikePattern(value)}%`} and ${text} ~* ${pattern(value)})`;
 
   const normalizedTerm = normalizeAbbreviations(term);
   const freeTextMatch = matcher(normalizedTerm);

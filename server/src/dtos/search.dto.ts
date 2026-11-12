@@ -411,6 +411,7 @@ export const DescriptionSemanticSearchSchema = BaseSearchSchema.extend({
   query: z.string().min(1).describe('Natural language search query for page descriptions'),
   size: z.int().min(1).max(1000).default(100).describe('Number of results to return'),
   page: z.int().min(1).optional().describe('Page number'),
+  withExif: z.boolean().optional().describe('Include EXIF data (the page text) in response'), // fork: search expand
 }).meta({ id: 'DescriptionSemanticSearchDto' });
 export class DescriptionSemanticSearchDto extends createZodDto(DescriptionSemanticSearchSchema) {}
 export class SearchPlacesDto extends createZodDto(SearchPlacesSchema) {}

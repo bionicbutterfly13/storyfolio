@@ -21461,6 +21461,10 @@
           "withStacked": {
             "description": "Include stacked assets",
             "type": "boolean"
+          },
+          "wordForms": {
+            "description": "Also match words that start with each term (zest matches zestful, zesty, zestfulness). The word must start where the term starts, and a hyphenated word stays one word. Off: whole words only.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -24398,6 +24402,10 @@
               }
             ],
             "x-immich-state": "Deprecated"
+          },
+          "withExif": {
+            "description": "Include EXIF data (the page text) in response",
+            "type": "boolean"
           }
         },
         "required": [

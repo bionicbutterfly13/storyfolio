@@ -6,6 +6,7 @@
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
   import { collectMentions, groupByDay, journalDay, MentionCursor } from '$lib/utils/dated-results.svelte';
+  import { RESULT_SECTIONS, type ResultSection } from '$lib/utils/expanding-search'; // fork: search expand
   import { getNarrativeSummary, type SummaryLine } from '$lib/utils/narrative-summary';
   import { AssetMediaSize, type AssetResponseDto } from '@immich/sdk';
   import { Button } from '@immich/ui';
@@ -26,6 +27,12 @@
     stickyClass?: string;
     onOpen: (asset: AssetResponseDto) => void;
     onEndReached?: () => void;
+    /** fork: search expand - the result group of each asset; given, the list shows labelled groups in order */
+    sectionOf?: (asset: AssetResponseDto) => ResultSection | undefined;
+    /** fork: search expand - count and highlight word forms too ("zestful" for "zest") */
+    wordForms?: boolean;
+    /** fork: search expand - shows a "more related pages" button under the related group */
+    onMoreRelated?: () => void;
   }
 
   let {
@@ -37,11 +44,34 @@
     stickyClass = 'top-0',
     onOpen,
     onEndReached,
+    sectionOf,
+    wordForms = false,
+    onMoreRelated,
   }: Props = $props();
 
-  const groups = $derived(groupByDay(assets, descending));
-  const ordered = $derived(groups.flatMap((group) => group.items));
-  const mentions = $derived(collectMentions(ordered, (asset) => asset.exifInfo?.description ?? '', terms));
+  // fork: search expand - one block per result group (a single unlabelled block without sectionOf)
+  const sections = $derived(
+    sectionOf
+      ? RESULT_SECTIONS.map((section) => {
+          const items = assets.filter((asset) => (sectionOf(asset) ?? 'word') === section);
+          return {
+            section: section as ResultSection | undefined,
+            count: items.length,
+            groups: groupByDay(items, descending),
+          };
+        }).filter(({ count }) => count > 0)
+      : [
+          {
+            section: undefined as ResultSection | undefined,
+            count: assets.length,
+            groups: groupByDay(assets, descending),
+          },
+        ],
+  );
+  const ordered = $derived(sections.flatMap(({ groups }) => groups.flatMap((group) => group.items)));
+  const mentions = $derived(
+    collectMentions(ordered, (asset) => asset.exifInfo?.description ?? '', terms, { wordForms }),
+  );
   const byId = $derived(new Map(mentions.items.map((item) => [item.asset.id, item])));
 
   let summary = $state<SummaryLine[] | undefined>();
@@ -89,6 +119,9 @@
 
   let sentinel = $state<HTMLElement>();
   $effect(() => {
+    // fork: search expand - re-observe after every load: observe() reports a sentinel that is still on screen, so a
+    // short page (a few whole-word hits) goes on to the next group without waiting for a scroll that cannot happen
+    void assets.length;
     if (!sentinel || !onEndReached || typeof IntersectionObserver === 'undefined') {
       return;
     }
@@ -150,67 +183,91 @@
     </div>
   {/if}
 
-  {#each groups as group (group.day)}
-    <section class="mb-6" data-testid="date-group" data-day={group.day}>
+  {#each sections as block (block.section ?? 'all')}
+    <!-- fork: search expand - a labelled block per result group -->
+    {#if block.section}
       <h2
-        class="mb-2 border-b border-gray-200 pb-1 text-lg font-semibold text-immich-primary dark:border-gray-700 dark:text-immich-dark-primary"
-        data-testid="date-header"
+        class="mt-2 mb-3 flex flex-wrap items-baseline gap-x-2 text-xl font-semibold text-black dark:text-white"
+        data-testid="result-section-header"
+        data-section={block.section}
       >
-        {formatDay(group.day)}
-        <!-- fork: album search - one header per day; say when the day holds several pages, so the page counter adds up -->
-        {#if group.items.length > 1}
-          <span class="ms-2 text-sm font-normal text-gray-500 dark:text-gray-400" data-testid="date-page-count"
-            >{$t('date_group_page_count', { values: { count: group.items.length } })}</span
-          >
-        {/if}
-      </h2>
-      {#each group.items as asset (asset.id)}
-        {@const item = byId.get(asset.id)}
-        <article
-          id="dated-result-{asset.id}"
-          class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
-          data-testid="dated-result"
-          data-asset-id={asset.id}
+        {$t(`search_section_${block.section}`)}
+        <span class="text-sm font-normal text-gray-500 dark:text-gray-400"
+          >{$t('date_group_page_count', { values: { count: block.count } })} · {$t(
+            `search_section_${block.section}_note`,
+          )}</span
         >
-          <button
-            type="button"
-            class="block self-start overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800"
-            aria-label={asset.originalFileName}
-            onclick={() => onOpen(asset)}
+      </h2>
+    {/if}
+    {#each block.groups as group (group.day)}
+      <section class="mb-6" data-testid="date-group" data-day={group.day} data-section={block.section}>
+        <h2
+          class="mb-2 border-b border-gray-200 pb-1 text-lg font-semibold text-immich-primary dark:border-gray-700 dark:text-immich-dark-primary"
+          data-testid="date-header"
+        >
+          {formatDay(group.day)}
+          <!-- fork: album search - one header per day; say when the day holds several pages, so the page counter adds up -->
+          {#if group.items.length > 1}
+            <span class="ms-2 text-sm font-normal text-gray-500 dark:text-gray-400" data-testid="date-page-count"
+              >{$t('date_group_page_count', { values: { count: group.items.length } })}</span
+            >
+          {/if}
+        </h2>
+        {#each group.items as asset (asset.id)}
+          {@const item = byId.get(asset.id)}
+          <article
+            id="dated-result-{asset.id}"
+            class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
+            data-testid="dated-result"
+            data-asset-id={asset.id}
           >
-            <img
-              src={getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey: asset.thumbhash })}
-              alt={asset.originalFileName}
-              loading="lazy"
-              width={asset.width ?? undefined}
-              height={asset.height ?? undefined}
-              class="max-h-[70vh] w-full object-contain"
-              style:aspect-ratio={asset.width && asset.height ? `${asset.width} / ${asset.height}` : undefined}
-            />
-          </button>
-          <div class="min-w-0 text-base/relaxed text-black dark:text-white">
-            <div class="mb-1 flex flex-wrap items-baseline gap-x-3 text-xs text-gray-500 dark:text-gray-400">
-              <span class="font-mono">{asset.originalFileName}</span>
-              {#if terms.length > 0 && item}
-                <span data-testid="page-mention-count"
-                  >{$t('mention_count', { values: { count: item.mentions.length } })}</span
-                >
+            <button
+              type="button"
+              class="block self-start overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800"
+              aria-label={asset.originalFileName}
+              onclick={() => onOpen(asset)}
+            >
+              <img
+                src={getAssetMediaUrl({ id: asset.id, size: AssetMediaSize.Preview, cacheKey: asset.thumbhash })}
+                alt={asset.originalFileName}
+                loading="lazy"
+                width={asset.width ?? undefined}
+                height={asset.height ?? undefined}
+                class="max-h-[70vh] w-full object-contain"
+                style:aspect-ratio={asset.width && asset.height ? `${asset.width} / ${asset.height}` : undefined}
+              />
+            </button>
+            <div class="min-w-0 text-base/relaxed text-black dark:text-white">
+              <div class="mb-1 flex flex-wrap items-baseline gap-x-3 text-xs text-gray-500 dark:text-gray-400">
+                <span class="font-mono">{asset.originalFileName}</span>
+                {#if terms.length > 0 && item}
+                  <span data-testid="page-mention-count"
+                    >{$t('mention_count', { values: { count: item.mentions.length } })}</span
+                  >
+                {/if}
+              </div>
+              {#if item?.text}
+                <HighlightedText
+                  text={item.text}
+                  mentions={item.mentions}
+                  firstMention={item.firstMention}
+                  current={cursor.current}
+                />
+              {:else}
+                <p class="text-sm text-gray-500 italic">{$t('no_page_text')}</p>
               {/if}
             </div>
-            {#if item?.text}
-              <HighlightedText
-                text={item.text}
-                mentions={item.mentions}
-                firstMention={item.firstMention}
-                current={cursor.current}
-              />
-            {:else}
-              <p class="text-sm text-gray-500 italic">{$t('no_page_text')}</p>
-            {/if}
-          </div>
-        </article>
-      {/each}
-    </section>
+          </article>
+        {/each}
+      </section>
+    {/each}
+    {#if block.section === 'related' && onMoreRelated}
+      <div class="mb-6 flex justify-center">
+        <Button size="small" variant="ghost" color="secondary" data-testid="more-related" onclick={onMoreRelated}>
+          {$t('search_more_related')}
+        </Button>
+      </div>
+    {/if}
   {/each}
   <div bind:this={sentinel} class="h-1"></div>
 </div>
