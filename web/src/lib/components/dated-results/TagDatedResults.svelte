@@ -72,7 +72,7 @@
   $effect(() => {
     void tagId;
     void order;
-    void journalFilterManager.filter;
+    void journalFilterManager.requestFilter;
     untrack(() => void loadPage(true));
   });
 </script>
@@ -81,7 +81,7 @@
   <DatedResults
     {assets}
     terms={mentionTermsForTagPath(path)}
-    queryKey={`tag:${path}|${journalFilterManager.filter}`}
+    queryKey={`tag:${path}|${journalFilterManager.requestFilter}`}
     descending={order === AssetOrder.Desc}
     keys={!assetViewerManager.isViewing}
     onOpen={(asset) => void navigateToAsset(asset)}

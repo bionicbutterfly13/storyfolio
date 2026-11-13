@@ -8889,7 +8889,10 @@ export enum AssetReplaceStatus {
 export enum JournalFilter {
     All = "all",
     Only = "only",
-    Exclude = "exclude"
+    Exclude = "exclude",
+    AllNoMessages = "all-no-messages",
+    OnlyWithMessages = "only-with-messages",
+    ExcludeNoMessages = "exclude-no-messages"
 }
 export enum AssetMediaSize {
     Original = "original",

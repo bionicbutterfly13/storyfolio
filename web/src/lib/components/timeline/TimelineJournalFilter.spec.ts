@@ -5,6 +5,7 @@ import { flushSync } from 'svelte';
 import { getIntersectionObserverMock } from '$lib/__mocks__/intersection-observer.mock';
 import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
 import { sdkMock } from '$lib/__mocks__/sdk.mock';
+import { setLegacyJournalFilter } from '$lib/components/journal-filter/__test__/legacy-journal-filter';
 import { AssetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
 import { JournalFilter, journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
 import { toTimelineAsset } from '$lib/utils/timeline-util';
@@ -43,7 +44,7 @@ describe('Timeline journal filter (fork)', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-    journalFilterManager.filter = JournalFilter.All;
+    setLegacyJournalFilter(JournalFilter.All);
   });
 
   /** `journalFilter: null` mounts the Timeline without the prop, as the pages that do not opt in do */
@@ -72,15 +73,37 @@ describe('Timeline journal filter (fork)', () => {
     mount();
     await waitFor(() => expect(sdkMock.getTimeBuckets).toHaveBeenCalledTimes(1));
 
-    journalFilterManager.filter = JournalFilter.Only;
+    setLegacyJournalFilter(JournalFilter.Only);
     flushSync();
     await waitFor(() => expect(sdkMock.getTimeBuckets).toHaveBeenCalledTimes(2));
     expect(bucketCalls()[1]).toMatchObject({ visibility: 'timeline', withStacked: true, journal: 'only' });
 
-    journalFilterManager.filter = JournalFilter.Exclude;
+    setLegacyJournalFilter(JournalFilter.Exclude);
     flushSync();
     await waitFor(() => expect(sdkMock.getTimeBuckets).toHaveBeenCalledTimes(3));
     expect(bucketCalls()[2]).toMatchObject({ journal: 'exclude' });
+
+    setLegacyJournalFilter(JournalFilter.All);
+    flushSync();
+    await waitFor(() => expect(sdkMock.getTimeBuckets).toHaveBeenCalledTimes(4));
+    expect(Object.keys(bucketCalls()[3])).not.toContain('journal');
+  });
+
+  // fork: messages toggle
+  it('the Messages toggle reloads the timeline with the combined value, and back on without the key', async () => {
+    mount();
+    await waitFor(() => expect(sdkMock.getTimeBuckets).toHaveBeenCalledTimes(1));
+
+    journalFilterManager.showMessages = false;
+    flushSync();
+    await waitFor(() => expect(sdkMock.getTimeBuckets).toHaveBeenCalledTimes(2));
+    expect(bucketCalls()[1]).toMatchObject({ visibility: 'timeline', withStacked: true, journal: 'all-no-messages' });
+
+    journalFilterManager.filter = JournalFilter.Only;
+    journalFilterManager.showMessages = true;
+    flushSync();
+    await waitFor(() => expect(sdkMock.getTimeBuckets).toHaveBeenCalledTimes(3));
+    expect(bucketCalls()[2]).toMatchObject({ journal: 'only-with-messages' });
 
     journalFilterManager.filter = JournalFilter.All;
     flushSync();
@@ -103,10 +126,10 @@ describe('Timeline journal filter (fork)', () => {
     ['CRITICAL: the trash', { isTrashed: true }, true],
     ['CRITICAL: the locked folder', { visibility: AssetVisibility.Locked }, true],
   ])('%s sends no journal key under Journals only', async (_, options, journalFilter) => {
-    journalFilterManager.filter = JournalFilter.Only;
+    setLegacyJournalFilter(JournalFilter.Only);
     mount(options, journalFilter);
     await waitFor(() => expect(sdkMock.getTimeBuckets).toHaveBeenCalled());
-    journalFilterManager.filter = JournalFilter.Exclude;
+    setLegacyJournalFilter(JournalFilter.Exclude);
     flushSync();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(sdkMock.getTimeBuckets).toHaveBeenCalledTimes(1);

@@ -24,7 +24,7 @@ export const load = (async ({ url, depends }) => {
   }
 
   // only fetch assets if the folder has assets
-  const journalFilter = journalFilterManager.filter; // fork: journal filter
+  const journalFilter = journalFilterManager.requestFilter; // fork: journal filter (+ messages toggle: wire value)
   const pathAssets = tree.hasAssets ? await foldersStore.fetchAssetsByPath(tree.path, journalFilter) : null;
 
   return {

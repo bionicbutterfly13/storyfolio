@@ -1,4 +1,4 @@
-import type { AssetStackResponseDto, AssetVisibility } from '@immich/sdk';
+import type { AssetStackResponseDto, AssetVisibility, JournalFilter } from '@immich/sdk';
 import type { TimelineDate, TimelineDateTime, TimelineYearMonth } from '$lib/utils/timeline-util';
 
 export type ViewportTopMonth = TimelineYearMonth | undefined | 'lead-in' | 'lead-out';
@@ -21,6 +21,10 @@ export type TimelineAsset = {
   tags?: string[];
   /** fork: journal filter - carries its owner's `Journal` tag; undefined when unknown (no tags in the payload) */
   isJournal?: boolean;
+  /** fork: messages toggle - carries a `Messages` / `Messages/...` tag; undefined when unknown */
+  isMessage?: boolean;
+  /** fork: messages toggle - loaded from a bucket the server filtered with this value (passes that filter) */
+  journalFilterMatch?: JournalFilter;
   ratio: number;
   thumbhash: string | null;
   localDateTime: TimelineDateTime;

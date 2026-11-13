@@ -25,7 +25,7 @@ const isAbortError = (error: unknown) => error instanceof DOMException && error.
 
 /** fork: journal filter - the filter for the page the viewer is on: All where the switch does not apply (trash, ...) */
 const effectiveJournalFilter = () =>
-  journalFilterAppliesTo(globalThis.location?.pathname) ? journalFilterManager.filter : JournalFilter.All;
+  journalFilterAppliesTo(globalThis.location?.pathname) ? journalFilterManager.requestFilter : JournalFilter.All;
 
 export class SequenceNavigation {
   /** neighbours of the asset the viewer settled on, used to show the dimmed sequence-only ‹ › */

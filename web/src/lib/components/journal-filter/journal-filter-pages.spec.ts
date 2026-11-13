@@ -11,6 +11,7 @@ import { TreeNode } from '$lib/utils/tree-utils';
 import { load as loadFolders } from '../../../routes/(user)/folders/[[photos=photos]]/[[assetId=id]]/+page';
 import FoldersPage from '../../../routes/(user)/folders/[[photos=photos]]/[[assetId=id]]/+page.svelte';
 import JournalFilterSwitch from './JournalFilterSwitch.svelte';
+import { setLegacyJournalFilter } from './__test__/legacy-journal-filter';
 
 vi.mock('@immich/sdk', async () => {
   const sdk = await vi.importActual<typeof import('@immich/sdk')>('@immich/sdk');
@@ -67,7 +68,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  journalFilterManager.filter = JournalFilter.All;
+  setLegacyJournalFilter(JournalFilter.All);
   vi.clearAllMocks();
 });
 
@@ -87,15 +88,15 @@ describe('folders load', () => {
   });
 
   it('Journals only / Photos only load the filtered folder in one request each (cached per filter)', async () => {
-    journalFilterManager.filter = JournalFilter.Only;
+    setLegacyJournalFilter(JournalFilter.Only);
     const journalsOnly = await run();
     expect(journalsOnly.result.pathAssets.map(({ id }) => id)).toEqual(['journal.jpg']);
     expect(vi.mocked(getAssetsByOriginalPath).mock.calls[0][0]).toEqual({ path: '/photos', journal: 'only' });
 
-    journalFilterManager.filter = JournalFilter.Exclude;
+    setLegacyJournalFilter(JournalFilter.Exclude);
     const photosOnly = await run();
     expect(photosOnly.result.pathAssets.map(({ id }) => id)).toEqual(['photo.jpg']);
-    journalFilterManager.filter = JournalFilter.Only;
+    setLegacyJournalFilter(JournalFilter.Only);
     await run();
     expect(getAssetsByOriginalPath).toHaveBeenCalledTimes(2);
   });
@@ -120,7 +121,7 @@ describe('folders page', () => {
 
   it('a switch change re-runs the load once and keeps the current list meanwhile (no empty flash)', () => {
     const sut = mount(folderAssets, JournalFilter.All);
-    journalFilterManager.filter = JournalFilter.Only;
+    setLegacyJournalFilter(JournalFilter.Only);
     flushSync();
     expect(invalidate).toHaveBeenCalledExactlyOnceWith('app:journal-filter');
     expect(getAssetsByOriginalPath).not.toHaveBeenCalled(); // the page itself sends no request

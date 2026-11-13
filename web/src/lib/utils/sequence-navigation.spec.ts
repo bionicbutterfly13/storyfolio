@@ -1,6 +1,7 @@
 import { getSequenceNeighbours, type SequenceNeighboursResponseDto } from '@immich/sdk';
 import { toastManager } from '@immich/ui';
-import { JournalFilter, journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
+import { setLegacyJournalFilter } from '$lib/components/journal-filter/__test__/legacy-journal-filter';
+import { JournalFilter } from '$lib/managers/journal-filter-manager.svelte';
 import { navigate } from '$lib/utils/navigation';
 import { isSequenceClick, SEQUENCE_LOOKUP_DELAY_MS, SequenceNavigation } from './sequence-navigation.svelte';
 
@@ -154,12 +155,12 @@ describe('SequenceNavigation', () => {
     });
 
     afterEach(() => {
-      journalFilterManager.filter = JournalFilter.All;
+      setLegacyJournalFilter(JournalFilter.All);
       history.replaceState(null, '', '/');
     });
 
     it('CRITICAL: the trash and the locked folder never send the filter', async () => {
-      journalFilterManager.filter = JournalFilter.Only;
+      setLegacyJournalFilter(JournalFilter.Only);
       for (const path of ['/trash/photos/a', '/locked/photos/a', '/share/key/photos/a']) {
         history.replaceState(null, '', path);
         sut.destroy();
@@ -175,7 +176,7 @@ describe('SequenceNavigation', () => {
     });
 
     it('Journals only asks for the next journal page and caches per filter', async () => {
-      journalFilterManager.filter = JournalFilter.Only;
+      setLegacyJournalFilter(JournalFilter.Only);
       vi.mocked(getSequenceNeighbours).mockResolvedValueOnce({ next: 'next-journal' });
       await sut.navigate('a', 'next');
       expect(getSequenceNeighbours).toHaveBeenLastCalledWith(
@@ -184,7 +185,7 @@ describe('SequenceNavigation', () => {
       );
       expect(navigate).toHaveBeenLastCalledWith({ targetRoute: 'current', assetId: 'next-journal' });
 
-      journalFilterManager.filter = JournalFilter.Exclude;
+      setLegacyJournalFilter(JournalFilter.Exclude);
       vi.mocked(getSequenceNeighbours).mockResolvedValueOnce({ next: 'next-photo' });
       await sut.navigate('a', 'next');
       expect(getSequenceNeighbours).toHaveBeenCalledTimes(2);
@@ -195,7 +196,7 @@ describe('SequenceNavigation', () => {
       sut.track('a', { next: true, previous: false });
       await vi.advanceTimersByTimeAsync(SEQUENCE_LOOKUP_DELAY_MS);
       expect(sut.neighbour('a', 'next')).toBe('later');
-      journalFilterManager.filter = JournalFilter.Only;
+      setLegacyJournalFilter(JournalFilter.Only);
       expect(sut.neighbour('a', 'next')).toBeUndefined();
     });
   });

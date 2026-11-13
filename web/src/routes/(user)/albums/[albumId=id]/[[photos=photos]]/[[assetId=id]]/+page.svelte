@@ -11,6 +11,7 @@
   import ActivityViewer from '$lib/components/asset-viewer/ActivityViewer.svelte';
   import HeaderActionButton from '$lib/components/HeaderActionButton.svelte';
   import JournalFilterSwitch from '$lib/components/journal-filter/JournalFilterSwitch.svelte'; // fork: journal filter
+  import MessagesToggle from '$lib/components/journal-filter/MessagesToggle.svelte'; // fork: messages toggle
   import OnEvents from '$lib/components/OnEvents.svelte';
   import ButtonContextMenu from '$lib/components/shared-components/context-menu/ButtonContextMenu.svelte';
   import MenuOption from '$lib/components/shared-components/context-menu/MenuOption.svelte';
@@ -547,6 +548,7 @@
           {#snippet trailing()}
             <!-- fork: journal filter - the album header replaces the top bar, so the switch lives here -->
             <JournalFilterSwitch />
+            <MessagesToggle /><!-- fork: messages toggle -->
             <ActionButton action={Cast} />
 
             {#if isEditor}

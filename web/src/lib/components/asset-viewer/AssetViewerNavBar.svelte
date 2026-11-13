@@ -4,6 +4,7 @@
   import ArchiveAction from '$lib/components/asset-viewer/actions/ArchiveAction.svelte';
   import ArrowModeMenuItem from '$lib/components/asset-viewer/actions/ArrowModeMenuItem.svelte'; // fork: chrono arrows
   import JournalFilterSwitch from '$lib/components/journal-filter/JournalFilterSwitch.svelte'; // fork: journal filter
+  import MessagesToggle from '$lib/components/journal-filter/MessagesToggle.svelte'; // fork: messages toggle
   import { journalFilterAppliesTo } from '$lib/utils/journal-filter'; // fork: journal filter
   import { page } from '$app/state'; // fork: journal filter
   import DeleteAction from '$lib/components/asset-viewer/actions/DeleteAction.svelte';
@@ -127,6 +128,7 @@
       <!-- fork: journal filter - flick All / Journals only / Photos only while paging (only where it filters) -->
       {#if journalFilterAppliesTo(page.url.pathname)}
         <JournalFilterSwitch blurOnSelect />
+        <MessagesToggle blurOnSelect /><!-- fork: messages toggle -->
       {/if}
       <ButtonContextMenu direction="left" align="top-right" color="secondary" title={$t('more')} icon={mdiDotsVertical}>
         <ActionMenuItem action={Actions.PlaySlideshow} />

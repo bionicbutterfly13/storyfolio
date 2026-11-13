@@ -5,7 +5,7 @@ import { get } from 'svelte/store';
 import type { AssetDescriptor, TimelineAsset, ViewportTopMonth } from '$lib/managers/timeline-manager/types';
 import { locale } from '$lib/stores/preferences.store';
 import { getAssetRatio } from '$lib/utils/asset-utils';
-import { hasJournalTag } from '$lib/utils/journal-filter';
+import { hasJournalTag, hasMessageTag } from '$lib/utils/journal-filter';
 
 // fork: journal filter
 
@@ -155,7 +155,12 @@ export const toTimelineAsset = (unknownAsset: AssetResponseDto | TimelineAsset):
     ownerId: assetResponse.ownerId,
     tags: assetResponse.tags?.map((tag) => tag.id),
     // fork: journal filter - no key at all without tags, so an update without tags keeps the known value
-    ...(assetResponse.tags && { isJournal: hasJournalTag(assetResponse.tags) }),
+    // fork: messages toggle - same for isMessage; known tags also clear a bucket's filter mark
+    ...(assetResponse.tags && {
+      isJournal: hasJournalTag(assetResponse.tags),
+      isMessage: hasMessageTag(assetResponse.tags),
+      journalFilterMatch: undefined,
+    }),
     ratio,
     thumbhash: assetResponse.thumbhash,
     localDateTime,

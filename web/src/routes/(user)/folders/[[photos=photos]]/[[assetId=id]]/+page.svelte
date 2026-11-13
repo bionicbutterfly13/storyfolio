@@ -50,7 +50,7 @@
   // fork: journal filter - the load fetched the folder for the switch's filter; a switch change re-runs the load (one
   // request; the current list stays until the new one arrives)
   $effect(() => {
-    if (journalFilterManager.filter !== (data.journalFilter ?? JournalFilter.All)) {
+    if (journalFilterManager.requestFilter !== (data.journalFilter ?? JournalFilter.All)) {
       void invalidate(JOURNAL_FILTER_DEPENDENCY);
     }
   });

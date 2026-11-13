@@ -1336,6 +1336,8 @@
   "journal_filter": "Journal filter",
   "journal_filter_all": "All",
   "journal_filter_exclude": "Photos only",
+  "journal_filter_messages_hide": "Hide messages",
+  "journal_filter_messages_show": "Show messages",
   "journal_filter_only": "Journals only",
   "keep": "Keep",
   "keep_albums": "Keep albums",

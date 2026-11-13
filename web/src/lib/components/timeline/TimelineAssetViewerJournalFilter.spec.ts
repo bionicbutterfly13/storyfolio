@@ -4,6 +4,7 @@ import { AssetOrder, AssetTypeEnum, getTimeBucket, getTimeBuckets, type AssetRes
 import { fireEvent, waitFor } from '@testing-library/svelte';
 import { getAnimateMock } from '$lib/__mocks__/animate.mock';
 import { getResizeObserverMock } from '$lib/__mocks__/resize-observer.mock';
+import { setLegacyJournalFilter } from '$lib/components/journal-filter/__test__/legacy-journal-filter';
 import { assetCacheManager } from '$lib/managers/AssetCacheManager.svelte';
 import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
 import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -170,7 +171,7 @@ describe('TimelineAssetViewer journal filter (fork)', () => {
   });
 
   afterEach(() => {
-    journalFilterManager.filter = JournalFilter.All;
+    setLegacyJournalFilter(JournalFilter.All);
     authManager.reset();
     vi.clearAllMocks();
     vi.mocked(navigate).mockReset();
@@ -186,7 +187,7 @@ describe('TimelineAssetViewer journal filter (fork)', () => {
   });
 
   it('Journals only: › and ‹ go to the next / previous journal page by date', async () => {
-    journalFilterManager.filter = JournalFilter.Only;
+    setLegacyJournalFilter(JournalFilter.Only);
     const { timelineManager } = await timelineFor();
     await open(timelineManager, j2);
     await waitForNeighbour(j3);
@@ -200,7 +201,7 @@ describe('TimelineAssetViewer journal filter (fork)', () => {
     await open(timelineManager, p2);
     vi.mocked(navigate).mockClear();
 
-    journalFilterManager.filter = JournalFilter.Only;
+    setLegacyJournalFilter(JournalFilter.Only);
     await reload();
     // still on the filtered-out photo, no navigation happened
     expect(assetViewerManager.asset?.id).toBe(p2.id);
@@ -215,7 +216,7 @@ describe('TimelineAssetViewer journal filter (fork)', () => {
   it('switching to Photos only while on a journal page: › skips the next journal page to the next photo', async () => {
     const { timelineManager, reload } = await timelineFor();
     await open(timelineManager, j2);
-    journalFilterManager.filter = JournalFilter.Exclude;
+    setLegacyJournalFilter(JournalFilter.Exclude);
     await reload();
     expect(assetViewerManager.asset?.id).toBe(j2.id);
     await waitForNeighbour(p4);
@@ -223,7 +224,7 @@ describe('TimelineAssetViewer journal filter (fork)', () => {
   });
 
   it('a photo hidden by Journals only skips the grid lookups and goes straight to the nearest journal pages', async () => {
-    journalFilterManager.filter = JournalFilter.Only;
+    setLegacyJournalFilter(JournalFilter.Only);
     const { timelineManager } = await timelineFor();
     const earlier = vi.spyOn(timelineManager, 'getEarlierAsset');
     const later = vi.spyOn(timelineManager, 'getLaterAsset');
@@ -241,7 +242,7 @@ describe('TimelineAssetViewer journal filter (fork)', () => {
     try {
       const { timelineManager, reload } = await timelineFor();
       await open(timelineManager, untagged);
-      journalFilterManager.filter = JournalFilter.Exclude;
+      setLegacyJournalFilter(JournalFilter.Exclude);
       await reload();
       await waitForNeighbour(p4);
       await press('ArrowRight', p4);

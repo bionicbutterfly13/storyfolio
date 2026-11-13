@@ -47,7 +47,7 @@
       search = new ExpandingSearch(
         albumSearchFetchers(albumId, query, {
           order,
-          journal: journalFilterManager.filter,
+          journal: journalFilterManager.requestFilter,
           expanded: searchExpandManager.expanded,
         }),
         { descending: order === AssetOrder.Desc },
@@ -83,7 +83,7 @@
     void albumId;
     void query;
     void order;
-    void journalFilterManager.filter;
+    void journalFilterManager.requestFilter;
     void searchExpandManager.mode;
     untrack(() => void load(true));
   });
@@ -100,7 +100,7 @@
     <DatedResults
       {assets}
       {terms}
-      queryKey={`album:${albumId}|${query}|${journalFilterManager.filter}|${searchExpandManager.mode}`}
+      queryKey={`album:${albumId}|${query}|${journalFilterManager.requestFilter}|${searchExpandManager.mode}`}
       descending={order === AssetOrder.Desc}
       keys={!assetViewerManager.isViewing}
       {stickyClass}

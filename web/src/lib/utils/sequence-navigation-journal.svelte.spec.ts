@@ -2,7 +2,8 @@
 // are looked up again for the new filter while the viewer stays on the same asset.
 import { getSequenceNeighbours } from '@immich/sdk';
 import { flushSync } from 'svelte';
-import { JournalFilter, journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
+import { setLegacyJournalFilter } from '$lib/components/journal-filter/__test__/legacy-journal-filter';
+import { JournalFilter } from '$lib/managers/journal-filter-manager.svelte';
 import { SEQUENCE_LOOKUP_DELAY_MS, SequenceNavigation } from './sequence-navigation.svelte';
 
 vi.mock('@immich/sdk', async () => {
@@ -32,7 +33,7 @@ describe('SequenceNavigation journal filter re-track', () => {
   afterEach(() => {
     cleanup();
     sut.destroy();
-    journalFilterManager.filter = JournalFilter.All;
+    setLegacyJournalFilter(JournalFilter.All);
     history.replaceState(null, '', '/');
     vi.useRealTimers();
     vi.clearAllMocks();
@@ -42,7 +43,7 @@ describe('SequenceNavigation journal filter re-track', () => {
     await vi.advanceTimersByTimeAsync(SEQUENCE_LOOKUP_DELAY_MS);
     expect(sut.neighbour('a', 'next')).toBe('next-any');
 
-    journalFilterManager.filter = JournalFilter.Only;
+    setLegacyJournalFilter(JournalFilter.Only);
     flushSync();
     await vi.advanceTimersByTimeAsync(SEQUENCE_LOOKUP_DELAY_MS);
     expect(getSequenceNeighbours).toHaveBeenLastCalledWith(

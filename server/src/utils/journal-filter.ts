@@ -26,6 +26,30 @@ export const isJournalAsset = (eb: ExpressionBuilder<DB, 'asset'>) =>
       .whereRef('tag_asset.assetId', '=', 'asset.id'),
   );
 
+// fork: messages toggle. A message item (iMessage day pages, chat screenshots) carries its owner's tag `Messages` or a
+// nested `Messages/...` tag (case-insensitive); `MessagesX` does not count.
+export const MESSAGES_TAG_VALUE = 'messages';
+
+/** `value` with the LIKE wildcards and the escape character escaped, for `LIKE ... ESCAPE '\'`. */
+export const escapeLike = (value: string) => value.replaceAll(/[\\%_]/g, (char) => `\\${char}`);
+
+/** The LIKE pattern of a nested message tag: `messages/` followed by anything. */
+export const MESSAGES_TAG_PREFIX_PATTERN = `${escapeLike(MESSAGES_TAG_VALUE)}/%`;
+
+/** Same shape as `isJournalAsset`: EXISTS the owner's own `Messages` or `Messages/...` tag on the asset. */
+export const isMessageAsset = (eb: ExpressionBuilder<DB, 'asset'>) =>
+  eb.exists(
+    eb
+      .selectFrom('tag')
+      .innerJoin('tag_asset', 'tag_asset.tagId', 'tag.id')
+      .select(sql.lit(1).as('one'))
+      .whereRef('tag.userId', '=', 'asset.ownerId')
+      .where(
+        sql<boolean>`(lower(tag.value) = ${MESSAGES_TAG_VALUE} or lower(tag.value) like ${MESSAGES_TAG_PREFIX_PATTERN} escape '\\')`,
+      )
+      .whereRef('tag_asset.assetId', '=', 'asset.id'),
+  );
+
 /**
  * Use as `.$if(!!options.journal, (qb) => withJournalFilter(qb, options.journal))`. `undefined` and 'all' leave the
  * query untouched, so the default request produces exactly the upstream SQL.
@@ -36,6 +60,16 @@ export function withJournalFilter<O>(qb: SelectQueryBuilder<DB, 'asset', O>, fil
   }
   if (filter === JournalFilter.Exclude) {
     return qb.where((eb) => eb.not(isJournalAsset(eb)));
+  }
+  // fork: messages toggle
+  if (filter === JournalFilter.AllNoMessages) {
+    return qb.where((eb) => eb.not(isMessageAsset(eb)));
+  }
+  if (filter === JournalFilter.OnlyWithMessages) {
+    return qb.where((eb) => eb.or([isJournalAsset(eb), isMessageAsset(eb)]));
+  }
+  if (filter === JournalFilter.ExcludeNoMessages) {
+    return qb.where((eb) => eb.and([eb.not(isJournalAsset(eb)), eb.not(isMessageAsset(eb))]));
   }
   return qb;
 }

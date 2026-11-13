@@ -192,9 +192,19 @@ describe('album page search', () => {
     await fireEvent.click(sut.getByRole('radio', { name: 'Photos only' }));
     flushSync();
     await waitFor(() => expect(searchAllText).toHaveBeenCalledTimes(3));
+    // fork: messages toggle - the toggle beside the switch re-runs the search too
+    await fireEvent.click(sut.getByTestId('messages-toggle'));
+    flushSync();
+    await waitFor(() => expect(searchAllText).toHaveBeenCalledTimes(4));
 
     const journals = searchAllText.mock.calls.map(([{ allTextSearchDto }]) => allTextSearchDto.journal);
-    expect(journals).toEqual([undefined, JournalFilter.Only, JournalFilter.Exclude]);
+    // messages on by default: Journals only = journal pages + message items (fork: messages toggle)
+    expect(journals).toEqual([
+      undefined,
+      JournalFilter.OnlyWithMessages,
+      JournalFilter.Exclude,
+      JournalFilter.ExcludeNoMessages,
+    ]);
     for (const [{ allTextSearchDto }] of searchAllText.mock.calls) {
       expect(allTextSearchDto.albumIds).toHaveLength(1);
     }

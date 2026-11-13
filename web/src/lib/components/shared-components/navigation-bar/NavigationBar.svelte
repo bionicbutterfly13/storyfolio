@@ -8,6 +8,7 @@
   import NotificationPanel from '$lib/components/shared-components/navigation-bar/NotificationPanel.svelte';
   import SearchBar from '$lib/components/shared-components/search-bar/SearchBar.svelte';
   import JournalFilterSwitch from '$lib/components/journal-filter/JournalFilterSwitch.svelte'; // fork: journal filter
+  import MessagesToggle from '$lib/components/journal-filter/MessagesToggle.svelte'; // fork: messages toggle
   import { journalFilterAppliesTo } from '$lib/utils/journal-filter'; // fork: journal filter
   import SkipLink from '$lib/elements/SkipLink.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
@@ -94,6 +95,7 @@
         <!-- fork: journal filter - All / Journals only / Photos only, next to search -->
         {#if journalFilterAppliesTo(page.url.pathname)}
           <JournalFilterSwitch showLabel={mediaQueryManager.isFullSidebar} />
+          <MessagesToggle /><!-- fork: messages toggle -->
         {/if}
         {#if featureFlagsManager.value.search}
           <IconButton

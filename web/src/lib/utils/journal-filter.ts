@@ -12,6 +12,16 @@ export const JOURNAL_TAG_VALUE = 'journal';
 export const hasJournalTag = (tags: ReadonlyArray<{ value: string }>) =>
   tags.some(({ value }) => value.toLowerCase() === JOURNAL_TAG_VALUE);
 
+/** fork: messages toggle - the message marker: `Messages` or `Messages/...` (case-insensitive); `MessagesX` is not. */
+export const MESSAGES_TAG_VALUE = 'messages';
+
+/** fork: messages toggle - whether `tags` holds a message tag (live inserts/updates only, like `hasJournalTag`). */
+export const hasMessageTag = (tags: ReadonlyArray<{ value: string }>) =>
+  tags.some(({ value }) => {
+    const lower = value.toLowerCase();
+    return lower === MESSAGES_TAG_VALUE || lower.startsWith(`${MESSAGES_TAG_VALUE}/`);
+  });
+
 // The pages the All / Journals only / Photos only switch filters. The switch is shown only
 // there; everywhere else (trash, locked folder, shared links, map, utilities, settings, admin, ...) nothing is
 // filtered and the switch is hidden.
@@ -35,24 +45,62 @@ export const journalFilterAppliesTo = (pathname: string | undefined) =>
 /**
  * Client-side check for assets that did not come from a filtered server query (live inserts/updates, album gallery
  * hydration): Journals only keeps only assets known to be journal pages; Photos only drops only known journal pages.
+ * fork: messages toggle - the *-messages wire values the same way with `isMessage`; an asset loaded from a bucket under
+ * `filter` itself (`journalFilterMatch`) always passes.
  */
-export const isJournalExcluded = (filter: JournalFilter | undefined, asset: { isJournal?: boolean }) => {
-  if (filter === JournalFilter.Only) {
-    return asset.isJournal !== true;
+export const isJournalExcluded = (
+  filter: JournalFilter | undefined,
+  asset: { isJournal?: boolean; isMessage?: boolean; journalFilterMatch?: JournalFilter },
+) => {
+  if (filter && filter !== JournalFilter.All && asset.journalFilterMatch === filter) {
+    return false;
   }
-  if (filter === JournalFilter.Exclude) {
-    return asset.isJournal === true;
+  switch (filter) {
+    case JournalFilter.Only: {
+      return asset.isJournal !== true;
+    }
+    case JournalFilter.Exclude: {
+      return asset.isJournal === true;
+    }
+    case JournalFilter.AllNoMessages: {
+      return asset.isMessage === true;
+    }
+    case JournalFilter.OnlyWithMessages: {
+      return asset.isJournal !== true && asset.isMessage !== true;
+    }
+    case JournalFilter.ExcludeNoMessages: {
+      return asset.isJournal === true || asset.isMessage === true;
+    }
+    default: {
+      return false;
+    }
   }
-  return false;
 };
 
 /** What a bucket loaded under `filter` says about its assets (the server already filtered them). */
-export const journalMarkFor = (filter: JournalFilter | undefined): { isJournal?: boolean } => {
-  if (filter === JournalFilter.Only) {
-    return { isJournal: true };
+export const journalMarkFor = (
+  filter: JournalFilter | undefined,
+): { isJournal?: boolean; isMessage?: boolean; journalFilterMatch?: JournalFilter } => {
+  switch (filter) {
+    case JournalFilter.Only: {
+      return { isJournal: true };
+    }
+    case JournalFilter.Exclude: {
+      return { isJournal: false };
+    }
+    // fork: messages toggle
+    case JournalFilter.AllNoMessages: {
+      return { isMessage: false };
+    }
+    case JournalFilter.OnlyWithMessages: {
+      // a journal page or a message item: which one is unknown, so the asset is marked as matching this filter
+      return { journalFilterMatch: filter };
+    }
+    case JournalFilter.ExcludeNoMessages: {
+      return { isJournal: false, isMessage: false };
+    }
+    default: {
+      return {};
+    }
   }
-  if (filter === JournalFilter.Exclude) {
-    return { isJournal: false };
-  }
-  return {};
 };

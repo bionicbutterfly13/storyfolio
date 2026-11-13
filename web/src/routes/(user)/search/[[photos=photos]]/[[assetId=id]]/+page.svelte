@@ -50,6 +50,7 @@
   import { searchOrderManager } from '$lib/managers/search-order-manager.svelte';
   import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte'; // fork: journal filter
   import JournalFilterSwitch from '$lib/components/journal-filter/JournalFilterSwitch.svelte'; // fork: journal filter
+  import MessagesToggle from '$lib/components/journal-filter/MessagesToggle.svelte'; // fork: messages toggle
   import EntryDateSearchLink from '$lib/components/entry-dates/EntryDateSearchLink.svelte'; // fork: entry dates
   import {
     allTextFetchers, // fork: search expand
@@ -109,7 +110,7 @@
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     terms;
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
-    journalFilterManager.filter;
+    journalFilterManager.requestFilter;
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     searchExpandManager.mode; // fork: search expand
     untrack(() => handlePromiseError(onSearchQueryUpdate()));
@@ -181,7 +182,7 @@
       expandingSearch = new ExpandingSearch(
         allTextFetchers(
           { withExif: true, ...terms },
-          { smartSearchEnabled, order: searchOrderManager.order, journal: journalFilterManager.filter },
+          { smartSearchEnabled, order: searchOrderManager.order, journal: journalFilterManager.requestFilter },
         ),
         { descending: searchOrderManager.order === AssetOrder.Desc },
       );
@@ -226,7 +227,12 @@
     // fork: page text, all text - only the newest request lands (see SearchPageLoader)
     const outcome = await searchPageLoader.load(
       searchDto,
-      { smartSearchEnabled, language: $lang, order: searchOrderManager.order, journal: journalFilterManager.filter },
+      {
+        smartSearchEnabled,
+        language: $lang,
+        order: searchOrderManager.order,
+        journal: journalFilterManager.requestFilter,
+      },
       ({ albums, assets }) => {
         searchResultAlbums.push(...albums.items);
         searchResultAssets.push(...assets.items);
@@ -391,6 +397,7 @@
     <!-- fork: all text - date order for text-match results; fork: journal filter switch beside it -->
     <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
       <JournalFilterSwitch showLabel />
+      <MessagesToggle /><!-- fork: messages toggle -->
       <!-- fork: search expand -->
       {#if terms.allText !== undefined}
         <SearchExpandToggle />
@@ -438,7 +445,7 @@
         <DatedResults
           assets={searchResultAssets}
           terms={mentionTerms}
-          queryKey={`${searchQuery ?? ''}|${journalFilterManager.filter}`}
+          queryKey={`${searchQuery ?? ''}|${journalFilterManager.requestFilter}`}
           descending={dateOrdered && searchOrderManager.order === AssetOrder.Desc}
           keys={!assetViewerManager.isViewing}
           stickyClass="top-18"
