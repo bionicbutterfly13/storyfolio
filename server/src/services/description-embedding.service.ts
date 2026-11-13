@@ -14,12 +14,23 @@ const sameModel = (a: ModelInfo | null | undefined, b: ModelInfo) =>
 @Injectable()
 export class DescriptionEmbeddingService extends BaseService {
   private initialized?: { url: string; model: ModelInfo; checkedAt: number };
+  private forcedRebuildQueued = false; // fork: search expand
   // Re-read TEI /info at most this often so a model swapped behind the same URL is noticed.
   private static readonly MODEL_RECHECK_MS = 60_000;
 
   @OnEvent({ name: 'ConfigInit', workers: [ImmichWorker.Microservices] })
   async onConfigInit({ newConfig }: ArgOf<'ConfigInit'>) {
+    this.forcedRebuildQueued = false;
     await this.init(newConfig);
+    // fork: search expand - catch up at startup on pages whose embedding was missed while the TEI sidecar was down
+    // (embed jobs fail without it); missing ones only, and not when a full rebuild is already queued
+    if (isTextEmbeddingEnabled(newConfig.machineLearning) && !this.forcedRebuildQueued) {
+      try {
+        await this.jobRepository.queue({ name: JobName.DescriptionEmbeddingQueueAll, data: { force: false } });
+      } catch (error) {
+        this.logger.warn('Unable to queue missing description embeddings at startup', error);
+      }
+    }
   }
 
   @OnEvent({ name: 'ConfigUpdate', workers: [ImmichWorker.Microservices], server: true })
@@ -74,6 +85,7 @@ export class DescriptionEmbeddingService extends BaseService {
           await this.databaseRepository.setDimensionSize(model.dimension, VectorIndex.Description);
           await this.systemMetadataRepository.set(SystemMetadataKey.DescriptionEmbeddingModel, model);
           await this.jobRepository.queue({ name: JobName.DescriptionEmbeddingQueueAll, data: { force: true } });
+          this.forcedRebuildQueued = true; // fork: search expand
         }
         this.initialized = { url, model, checkedAt: Date.now() };
         return model;

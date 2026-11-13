@@ -59,6 +59,32 @@ describe(DescriptionEmbeddingService.name, () => {
     expect(mocks.database.setDimensionSize).toHaveBeenCalledWith(3, VectorIndex.Description);
     expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.DescriptionEmbeddingModel, model);
     expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.DescriptionEmbeddingQueueAll, data: { force: true } });
+    // fork: search expand - the full rebuild covers the missing pages; no second (missing-only) queue-all
+    expect(mocks.job.queue).toHaveBeenCalledTimes(1);
+  });
+
+  // fork: search expand - pages described while the TEI sidecar was down have no embedding; startup catches up
+  it('queues the missing embeddings (no rebuild) at startup when the model is unchanged', async () => {
+    await sut.onConfigInit({ newConfig: config });
+    expect(mocks.job.queue).toHaveBeenCalledTimes(1);
+    expect(mocks.job.queue).toHaveBeenCalledWith({
+      name: JobName.DescriptionEmbeddingQueueAll,
+      data: { force: false },
+    });
+  });
+
+  it('still queues the startup catch-up when TEI is not up yet, and not when the feature is off', async () => {
+    mocks.textEmbedding.getInfo.mockRejectedValueOnce(new Error('TEI unavailable'));
+    await sut.onConfigInit({ newConfig: config });
+    expect(mocks.job.queue).toHaveBeenCalledWith({
+      name: JobName.DescriptionEmbeddingQueueAll,
+      data: { force: false },
+    });
+
+    mocks.job.queue.mockClear();
+    config.machineLearning.textEmbedding.enabled = false;
+    await sut.onConfigInit({ newConfig: config });
+    expect(mocks.job.queue).not.toHaveBeenCalled();
   });
 
   it('swallows ConfigInit failures and retries initialization on the next job', async () => {
