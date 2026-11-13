@@ -151,7 +151,7 @@
     bind:ref={editor}
     bind:value={description}
     class="{withCounter
-      ? 'max-h-[50vh] text-base'
+      ? 'max-h-[50vh] pe-0 pt-0 pb-2 text-base'
       : 'max-h-40'} resize-none border-b border-gray-500 bg-transparent ps-0 ring-0 outline-none focus:border-b-2 focus:border-immich-primary focus:ring-0 dark:bg-transparent dark:focus:border-immich-dark-primary"
     rows={1}
     grow
