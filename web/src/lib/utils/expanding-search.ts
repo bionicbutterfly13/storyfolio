@@ -100,7 +100,11 @@ export class ExpandingSearch {
     }
   }
 
-  /** Load the next page of the current group; returns how many new assets it added. */
+  /**
+   * Load the next page of the current group; returns how many new assets it added. A group that ends here goes on to
+   * the next one in the same load, so a short whole-word list shows its word forms and related pages at once; a group
+   * with more pages waits for the next load (a scroll to the end). Related pages come one batch per load.
+   */
   async next(): Promise<number> {
     let added = 0;
     for (let request = 0; request < MAX_REQUESTS_PER_LOAD && !this.done; request++) {
@@ -109,7 +113,8 @@ export class ExpandingSearch {
       if (section === 'related') {
         this.#relatedBatches++;
       }
-      if (nextPage && items.length > 0) {
+      const hasMore = !!nextPage && items.length > 0;
+      if (hasMore) {
         this.#page++;
       } else {
         this.#stage++;
@@ -123,8 +128,9 @@ export class ExpandingSearch {
         this.#items.push(asset);
         added++;
       }
-      // related pages: one batch per load, even if it repeated what the other groups already list
-      if (added > 0 || section === 'related') {
+      // a page with new results and more pages behind it waits for the next scroll (a page that only repeated
+      // earlier groups goes on, or the list would wait for a scroll that adds nothing)
+      if (section === 'related' || (hasMore && added > 0)) {
         break;
       }
     }
