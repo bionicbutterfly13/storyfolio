@@ -33,25 +33,32 @@ type WheelLike = Pick<WheelEvent, 'deltaX' | 'deltaY' | 'deltaMode' | 'timeStamp
 export class WheelStepAccumulator {
   private pending = 0;
   private lastTime = -Infinity;
+  /** Inside a smooth (trackpad) gesture, a delta that happens to be a multiple of 120 is still pixels. */
+  private smooth = false;
 
   steps(event: WheelLike): number {
     const idle = event.timeStamp - this.lastTime > GESTURE_IDLE_MS;
     this.lastTime = event.timeStamp;
+    if (idle) {
+      this.smooth = false;
+    }
 
     // Line or page mode (Firefox mouse wheel): one notch per event.
     if (event.deltaMode !== 0) {
       this.pending = 0;
+      this.smooth = false;
       return Math.sign(event.deltaY);
     }
 
     // Mouse wheel in Chromium/WebKit: count notches (coalesced events can carry several).
     const legacy = event.wheelDeltaY;
-    if (legacy && legacy % WHEEL_DELTA_PER_NOTCH === 0) {
+    if (!this.smooth && legacy && legacy % WHEEL_DELTA_PER_NOTCH === 0) {
       this.pending = 0;
       return -legacy / WHEEL_DELTA_PER_NOTCH;
     }
 
     // Trackpad / smooth deltas: accumulate, one frame per threshold.
+    this.smooth = true;
     if (idle || Math.sign(event.deltaY) !== Math.sign(this.pending)) {
       this.pending = 0;
     }

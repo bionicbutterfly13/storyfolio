@@ -108,6 +108,16 @@ describe('WheelStepAccumulator', () => {
     expect(Math.max(...steps)).toBe(1);
   });
 
+  it('keeps a 120-multiple delta inside a trackpad gesture as pixels, not a notch', () => {
+    const acc = new WheelStepAccumulator();
+    expect(acc.steps(wheel(7, { wheelDeltaY: -7, timeStamp: 0 }))).toBe(0);
+    // 7 + 120 = 127 px -> two frames, 27 px carried over.
+    expect(acc.steps(wheel(120, { wheelDeltaY: -120, timeStamp: 16 }))).toBe(2);
+    expect(acc.steps(wheel(23, { wheelDeltaY: -23, timeStamp: 32 }))).toBe(1);
+    // After an idle gap the next notch-sized event is a mouse notch again.
+    expect(acc.steps(wheel(120, { wheelDeltaY: -120, timeStamp: 32 + GESTURE_IDLE_MS + 1 }))).toBe(1);
+  });
+
   it('drops the leftover delta on direction change and after an idle gap', () => {
     const acc = new WheelStepAccumulator();
     expect(acc.steps(wheel(45, { timeStamp: 0 }))).toBe(0);
