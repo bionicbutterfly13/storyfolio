@@ -1246,6 +1246,8 @@ export type ExifResponseDto = {
     fileSizeInByte?: number | null;
     /** Focal length in mm */
     focalLength?: number | null;
+    /** Video frame rate (frames per second) */
+    fps?: number | null;
     /** ISO sensitivity */
     iso?: number | null;
     /** GPS latitude */

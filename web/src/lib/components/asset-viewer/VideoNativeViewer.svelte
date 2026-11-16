@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { wheelFrameStep } from '$lib/actions/wheel-frame-step';
   import FaceEditor from '$lib/components/asset-viewer/face-editor/FaceEditor.svelte';
   import VideoRemoteViewer from '$lib/components/asset-viewer/VideoRemoteViewer.svelte';
   import { assetViewerFadeDuration } from '$lib/constants';
@@ -375,6 +376,7 @@
         class="dark h-full max-w-full"
         style:aspect-ratio={aspectRatio}
         defaultduration={asset.duration! / 1000}
+        use:wheelFrameStep={{ getVideo: () => videoPlayer, getFps: () => asset.exifInfo?.fps }}
       >
         {#if featureFlagsManager.value.realtimeTranscoding}
           <hls-video
