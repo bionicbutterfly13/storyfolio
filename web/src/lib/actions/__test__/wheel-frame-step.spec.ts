@@ -61,6 +61,11 @@ describe('steppedTime', () => {
     expect(steppedTime(0, 5, 1, 2.2)).toBeLessThanOrEqual(2.2);
   });
 
+  it('one step back from the very end shows the second-to-last frame', () => {
+    expect(steppedTime(10, -1, frame, 10)).toBeCloseTo(10 - 1.5 * frame);
+    expect(steppedTime(12, -1, frame, 10)).toBeCloseTo(10 - 1.5 * frame);
+  });
+
   it('only clamps the low end when the duration is unknown', () => {
     expect(steppedTime(100, 1, frame, NaN)).toBeCloseTo((2500 + 1.5) * frame);
     expect(steppedTime(0, -1, frame, Infinity)).toBeCloseTo(0.5 * frame);

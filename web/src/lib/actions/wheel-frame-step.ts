@@ -18,10 +18,11 @@ export const frameDuration = (fps: number | null | undefined) =>
  * timestamp rounding, and stays inside 0..duration.
  */
 export const steppedTime = (currentTime: number, steps: number, frame: number, duration: number) => {
-  const index = Math.floor(currentTime / frame + 1e-6) + steps;
   const hasDuration = Number.isFinite(duration) && duration > 0;
   const lastIndex = hasDuration ? Math.max(0, Math.ceil(duration / frame - 1e-6) - 1) : Infinity;
-  const clamped = Math.min(Math.max(index, 0), lastIndex);
+  const clamp = (index: number) => Math.min(Math.max(index, 0), lastIndex);
+  // Clamp the start too: at the very end (currentTime === duration) the frame on screen is the last one.
+  const clamped = clamp(clamp(Math.floor(currentTime / frame + 1e-6)) + steps);
   const time = (clamped + 0.5) * frame;
   return hasDuration ? Math.min(time, duration) : time;
 };
