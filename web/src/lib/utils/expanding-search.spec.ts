@@ -1,5 +1,5 @@
 // fork: search expand - the grouped text search: whole words, word forms, related pages; each asset once, groups in
-// order, each group by date; related pages load one batch on their own and more only on request.
+// order, each group by date; related pages sit apart and load only on request, one batch per request.
 import type { AssetResponseDto } from '@immich/sdk';
 import { ExpandingSearch, orderBySection, type SearchPage } from '$lib/utils/expanding-search';
 
@@ -27,14 +27,17 @@ describe(ExpandingSearch.name, () => {
       ),
     });
 
-    // short whole-word and word-form lists end at once, so one load shows all three groups
+    // short whole-word and word-form lists end at once, so one load shows both; related pages wait for a request
     await search.next();
     expect(search.sectionOf(w1)).toBe('word'); // first group that found it wins
-    // related by date (r2 before r1), never repeating w1/f1
+    expect(search.items.map(({ id }) => id)).toEqual(['w2', 'w1', 'f1']);
+    expect(search.stage).toBe('related');
+    expect(search.canAutoLoad).toBe(false);
+
+    // the request: related by date (r2 before r1), never repeating w1/f1
+    await search.next();
     expect(search.items.map(({ id }) => id)).toEqual(['w2', 'w1', 'f1', 'r2', 'r1']);
     expect(search.sectionOf(r1)).toBe('related');
-    // the first related batch came on its own; more only on request
-    expect(search.stage).toBe('related');
     expect(search.canAutoLoad).toBe(false);
     expect(search.done).toBe(false);
 
@@ -49,8 +52,9 @@ describe(ExpandingSearch.name, () => {
     const forms = pages({ items: [asset('f1', '1994-03-01')], nextPage: null });
     const related = pages({ items: [asset('r1', '1994-01-01')], nextPage: null });
     const search = new ExpandingSearch({ word, forms, related });
-    expect(await search.next()).toBe(2);
-    expect(search.items.map(({ id }) => id)).toEqual(['f1', 'r1']);
+    expect(await search.next()).toBe(1);
+    expect(search.items.map(({ id }) => id)).toEqual(['f1']);
+    expect(related).not.toHaveBeenCalled();
   });
 
   it('a group with more pages waits for the next load before the next group starts', async () => {
@@ -64,8 +68,9 @@ describe(ExpandingSearch.name, () => {
     expect(await search.next()).toBe(1);
     expect(search.stage).toBe('word');
     expect(forms).not.toHaveBeenCalled();
-    expect(await search.next()).toBe(3);
-    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'w2', 'f1', 'r1']);
+    expect(await search.next()).toBe(2);
+    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'w2', 'f1']);
+    expect(related).not.toHaveBeenCalled();
   });
 
   it('without forms and related fetchers it is the plain whole-word search, paged', async () => {

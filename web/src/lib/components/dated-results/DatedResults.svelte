@@ -185,6 +185,10 @@
 
   {#each sections as block (block.section ?? 'all')}
     <!-- fork: search expand - a labelled block per result group -->
+    {#if block.section === 'related'}
+      <!-- fork: search expand - related pages sit apart: they may not contain the word -->
+      <hr class="my-8 border-t-4 border-gray-300 dark:border-gray-600" data-testid="related-divider" />
+    {/if}
     {#if block.section}
       <h2
         class="mt-2 mb-3 flex flex-wrap items-baseline gap-x-2 text-xl font-semibold text-black dark:text-white"
@@ -269,5 +273,15 @@
       </div>
     {/if}
   {/each}
+  {#if onMoreRelated && !sections.some((block) => block.section === 'related')}
+    <!-- fork: search expand - related pages load only on request, below a divider -->
+    <hr class="my-8 border-t-4 border-gray-300 dark:border-gray-600" data-testid="related-divider" />
+    <div class="mb-6 flex flex-col items-center gap-2">
+      <p class="text-sm text-gray-500 dark:text-gray-400">{$t('search_section_related_note')}</p>
+      <Button size="small" variant="ghost" color="secondary" data-testid="show-related" onclick={onMoreRelated}>
+        {$t('search_show_related')}
+      </Button>
+    </div>
+  {/if}
   <div bind:this={sentinel} class="h-1"></div>
 </div>

@@ -71,7 +71,8 @@ export class ExpandingSearch {
    * first batch comes on its own, more only through an explicit request (a "more related pages" button calling next).
    */
   get canAutoLoad() {
-    return !this.done && !(this.stage === 'related' && this.#relatedBatches > 0);
+    // fork: related pages sit apart under a divider and load only on request, the first batch too
+    return !this.done && this.stage !== 'related';
   }
 
   /** All results so far in display order. */
@@ -109,6 +110,9 @@ export class ExpandingSearch {
     let added = 0;
     for (let request = 0; request < MAX_REQUESTS_PER_LOAD && !this.done; request++) {
       const section = this.#stages[this.#stage];
+      if (section === 'related' && request > 0) {
+        break; // related pages only on request (a load that starts in the related group)
+      }
       const { items, nextPage } = await this.#fetchers[section]!(this.#page);
       if (section === 'related') {
         this.#relatedBatches++;

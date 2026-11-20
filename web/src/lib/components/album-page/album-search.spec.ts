@@ -289,7 +289,14 @@ describe('album page search, expanded (default)', () => {
     const value = album();
     const sut = renderAlbum(value, '?q=zest');
 
-    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(3), { timeout: 30_000 });
+    // related pages sit apart below a divider and load only on request
+    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(2), { timeout: 30_000 });
+    expect(searchDescriptionSemantic).not.toHaveBeenCalled();
+    expect(sut.getByTestId('related-divider')).toBeInTheDocument();
+    await fireEvent.click(sut.getByTestId('show-related'));
+    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(3));
+    expect(sut.queryByTestId('show-related')).toBeNull();
+    expect(sut.getAllByTestId('related-divider')).toHaveLength(1);
     expect(sut.getAllByTestId('result-section-header').map((header) => header.dataset.section)).toEqual([
       'word',
       'forms',
@@ -337,7 +344,7 @@ describe('album page search, expanded (default)', () => {
   it('"Exact words only" goes back to the whole-word search with no groups', async () => {
     serve();
     const sut = renderAlbum(album(), '?q=zest');
-    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(3), { timeout: 30_000 });
+    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(2), { timeout: 30_000 });
 
     searchAllText.mockClear();
     searchDescriptionSemantic.mockClear();

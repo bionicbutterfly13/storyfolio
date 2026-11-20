@@ -16,13 +16,13 @@ describe('SearchManager', () => {
     expect(searchManager.filter.queryType).toBe('allText');
   });
 
-  // fork: all text - every existing type stays selectable and a stored valid choice wins
+  // fork: all text - every search starts on All text, whatever was chosen or stored before
   it.each(['smart', 'metadata', 'description', 'fullPath', 'ocr', 'pageText', 'allText'] as const)(
-    'honours a stored %s choice',
+    'starts on all text even with a stored %s choice',
     (type) => {
       localStorage.setItem('searchQueryType', type);
       searchManager.reset();
-      expect(searchManager.filter.queryType).toBe(type);
+      expect(searchManager.filter.queryType).toBe('allText');
     },
   );
 
@@ -56,34 +56,13 @@ describe('SearchManager', () => {
     expect(JSON.parse(new URL(url, 'http://localhost').searchParams.get('query')!)).toEqual({ [key]: 'lighthouse' });
   });
 
-  it('remembers the selected query type', () => {
-    searchManager.setQueryType('metadata');
-    expect(searchManager.filter.queryType).toBe('metadata');
+  // fork: all text - another type applies to the current search only
+  it.each(['metadata', 'smart', 'pageText'] as const)('a chosen %s type lasts until the next search', (type) => {
+    searchManager.setQueryType(type);
+    expect(searchManager.filter.queryType).toBe(type);
 
     searchManager.reset();
-    expect(searchManager.filter.queryType).toBe('metadata');
-  });
-
-  it('overrides a previously stored query type', () => {
-    localStorage.setItem('searchQueryType', 'metadata');
-    searchManager.reset();
-
-    searchManager.setQueryType('smart');
-    searchManager.reset();
-    expect(searchManager.filter.queryType).toBe('smart');
-  });
-
-  it('ignores an invalid stored query type', () => {
-    localStorage.setItem('searchQueryType', 'invalid');
-    searchManager.reset();
-    expect(searchManager.filter.queryType).toBe('allText'); // fork: all text
-  });
-
-  // fork: page text
-  it('remembers the page text query type', () => {
-    searchManager.setQueryType('pageText');
-    searchManager.reset();
-    expect(searchManager.filter.queryType).toBe('pageText');
+    expect(searchManager.filter.queryType).toBe('allText');
   });
 
   // fork: page text

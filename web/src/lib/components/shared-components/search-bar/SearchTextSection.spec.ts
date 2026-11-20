@@ -36,7 +36,7 @@ describe('SearchTextSection', () => {
     for (const [index, button] of buttons.entries()) {
       await fireEvent.click(button);
       expect(searchManager.filter.queryType).toBe(expected[index]);
-      expect(localStorage.getItem('searchQueryType')).toBe(expected[index]);
+      expect(localStorage.getItem('searchQueryType')).toBeNull(); // fork: not remembered; every search starts on All text
     }
   });
 });

@@ -2,12 +2,10 @@ import { AssetTypeEnum, AssetVisibility, type MetadataSearchDto, type SmartSearc
 import type { DateTime } from 'luxon';
 import { SvelteSet } from 'svelte/reactivity';
 import { goto } from '$app/navigation';
-import { MediaType, QueryType, validQueryTypes } from '$lib/constants';
+import { MediaType, QueryType } from '$lib/constants';
 import { Route } from '$lib/route';
 import type { SearchFilter } from '$lib/types';
 import { asLocalTimeISO, parseUtcDate } from '$lib/utils/date-time';
-
-const QUERY_TYPE_STORAGE_KEY = 'searchQueryType';
 
 // fork: page text
 type SearchQuery = (MetadataSearchDto | SmartSearchDto) & { pageText?: string; allText?: string }; // fork: all text
@@ -30,7 +28,6 @@ class SearchManager {
 
   setQueryType(queryType: SearchFilter['queryType']) {
     this.#filter.queryType = queryType;
-    localStorage.setItem(QUERY_TYPE_STORAGE_KEY, queryType);
   }
 
   async submit() {
@@ -176,9 +173,8 @@ class SearchManager {
   }
 
   #defaultQueryType(): QueryType {
-    const storedQueryType = localStorage.getItem(QUERY_TYPE_STORAGE_KEY) as QueryType;
-    // fork: all text - default for browsers without a valid stored choice
-    return validQueryTypes.has(storedQueryType) ? storedQueryType : QueryType.ALL_TEXT;
+    // fork: all text - every search starts on All text (exact words); another type applies to that search only
+    return QueryType.ALL_TEXT;
   }
 }
 
