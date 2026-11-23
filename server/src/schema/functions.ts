@@ -84,16 +84,16 @@ export const f_search_text = registerFunction({
 });
 
 // fork: search text - page text without transcription markers; $2 = also drop struck-through text
-// (src/utils/page-text-markers.ts is the definition, shared with the TypeScript and web copies)
+// (src/utils/page-text-markers.ts is the definition, shared with the TypeScript and web copies; a linear scanner)
 export const f_strip_page_markers = registerFunction({
   name: 'f_strip_page_markers',
   arguments: ['text', 'boolean'],
   returnType: 'text',
-  language: 'SQL',
+  language: 'PLPGSQL',
   parallel: 'safe',
   strict: true,
   behavior: 'immutable',
-  return: stripPageMarkersSqlBody(),
+  body: stripPageMarkersSqlBody(),
 });
 
 // fork: search text - keeps description_search_text in step with asset_exif.description

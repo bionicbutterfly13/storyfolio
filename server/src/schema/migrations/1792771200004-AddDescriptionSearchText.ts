@@ -10,8 +10,144 @@ export async function up(db: Kysely<any>): Promise<void> {
     RETURN regexp_replace(f_unaccent($1), '\\m([[:alpha:]])\\.', '\\1', 'g')`.execute(db);
   await sql`CREATE OR REPLACE FUNCTION f_strip_page_markers(text, boolean)
   RETURNS text
-  PARALLEL SAFE STRICT IMMUTABLE LANGUAGE SQL
-    RETURN regexp_replace(regexp_replace(regexp_replace(regexp_replace(CASE WHEN $2 THEN regexp_replace(regexp_replace($1, '\\[[ \\t]*(?:(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?))[ \\t/-]+)*(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[ \\t/-]+(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\??[ \\t]*\\](?:[^\\[]|\\[(?![ \\t]*/?[ \\t]*(?:(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?))[ \\t/-]+)*(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[ \\t/-]+(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\??[ \\t]*\\]))*\\[[ \\t]*/[ \\t]*(?:(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?))[ \\t/-]+)*(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[ \\t/-]+(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\??[ \\t]*\\]', chr(2), 'gi'), '\\[[ \\t]*(?:(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?))[ \\t/-]+)*(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[ \\t/-]+(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\??[ \\t]*:[^\\[\\]]*\\]', chr(2), 'gi') ELSE $1 END, '\\[[ \\t]*(?:/[ \\t]*)?(?:(?:(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)[ \\t/-]+)*(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\t-]*page))(?:[ \\t/-]+(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\??|(?:\\?+|\\.{2,}|…+))[ \\t]*(?::([^\\[\\]]*))?\\]', chr(1) || '\\1' || chr(1), 'gi'), '[ \\t]+\\u0001(?:[ \\t]*\\u0001)*(?=[[:alnum:]-])', ' ', 'g'), '(?<=[[:alnum:]-])\\u0001(?:[ \\t]*\\u0001)*(?=[[:alnum:]-])', ' ', 'g'), '[ \\t]*\\u0001(?:[ \\t]*\\u0001)*', '', 'g')`.execute(db);
+  PARALLEL SAFE STRICT IMMUTABLE LANGUAGE PLPGSQL
+  AS $$
+    DECLARE
+      tokens text[];
+      tok text;
+      kinds text[] := '{}';
+      partner int[] := '{}';
+      stack int[] := '{}';
+      top int := 0;
+      i int := 0;
+      j int;
+      inner_text text;
+      head text;
+      colon int;
+      skip_until int := 0;
+      pkind text[] := '{}';
+      ptext text[] := '{}';
+      m int := 0;
+      out_text text[] := '{}';
+      outn int := 0;
+      k int := 1;
+      q int;
+      r int;
+      had_space boolean;
+      trimmed text;
+      before_char text;
+      after_char text;
+    BEGIN
+      SELECT array_agg(t.match[1] ORDER BY t.n) INTO tokens
+      FROM regexp_matches($1, '(\\[[^\\[\\]]*\\]|[^\\[]+|\\[)', 'g') WITH ORDINALITY AS t(match, n);
+
+      FOREACH tok IN ARRAY coalesce(tokens, '{}') LOOP
+        i := i + 1;
+        partner[i] := 0;
+        kinds[i] := 'text';
+        CONTINUE WHEN left(tok, 1) <> '[' OR length(tok) < 2 OR right(tok, 1) <> ']';
+        inner_text := substr(tok, 2, length(tok) - 2);
+        IF inner_text ~ '^[ \\t]*\\?+[ \\t]*$' THEN
+          kinds[i] := 'remove';
+        ELSIF inner_text ~ '^[ \\t]*(?:\\.{2,}|…+)[ \\t]*$' THEN
+          kinds[i] := 'barrier';
+        ELSE
+          colon := strpos(inner_text, ':');
+          head := CASE WHEN colon > 0 THEN left(inner_text, colon - 1) ELSE inner_text END;
+          IF head !~* '^[ \\t]*(?:/[ \\t]*)?(?:(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)[ \\t/-]+)*(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?)|(?:(?:left|right)[ \\t-]*page))(?:[ \\t/-]+(?:(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?)|(?:(?:left|right)[ \\t-]*page))|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\??[ \\t]*$' THEN
+            kinds[i] := 'text';
+          ELSIF colon > 0 AND substr(inner_text, colon + 1) !~ '^[ \\t\\r\\n]*$' THEN
+            kinds[i] := CASE WHEN $2 AND head ~* '(?:^|[^a-z])(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[^a-z]|$)' THEN 'barrier' ELSE 'content' END;
+          ELSIF head ~* '(?:^|[^a-z])(?:illegible|unclear|cut[ \\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?)(?:[^a-z]|$)' THEN
+            kinds[i] := 'barrier';
+          ELSIF head ~* '(?:^|[^a-z])(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[^a-z]|$)' THEN
+            IF head ~ '^[ \\t]*/' THEN
+              kinds[i] := 'close';
+              IF top > 0 THEN
+                j := stack[top];
+                top := top - 1;
+                partner[i] := j;
+                partner[j] := i;
+              END IF;
+            ELSE
+              kinds[i] := 'open';
+              top := top + 1;
+              stack[top] := i;
+            END IF;
+          ELSE
+            kinds[i] := 'remove';
+          END IF;
+        END IF;
+      END LOOP;
+
+      i := 0;
+      FOREACH tok IN ARRAY coalesce(tokens, '{}') LOOP
+        i := i + 1;
+        CONTINUE WHEN i <= skip_until;
+        IF kinds[i] = 'text' THEN
+          m := m + 1; pkind[m] := 'text'; ptext[m] := tok;
+        ELSIF kinds[i] = 'remove' THEN
+          m := m + 1; pkind[m] := 'sentinel'; ptext[m] := '';
+        ELSIF kinds[i] = 'barrier' THEN
+          m := m + 1; pkind[m] := 'barrier'; ptext[m] := chr(2);
+        ELSIF kinds[i] = 'content' THEN
+          m := m + 1; pkind[m] := 'sentinel'; ptext[m] := '';
+          inner_text := left(substr(tok, strpos(tok, ':') + 1), -1);
+          IF inner_text <> '' THEN
+            m := m + 1; pkind[m] := 'text'; ptext[m] := inner_text;
+          END IF;
+          m := m + 1; pkind[m] := 'sentinel'; ptext[m] := '';
+        ELSIF partner[i] = 0 THEN
+          m := m + 1; pkind[m] := 'barrier'; ptext[m] := chr(2);
+        ELSIF $2 THEN
+          m := m + 1; pkind[m] := 'barrier'; ptext[m] := chr(2);
+          skip_until := partner[i];
+        ELSE
+          m := m + 1; pkind[m] := 'sentinel'; ptext[m] := '';
+        END IF;
+      END LOOP;
+
+      WHILE k <= m LOOP
+        IF pkind[k] <> 'sentinel' THEN
+          outn := outn + 1;
+          out_text[outn] := ptext[k];
+          k := k + 1;
+          CONTINUE;
+        END IF;
+        r := k;
+        q := k + 1;
+        LOOP
+          WHILE q <= m AND pkind[q] = 'text' AND ptext[q] ~ '^[ \\t]*$' LOOP
+            q := q + 1;
+          END LOOP;
+          EXIT WHEN q > m OR pkind[q] <> 'sentinel';
+          r := q;
+          q := q + 1;
+        END LOOP;
+        had_space := false;
+        WHILE outn > 0 LOOP
+          trimmed := rtrim(out_text[outn], E' \\t');
+          EXIT WHEN trimmed = out_text[outn];
+          had_space := true;
+          IF trimmed = '' THEN
+            outn := outn - 1;
+          ELSE
+            out_text[outn] := trimmed;
+            EXIT;
+          END IF;
+        END LOOP;
+        before_char := CASE WHEN outn > 0 THEN right(out_text[outn], 1) END;
+        after_char := CASE WHEN r < m THEN left(ptext[r + 1], 1) END;
+        IF after_char ~ '[[:alnum:]\\u0300-\\u036f\\u1ab0-\\u1aff\\u1dc0-\\u1dff\\u20d0-\\u20ff\\ufe20-\\ufe2f-]' AND (had_space OR before_char ~ '[[:alnum:]\\u0300-\\u036f\\u1ab0-\\u1aff\\u1dc0-\\u1dff\\u20d0-\\u20ff\\ufe20-\\ufe2f-]') THEN
+          outn := outn + 1;
+          out_text[outn] := ' ';
+        END IF;
+        k := r + 1;
+      END LOOP;
+
+      RETURN coalesce(array_to_string(out_text[1:outn], ''), '');
+    END
+  $$;`.execute(db);
   await sql`CREATE OR REPLACE FUNCTION description_search_text_sync()
   RETURNS TRIGGER
   LANGUAGE PLPGSQL
@@ -51,7 +187,7 @@ export async function up(db: Kysely<any>): Promise<void> {
   WHEN (OLD.description IS DISTINCT FROM NEW.description)
   EXECUTE FUNCTION description_search_text_sync();`.execute(db);
   await sql`INSERT INTO "migration_overrides" ("name", "value") VALUES ('function_f_search_text', '{"type":"function","name":"f_search_text","sql":"CREATE OR REPLACE FUNCTION f_search_text(text)\\n  RETURNS text\\n  PARALLEL SAFE STRICT IMMUTABLE LANGUAGE SQL\\n    RETURN regexp_replace(f_unaccent($1), ''\\\\m([[:alpha:]])\\\\.'', ''\\\\1'', ''g'')"}'::jsonb);`.execute(db);
-  await sql`INSERT INTO "migration_overrides" ("name", "value") VALUES ('function_f_strip_page_markers', '{"type":"function","name":"f_strip_page_markers","sql":"CREATE OR REPLACE FUNCTION f_strip_page_markers(text, boolean)\\n  RETURNS text\\n  PARALLEL SAFE STRICT IMMUTABLE LANGUAGE SQL\\n    RETURN regexp_replace(regexp_replace(regexp_replace(regexp_replace(CASE WHEN $2 THEN regexp_replace(regexp_replace($1, ''\\\\[[ \\\\t]*(?:(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\\\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?))[ \\\\t/-]+)*(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[ \\\\t/-]+(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\\\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\\\??[ \\\\t]*\\\\](?:[^\\\\[]|\\\\[(?![ \\\\t]*/?[ \\\\t]*(?:(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\\\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?))[ \\\\t/-]+)*(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[ \\\\t/-]+(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\\\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\\\??[ \\\\t]*\\\\]))*\\\\[[ \\\\t]*/[ \\\\t]*(?:(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\\\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?))[ \\\\t/-]+)*(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[ \\\\t/-]+(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\\\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\\\??[ \\\\t]*\\\\]'', chr(2), ''gi''), ''\\\\[[ \\\\t]*(?:(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\\\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?))[ \\\\t/-]+)*(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[ \\\\t/-]+(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\\\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\\\??[ \\\\t]*:[^\\\\[\\\\]]*\\\\]'', chr(2), ''gi'') ELSE $1 END, ''\\\\[[ \\\\t]*(?:/[ \\\\t]*)?(?:(?:(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)[ \\\\t/-]+)*(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\\\t-]*page))(?:[ \\\\t/-]+(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \\\\t-]*page)|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\\\??|(?:\\\\?+|\\\\.{2,}|…+))[ \\\\t]*(?::([^\\\\[\\\\]]*))?\\\\]'', chr(1) || ''\\\\1'' || chr(1), ''gi''), ''[ \\\\t]+\\\\u0001(?:[ \\\\t]*\\\\u0001)*(?=[[:alnum:]-])'', '' '', ''g''), ''(?<=[[:alnum:]-])\\\\u0001(?:[ \\\\t]*\\\\u0001)*(?=[[:alnum:]-])'', '' '', ''g''), ''[ \\\\t]*\\\\u0001(?:[ \\\\t]*\\\\u0001)*'', '''', ''g'')"}'::jsonb);`.execute(db);
+  await sql`INSERT INTO "migration_overrides" ("name", "value") VALUES ('function_f_strip_page_markers', '{"type":"function","name":"f_strip_page_markers","sql":"CREATE OR REPLACE FUNCTION f_strip_page_markers(text, boolean)\\n  RETURNS text\\n  PARALLEL SAFE STRICT IMMUTABLE LANGUAGE PLPGSQL\\n  AS $$\\n    DECLARE\\n      tokens text[];\\n      tok text;\\n      kinds text[] := ''{}'';\\n      partner int[] := ''{}'';\\n      stack int[] := ''{}'';\\n      top int := 0;\\n      i int := 0;\\n      j int;\\n      inner_text text;\\n      head text;\\n      colon int;\\n      skip_until int := 0;\\n      pkind text[] := ''{}'';\\n      ptext text[] := ''{}'';\\n      m int := 0;\\n      out_text text[] := ''{}'';\\n      outn int := 0;\\n      k int := 1;\\n      q int;\\n      r int;\\n      had_space boolean;\\n      trimmed text;\\n      before_char text;\\n      after_char text;\\n    BEGIN\\n      SELECT array_agg(t.match[1] ORDER BY t.n) INTO tokens\\n      FROM regexp_matches($1, ''(\\\\[[^\\\\[\\\\]]*\\\\]|[^\\\\[]+|\\\\[)'', ''g'') WITH ORDINALITY AS t(match, n);\\n\\n      FOREACH tok IN ARRAY coalesce(tokens, ''{}'') LOOP\\n        i := i + 1;\\n        partner[i] := 0;\\n        kinds[i] := ''text'';\\n        CONTINUE WHEN left(tok, 1) <> ''['' OR length(tok) < 2 OR right(tok, 1) <> '']'';\\n        inner_text := substr(tok, 2, length(tok) - 2);\\n        IF inner_text ~ ''^[ \\\\t]*\\\\?+[ \\\\t]*$'' THEN\\n          kinds[i] := ''remove'';\\n        ELSIF inner_text ~ ''^[ \\\\t]*(?:\\\\.{2,}|…+)[ \\\\t]*$'' THEN\\n          kinds[i] := ''barrier'';\\n        ELSE\\n          colon := strpos(inner_text, '':'');\\n          head := CASE WHEN colon > 0 THEN left(inner_text, colon - 1) ELSE inner_text END;\\n          IF head !~* ''^[ \\\\t]*(?:/[ \\\\t]*)?(?:(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)[ \\\\t/-]+)*(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?)|(?:(?:left|right)[ \\\\t-]*page))(?:[ \\\\t/-]+(?:(?:(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)|(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?)|(?:(?:left|right)[ \\\\t-]*page))|(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)))*\\\\??[ \\\\t]*$'' THEN\\n            kinds[i] := ''text'';\\n          ELSIF colon > 0 AND substr(inner_text, colon + 1) !~ ''^[ \\\\t\\\\r\\\\n]*$'' THEN\\n            kinds[i] := CASE WHEN $2 AND head ~* ''(?:^|[^a-z])(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[^a-z]|$)'' THEN ''barrier'' ELSE ''content'' END;\\n          ELSIF head ~* ''(?:^|[^a-z])(?:illegible|unclear|cut[ \\\\t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?)(?:[^a-z]|$)'' THEN\\n            kinds[i] := ''barrier'';\\n          ELSIF head ~* ''(?:^|[^a-z])(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)(?:[^a-z]|$)'' THEN\\n            IF head ~ ''^[ \\\\t]*/'' THEN\\n              kinds[i] := ''close'';\\n              IF top > 0 THEN\\n                j := stack[top];\\n                top := top - 1;\\n                partner[i] := j;\\n                partner[j] := i;\\n              END IF;\\n            ELSE\\n              kinds[i] := ''open'';\\n              top := top + 1;\\n              stack[top] := i;\\n            END IF;\\n          ELSE\\n            kinds[i] := ''remove'';\\n          END IF;\\n        END IF;\\n      END LOOP;\\n\\n      i := 0;\\n      FOREACH tok IN ARRAY coalesce(tokens, ''{}'') LOOP\\n        i := i + 1;\\n        CONTINUE WHEN i <= skip_until;\\n        IF kinds[i] = ''text'' THEN\\n          m := m + 1; pkind[m] := ''text''; ptext[m] := tok;\\n        ELSIF kinds[i] = ''remove'' THEN\\n          m := m + 1; pkind[m] := ''sentinel''; ptext[m] := '''';\\n        ELSIF kinds[i] = ''barrier'' THEN\\n          m := m + 1; pkind[m] := ''barrier''; ptext[m] := chr(2);\\n        ELSIF kinds[i] = ''content'' THEN\\n          m := m + 1; pkind[m] := ''sentinel''; ptext[m] := '''';\\n          inner_text := left(substr(tok, strpos(tok, '':'') + 1), -1);\\n          IF inner_text <> '''' THEN\\n            m := m + 1; pkind[m] := ''text''; ptext[m] := inner_text;\\n          END IF;\\n          m := m + 1; pkind[m] := ''sentinel''; ptext[m] := '''';\\n        ELSIF partner[i] = 0 THEN\\n          m := m + 1; pkind[m] := ''barrier''; ptext[m] := chr(2);\\n        ELSIF $2 THEN\\n          m := m + 1; pkind[m] := ''barrier''; ptext[m] := chr(2);\\n          skip_until := partner[i];\\n        ELSE\\n          m := m + 1; pkind[m] := ''sentinel''; ptext[m] := '''';\\n        END IF;\\n      END LOOP;\\n\\n      WHILE k <= m LOOP\\n        IF pkind[k] <> ''sentinel'' THEN\\n          outn := outn + 1;\\n          out_text[outn] := ptext[k];\\n          k := k + 1;\\n          CONTINUE;\\n        END IF;\\n        r := k;\\n        q := k + 1;\\n        LOOP\\n          WHILE q <= m AND pkind[q] = ''text'' AND ptext[q] ~ ''^[ \\\\t]*$'' LOOP\\n            q := q + 1;\\n          END LOOP;\\n          EXIT WHEN q > m OR pkind[q] <> ''sentinel'';\\n          r := q;\\n          q := q + 1;\\n        END LOOP;\\n        had_space := false;\\n        WHILE outn > 0 LOOP\\n          trimmed := rtrim(out_text[outn], E'' \\\\t'');\\n          EXIT WHEN trimmed = out_text[outn];\\n          had_space := true;\\n          IF trimmed = '''' THEN\\n            outn := outn - 1;\\n          ELSE\\n            out_text[outn] := trimmed;\\n            EXIT;\\n          END IF;\\n        END LOOP;\\n        before_char := CASE WHEN outn > 0 THEN right(out_text[outn], 1) END;\\n        after_char := CASE WHEN r < m THEN left(ptext[r + 1], 1) END;\\n        IF after_char ~ ''[[:alnum:]\\\\u0300-\\\\u036f\\\\u1ab0-\\\\u1aff\\\\u1dc0-\\\\u1dff\\\\u20d0-\\\\u20ff\\\\ufe20-\\\\ufe2f-]'' AND (had_space OR before_char ~ ''[[:alnum:]\\\\u0300-\\\\u036f\\\\u1ab0-\\\\u1aff\\\\u1dc0-\\\\u1dff\\\\u20d0-\\\\u20ff\\\\ufe20-\\\\ufe2f-]'') THEN\\n          outn := outn + 1;\\n          out_text[outn] := '' '';\\n        END IF;\\n        k := r + 1;\\n      END LOOP;\\n\\n      RETURN coalesce(array_to_string(out_text[1:outn], ''''), '''');\\n    END\\n  $$;"}'::jsonb);`.execute(db);
   await sql`INSERT INTO "migration_overrides" ("name", "value") VALUES ('function_description_search_text_sync', '{"type":"function","name":"description_search_text_sync","sql":"CREATE OR REPLACE FUNCTION description_search_text_sync()\\n  RETURNS TRIGGER\\n  LANGUAGE PLPGSQL\\n  AS $$\\n    BEGIN\\n      IF NEW.description IS NULL OR NEW.description = '''' THEN\\n        DELETE FROM description_search_text WHERE \\"assetId\\" = NEW.\\"assetId\\";\\n      ELSE\\n        INSERT INTO description_search_text (\\"assetId\\", \\"text\\")\\n        VALUES (NEW.\\"assetId\\", f_search_text(f_strip_page_markers(NEW.description, false)))\\n        ON CONFLICT (\\"assetId\\") DO UPDATE SET \\"text\\" = excluded.\\"text\\";\\n      END IF;\\n      RETURN NULL;\\n    END\\n  $$;"}'::jsonb);`.execute(db);
   await sql`INSERT INTO "migration_overrides" ("name", "value") VALUES ('trigger_asset_exif_description_search_text_update', '{"type":"trigger","name":"asset_exif_description_search_text_update","sql":"CREATE OR REPLACE TRIGGER \\"asset_exif_description_search_text_update\\"\\n  AFTER UPDATE ON \\"asset_exif\\"\\n  FOR EACH ROW\\n  WHEN (OLD.description IS DISTINCT FROM NEW.description)\\n  EXECUTE FUNCTION description_search_text_sync();"}'::jsonb);`.execute(db);
   await sql`INSERT INTO "migration_overrides" ("name", "value") VALUES ('trigger_asset_exif_description_search_text_insert', '{"type":"trigger","name":"asset_exif_description_search_text_insert","sql":"CREATE OR REPLACE TRIGGER \\"asset_exif_description_search_text_insert\\"\\n  AFTER INSERT ON \\"asset_exif\\"\\n  FOR EACH ROW\\n  WHEN (NEW.description IS NOT NULL AND NEW.description <> '''')\\n  EXECUTE FUNCTION description_search_text_sync();"}'::jsonb);`.execute(db);

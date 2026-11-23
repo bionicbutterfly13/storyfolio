@@ -7,7 +7,6 @@ import {
   SEARCH_DROPS_STRUCK_TEXT,
   descriptionSearchTextSql,
   pageTextForEmbedding,
-  sqlPattern,
   stripPageMarkers,
   stripPageMarkersMapped,
   stripPageMarkersSqlBody,
@@ -109,15 +108,32 @@ describe('stripPageMarkersMapped', () => {
 });
 
 describe('phrases and words after stripping', () => {
-  it('matches a phrase across a removed marker, never a marker word', () => {
-    const text = stripPageMarkers('he turned [?] on the [crossed out] light', { dropStruck: false });
+  it('matches a phrase across a transparent marker, never a marker word', () => {
+    const text = stripPageMarkers('he turned [?] on the [left page] light', { dropStruck: false });
     expect(matchesWord('turned on', text)).toBe(true);
     expect(matchesWord('the light', text)).toBe(true);
-    expect(matchesWord('crossed', text)).toBe(false);
+    expect(matchesWord('left', text)).toBe(false);
+  });
+
+  it('never matches a phrase across an omission or an unpaired struck marker', () => {
+    for (const marker of [
+      '[...]',
+      '[…]',
+      '[illegible]',
+      '[gap]',
+      '[cut off]',
+      '[covered by finger]',
+      '[crossed out]',
+    ]) {
+      const text = stripPageMarkers(`he turned ${marker} on`, { dropStruck: false });
+      expect(matchesWord('turned on', text), marker).toBe(false);
+      expect(matchesWord('turned', text) && matchesWord('on', text), marker).toBe(true);
+    }
   });
 
   it('never joins two words, and never makes a phrase across a dropped struck span', () => {
     expect(matchesWord('turned', stripPageMarkers('tur[?]ned', { dropStruck: false }))).toBe(false);
+    expect(matchesWord('cafénoir', stripPageMarkers('café[?]noir', { dropStruck: false }))).toBe(false);
     const page = 'went [strike]to the[/strike] home';
     expect(matchesWord('went to the home', stripPageMarkers(page, { dropStruck: false }))).toBe(true);
     expect(matchesWord('went home', stripPageMarkers(page, { dropStruck: false }))).toBe(false);
@@ -128,24 +144,63 @@ describe('phrases and words after stripping', () => {
   });
 });
 
+describe('struck spans when struck text is dropped', () => {
+  it('drops the whole outer span of nested spans', () => {
+    expect(stripPageMarkers('a [strike]b [del]c[/del] d[/strike] e', { dropStruck: true })).toBe('a \u{2} e');
+  });
+
+  it('closes a span with a closing tag of another struck spelling', () => {
+    expect(stripPageMarkers('a [strikethrough]b[/crossed out] c', { dropStruck: true })).toBe('a \u{2} c');
+  });
+
+  it('leaves the text after an unclosed tag', () => {
+    expect(stripPageMarkers('a [strike]b c', { dropStruck: true })).toBe('a \u{2}b c');
+  });
+});
+
+// The old regex passes rescanned whitespace runs (quadratic); the scanner reads every character a fixed number of times.
+describe('linear time on adversarial pages', () => {
+  const pages: Record<string, string> = {
+    '200,000 spaces': ' '.repeat(200_000),
+    '200,000 spaces then a word': ' '.repeat(200_000) + 'x',
+    '200,000 line breaks': '\n'.repeat(200_000),
+    '50,000 open brackets': '['.repeat(50_000),
+    '1 MB without markers': 'lorem ipsum dolor sit amet, consectetur.\n'.repeat(25_000),
+    '50,000 unclosed tags': '[strike] word '.repeat(50_000),
+    '50,000 nested spans': '[strike]'.repeat(50_000) + 'x' + '[/strike]'.repeat(50_000),
+    '50,000 transparent markers in one run': '   [?]   '.repeat(50_000),
+    'one unclosed bracket before 1 MB': '[' + 'a'.repeat(1_000_000),
+  };
+
+  it.each(Object.entries(pages))('%s', (_, page) => {
+    const start = performance.now();
+    stripPageMarkersMapped(page, { dropStruck: false });
+    stripPageMarkers(page, { dropStruck: true });
+    // generous: about 0.1-0.3 s each on a loaded machine; the old passes took 13 s for 40,000 spaces
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+});
+
 describe('pageTextForEmbedding', () => {
   it('drops markers and struck-through text, keeping case, accents and punctuation', () => {
     expect(pageTextForEmbedding('Café [?] at [strike]nine[/strike] ten [crossed out: maybe].')).toBe('Café at ten.');
     expect(pageTextForEmbedding('[strike]First[/strike] line\nnext [del]x[/del]\n[illegible]')).toBe('line\nnext');
     expect(pageTextForEmbedding('[illegible] [?]')).toBe('');
+    expect(pageTextForEmbedding('he turned [illegible] on')).toBe('he turned on');
     expect(pageTextForEmbedding('keep [my note] and [illegible: maybe] words')).toBe('keep [my note] and maybe words');
   });
 });
 
 describe('SQL', () => {
-  it('builds the function body from the shared patterns', () => {
+  it('builds the PL/pgSQL body from the shared patterns', () => {
     const body = stripPageMarkersSqlBody();
-    for (const pattern of Object.values(MARKER_PATTERNS)) {
-      expect(body).toContain(`'${sqlPattern(pattern)}'`);
+    expect(body).toContain(`'(${MARKER_PATTERNS.token})'`);
+    for (const [name, pattern] of Object.entries(MARKER_PATTERNS)) {
+      if (name !== 'token') {
+        expect(body, name).toContain(`'${pattern}'`);
+      }
     }
-    expect(body).toContain('CASE WHEN $2 THEN');
-    expect(body).not.toContain('ALNUM');
-    expect(body).toContain('[[:alnum:]-]');
+    expect(body).toContain('[[:alnum:]');
   });
 
   it('stores search text per the one struck-text switch', () => {

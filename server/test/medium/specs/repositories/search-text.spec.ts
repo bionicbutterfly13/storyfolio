@@ -110,7 +110,7 @@ describe('search text', () => {
     await expect(searchText(asset.id)).resolves.toBeUndefined();
 
     await ctx.newExif({ assetId: asset.id, description: 'he turned [?] on the [crossed out] light at U.N.' });
-    await expect(searchText(asset.id)).resolves.toBe('he turned on the light at UN');
+    await expect(searchText(asset.id)).resolves.toBe('he turned on the \u{2} light at UN');
 
     await ctx.database
       .updateTable('asset_exif')
@@ -148,11 +148,33 @@ describe('search text', () => {
 
     for (const pageTextOnly of [false, true]) {
       await expect(find('turned on', pageTextOnly)).resolves.toBe(true);
-      await expect(find('light and', pageTextOnly)).resolves.toBe(true);
+      await expect(find('the light', pageTextOnly)).resolves.toBe(true);
+      // omission and unpaired struck markers are phrase barriers
+      await expect(find('light and', pageTextOnly)).resolves.toBe(false);
+      await expect(find('and left', pageTextOnly)).resolves.toBe(false);
+      await expect(find('left', pageTextOnly)).resolves.toBe(true);
       await expect(find('crossed', pageTextOnly)).resolves.toBe(false);
       await expect(find('illegible', pageTextOnly)).resolves.toBe(false);
     }
   });
+
+  it('cleans adversarial pages in linear time', async () => {
+    const pages = [
+      ' '.repeat(200_000) + 'x',
+      '['.repeat(50_000),
+      'lorem ipsum dolor sit amet, consectetur.\n'.repeat(25_000),
+      '[strike] word '.repeat(20_000),
+      '[strike]'.repeat(20_000) + 'x' + '[/strike]'.repeat(20_000),
+    ];
+    for (const page of pages) {
+      const start = performance.now();
+      await sql`select f_strip_page_markers(${page}, false), f_strip_page_markers(${page}, true)`.execute(
+        defaultDatabase,
+      );
+      // generous: a few seconds at most on a loaded machine
+      expect(performance.now() - start).toBeLessThan(30_000);
+    }
+  }, 300_000);
 
   it('lets the ILIKE pre-filters use the trigram indexes', async () => {
     const description = defaultDatabase
