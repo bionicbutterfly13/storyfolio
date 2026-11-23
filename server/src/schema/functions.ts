@@ -1,4 +1,5 @@
 import { registerFunction } from '@immich/sql-tools';
+import { descriptionSearchTextSql, stripPageMarkersSqlBody } from 'src/utils/page-text-markers.js'; // fork: search text
 
 export const immich_uuid_v7 = registerFunction({
   name: 'immich_uuid_v7',
@@ -68,6 +69,49 @@ export const f_unaccent = registerFunction({
   strict: true,
   behavior: 'immutable',
   return: `unaccent('unaccent', $1)`,
+});
+
+// fork: search text - the text all-text search compares: unaccented, abbreviation dots dropped ("U.N." = "UN").
+export const f_search_text = registerFunction({
+  name: 'f_search_text',
+  arguments: ['text'],
+  returnType: 'text',
+  language: 'SQL',
+  parallel: 'safe',
+  strict: true,
+  behavior: 'immutable',
+  return: String.raw`regexp_replace(f_unaccent($1), '\m([[:alpha:]])\.', '\1', 'g')`,
+});
+
+// fork: search text - page text without transcription markers; $2 = also drop struck-through text
+// (src/utils/page-text-markers.ts is the definition, shared with the TypeScript and web copies)
+export const f_strip_page_markers = registerFunction({
+  name: 'f_strip_page_markers',
+  arguments: ['text', 'boolean'],
+  returnType: 'text',
+  language: 'SQL',
+  parallel: 'safe',
+  strict: true,
+  behavior: 'immutable',
+  return: stripPageMarkersSqlBody(),
+});
+
+// fork: search text - keeps description_search_text in step with asset_exif.description
+export const description_search_text_sync = registerFunction({
+  name: 'description_search_text_sync',
+  returnType: 'TRIGGER',
+  language: 'PLPGSQL',
+  body: `
+    BEGIN
+      IF NEW.description IS NULL OR NEW.description = '' THEN
+        DELETE FROM description_search_text WHERE "assetId" = NEW."assetId";
+      ELSE
+        INSERT INTO description_search_text ("assetId", "text")
+        VALUES (NEW."assetId", ${descriptionSearchTextSql('NEW.description')})
+        ON CONFLICT ("assetId") DO UPDATE SET "text" = excluded."text";
+      END IF;
+      RETURN NULL;
+    END`,
 });
 
 export const ll_to_earth_public = registerFunction({

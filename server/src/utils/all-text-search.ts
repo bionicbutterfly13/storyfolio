@@ -12,11 +12,9 @@ type Token = { kind: 'term'; value: string } | { kind: 'or' };
 
 /**
  * Drop the dot after a single letter that starts a word, so "U.N." and "U.N" read as "UN".
- * The SQL side applies the same rule to the searched text (ABBREVIATION_SQL_PATTERN).
+ * The SQL side applies the same rule to the searched text (f_search_text in src/schema/functions.ts).
  */
 export const normalizeAbbreviations = (value: string) => value.replaceAll(/(?<![\p{L}\p{N}_])(\p{L})\./gu, '$1');
-const ABBREVIATION_SQL_PATTERN = String.raw`\m([[:alpha:]])\.`;
-const ABBREVIATION_SQL_REPLACEMENT = String.raw`\1`;
 
 const tokenize = (query: string): Token[] => {
   const tokens: Token[] = [];
@@ -169,7 +167,9 @@ export const storageRootPattern = (mediaLocation: string) => {
  * One term matches an asset when it appears in any searchable text field, case/accent-insensitively. `term` must
  * already be unaccented (f_unaccent) so escaping happens after unaccenting. Abbreviation dots are ignored on both
  * sides for free-text fields (description, OCR, tags, people, albums, place and camera fields); the file name and
- * path are matched as stored, against the term with or without its dots. Every term and phrase must be a whole
+ * path are matched as stored, against the term with or without its dots. The description is matched without its
+ * transcription markers (fork: search text, src/utils/page-text-markers.ts), so "turned [?] on" matches the phrase
+ * "turned on" and marker words such as "crossed out" never match. Every term and phrase must be a whole
  * word (see wholeWordPattern: a hyphenated word is one word, so "ray" never matches "X-ray"). Related tables are
  * probed with correlated EXISTS subqueries so no rows are multiplied. Tags and people are the viewer's own; albums
  * are ones the viewer belongs to.
@@ -199,10 +199,9 @@ export const allTextTermPredicate = (
 
   const normalizedTerm = normalizeAbbreviations(term);
   const freeTextMatch = matcher(normalizedTerm);
-  const matches = (column: string) =>
-    freeTextMatch(
-      sql<string>`regexp_replace(f_unaccent(${sql.ref(column)}), ${ABBREVIATION_SQL_PATTERN}, ${ABBREVIATION_SQL_REPLACEMENT}, 'g')`,
-    );
+  // fork: search text - f_search_text = unaccent + abbreviation dots; the OCR trigram index idx_ocr_search_search_text
+  // is on this same expression
+  const matches = (column: string) => freeTextMatch(sql<string>`f_search_text(${sql.ref(column)})`);
   const fileMatchers = [...new Set([term, normalizedTerm])].map((value) => matcher(value));
   const matchesFile = (text: Expression<string>) => eb.or(fileMatchers.map((match) => match(sql`f_unaccent(${text})`)));
 
@@ -214,18 +213,19 @@ export const allTextTermPredicate = (
       .where(matches('all_text_ocr.text')),
   );
 
+  // fork: search text - the description is matched in its stored search form (description_search_text: markers
+  // removed, already f_search_text), whose trigram index backs the ILIKE pre-filter
+  const descriptionMatch = eb.exists(
+    eb
+      .selectFrom('description_search_text as all_text_description')
+      .select(sql.lit(1).as('exists'))
+      .whereRef('all_text_description.assetId', '=', 'asset.id')
+      .where(freeTextMatch(sql.ref('all_text_description.text'))),
+  );
+
   // fork: album search - page text only: the description and the OCR text, nothing else
   if (pageTextOnly) {
-    return eb.or([
-      eb.exists(
-        eb
-          .selectFrom('asset_exif as all_text_exif')
-          .select(sql.lit(1).as('exists'))
-          .whereRef('all_text_exif.assetId', '=', 'asset.id')
-          .where(matches('all_text_exif.description')),
-      ),
-      ocrMatch,
-    ]);
+    return eb.or([descriptionMatch, ocrMatch]);
   }
 
   return eb.or([
@@ -238,12 +238,13 @@ export const allTextTermPredicate = (
         .whereRef('all_text_exif.assetId', '=', 'asset.id')
         .where((eb) =>
           eb.or(
-            (['description', 'city', 'state', 'country', 'make', 'model', 'lensModel'] as const).map((column) =>
+            (['city', 'state', 'country', 'make', 'model', 'lensModel'] as const).map((column) =>
               matches(`all_text_exif.${column}`),
             ),
           ),
         ),
     ),
+    descriptionMatch,
     ocrMatch,
     // Only the viewer's own tags, so another user's tag names on a shared/partner asset cannot be probed.
     eb.exists(

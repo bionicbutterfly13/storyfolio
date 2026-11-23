@@ -1,4 +1,6 @@
 import {
+  AfterInsertTrigger,
+  AfterUpdateTrigger,
   Column,
   ForeignKeyColumn,
   type Generated,
@@ -10,6 +12,7 @@ import {
 } from '@immich/sql-tools';
 import { LockableProperty } from 'src/database.js';
 import { UpdateIdColumn, UpdatedAtTrigger } from 'src/decorators.js';
+import { description_search_text_sync } from 'src/schema/functions.js'; // fork: search text
 import { AssetTable } from 'src/schema/tables/asset.table.js';
 
 @Table('asset_exif')
@@ -19,6 +22,19 @@ import { AssetTable } from 'src/schema/tables/asset.table.js';
   expression: 'll_to_earth_public(latitude, longitude)',
 })
 @UpdatedAtTrigger('asset_exif_updatedAt')
+// fork: search text - keep description_search_text in step with the description
+@AfterInsertTrigger({
+  name: 'asset_exif_description_search_text_insert',
+  scope: 'row',
+  function: description_search_text_sync,
+  when: `NEW.description IS NOT NULL AND NEW.description <> ''`,
+})
+@AfterUpdateTrigger({
+  name: 'asset_exif_description_search_text_update',
+  scope: 'row',
+  function: description_search_text_sync,
+  when: 'OLD.description IS DISTINCT FROM NEW.description',
+})
 export class AssetExifTable {
   @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', primary: true })
   assetId!: string;
