@@ -1,0 +1,1805 @@
+{
+  "_doc": "Shared transcription-marker cases (fork: search text). keep = f_strip_page_markers(text, false), drop = f_strip_page_markers(text, true); \\u0002 is the barrier that replaces an omission marker, an unpaired struck marker, or a dropped struck span (no phrase matches across it). Run by server/src/utils/page-text-markers.spec.ts (TypeScript), web/src/lib/utils/page-text-markers.spec.ts (web copy) and server/test/medium/specs/repositories/search-text.spec.ts (Postgres).",
+  "cases": [
+    {
+      "name": "removes the transparent marker [?]",
+      "text": "one [?] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the transparent marker [??]",
+      "text": "one [??] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the transparent marker [???]",
+      "text": "one [???] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the transparent marker [ ? ]",
+      "text": "one [ ? ] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the transparent marker [left page]",
+      "text": "one [left page] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the transparent marker [right page]",
+      "text": "one [right page] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the transparent marker [left page body]",
+      "text": "one [left page body] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the transparent marker [right page body]",
+      "text": "one [right page body] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the transparent marker [Left-Page]",
+      "text": "one [Left-Page] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "the omission marker [...] is a phrase barrier",
+      "text": "turned [...] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [...] at a line start and end",
+      "text": "[...] on\nturned [...]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker […] is a phrase barrier",
+      "text": "turned […] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker […] at a line start and end",
+      "text": "[…] on\nturned […]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [illegible] is a phrase barrier",
+      "text": "turned [illegible] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [illegible] at a line start and end",
+      "text": "[illegible] on\nturned [illegible]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [unclear] is a phrase barrier",
+      "text": "turned [unclear] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [unclear] at a line start and end",
+      "text": "[unclear] on\nturned [unclear]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [cut off] is a phrase barrier",
+      "text": "turned [cut off] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [cut off] at a line start and end",
+      "text": "[cut off] on\nturned [cut off]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [cut-off] is a phrase barrier",
+      "text": "turned [cut-off] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [cut-off] at a line start and end",
+      "text": "[cut-off] on\nturned [cut-off]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [rest cut off] is a phrase barrier",
+      "text": "turned [rest cut off] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [rest cut off] at a line start and end",
+      "text": "[rest cut off] on\nturned [rest cut off]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [scribble] is a phrase barrier",
+      "text": "turned [scribble] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [scribble] at a line start and end",
+      "text": "[scribble] on\nturned [scribble]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [scribbles] is a phrase barrier",
+      "text": "turned [scribbles] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [scribbles] at a line start and end",
+      "text": "[scribbles] on\nturned [scribbles]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [scribble out] is a phrase barrier",
+      "text": "turned [scribble out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [scribble out] at a line start and end",
+      "text": "[scribble out] on\nturned [scribble out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [ink blot/scribble] is a phrase barrier",
+      "text": "turned [ink blot/scribble] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [ink blot/scribble] at a line start and end",
+      "text": "[ink blot/scribble] on\nturned [ink blot/scribble]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [crossed out scribble] is a phrase barrier",
+      "text": "turned [crossed out scribble] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [crossed out scribble] at a line start and end",
+      "text": "[crossed out scribble] on\nturned [crossed out scribble]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [illegible cross-out] is a phrase barrier",
+      "text": "turned [illegible cross-out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [illegible cross-out] at a line start and end",
+      "text": "[illegible cross-out] on\nturned [illegible cross-out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [illegible strikeout] is a phrase barrier",
+      "text": "turned [illegible strikeout] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [illegible strikeout] at a line start and end",
+      "text": "[illegible strikeout] on\nturned [illegible strikeout]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [illegible/crossed out] is a phrase barrier",
+      "text": "turned [illegible/crossed out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [illegible/crossed out] at a line start and end",
+      "text": "[illegible/crossed out] on\nturned [illegible/crossed out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [illegible word crossed out] is a phrase barrier",
+      "text": "turned [illegible word crossed out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [illegible word crossed out] at a line start and end",
+      "text": "[illegible word crossed out] on\nturned [illegible word crossed out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [covered/unclear] is a phrase barrier",
+      "text": "turned [covered/unclear] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [covered/unclear] at a line start and end",
+      "text": "[covered/unclear] on\nturned [covered/unclear]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [covered] is a phrase barrier",
+      "text": "turned [covered] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [covered] at a line start and end",
+      "text": "[covered] on\nturned [covered]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [partially covered] is a phrase barrier",
+      "text": "turned [partially covered] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [partially covered] at a line start and end",
+      "text": "[partially covered] on\nturned [partially covered]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [word covered] is a phrase barrier",
+      "text": "turned [word covered] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [word covered] at a line start and end",
+      "text": "[word covered] on\nturned [word covered]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [covered by finger] is a phrase barrier",
+      "text": "turned [covered by finger] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [covered by finger] at a line start and end",
+      "text": "[covered by finger] on\nturned [covered by finger]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [covered by fingers] is a phrase barrier",
+      "text": "turned [covered by fingers] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [covered by fingers] at a line start and end",
+      "text": "[covered by fingers] on\nturned [covered by fingers]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [covered by thumb] is a phrase barrier",
+      "text": "turned [covered by thumb] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [covered by thumb] at a line start and end",
+      "text": "[covered by thumb] on\nturned [covered by thumb]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [finger covering word] is a phrase barrier",
+      "text": "turned [finger covering word] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [finger covering word] at a line start and end",
+      "text": "[finger covering word] on\nturned [finger covering word]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [obscured] is a phrase barrier",
+      "text": "turned [obscured] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [obscured] at a line start and end",
+      "text": "[obscured] on\nturned [obscured]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [several words obscured] is a phrase barrier",
+      "text": "turned [several words obscured] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [several words obscured] at a line start and end",
+      "text": "[several words obscured] on\nturned [several words obscured]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [gap] is a phrase barrier",
+      "text": "turned [gap] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [gap] at a line start and end",
+      "text": "[gap] on\nturned [gap]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [symbol] is a phrase barrier",
+      "text": "turned [symbol] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [symbol] at a line start and end",
+      "text": "[symbol] on\nturned [symbol]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [symbol?] is a phrase barrier",
+      "text": "turned [symbol?] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [symbol?] at a line start and end",
+      "text": "[symbol?] on\nturned [symbol?]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [/covered] is a phrase barrier",
+      "text": "turned [/covered] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [/covered] at a line start and end",
+      "text": "[/covered] on\nturned [/covered]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [/unclear] is a phrase barrier",
+      "text": "turned [/unclear] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [/unclear] at a line start and end",
+      "text": "[/unclear] on\nturned [/unclear]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the omission marker [ illegible ] is a phrase barrier",
+      "text": "turned [ illegible ] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the omission marker [ illegible ] at a line start and end",
+      "text": "[ illegible ] on\nturned [ illegible ]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [crossed out] is a phrase barrier",
+      "text": "turned [crossed out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [crossed out] at a line start and end",
+      "text": "[crossed out] on\nturned [crossed out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [Crossed Out] is a phrase barrier",
+      "text": "turned [Crossed Out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [Crossed Out] at a line start and end",
+      "text": "[Crossed Out] on\nturned [Crossed Out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [CROSSED OUT] is a phrase barrier",
+      "text": "turned [CROSSED OUT] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [CROSSED OUT] at a line start and end",
+      "text": "[CROSSED OUT] on\nturned [CROSSED OUT]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [crossed out text] is a phrase barrier",
+      "text": "turned [crossed out text] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [crossed out text] at a line start and end",
+      "text": "[crossed out text] on\nturned [crossed out text]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [crossed-out text] is a phrase barrier",
+      "text": "turned [crossed-out text] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [crossed-out text] at a line start and end",
+      "text": "[crossed-out text] on\nturned [crossed-out text]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [crossed out word] is a phrase barrier",
+      "text": "turned [crossed out word] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [crossed out word] at a line start and end",
+      "text": "[crossed out word] on\nturned [crossed out word]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [crossed out words] is a phrase barrier",
+      "text": "turned [crossed out words] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [crossed out words] at a line start and end",
+      "text": "[crossed out words] on\nturned [crossed out words]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [cross-out] is a phrase barrier",
+      "text": "turned [cross-out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [cross-out] at a line start and end",
+      "text": "[cross-out] on\nturned [cross-out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [cross out] is a phrase barrier",
+      "text": "turned [cross out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [cross out] at a line start and end",
+      "text": "[cross out] on\nturned [cross out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [crossout] is a phrase barrier",
+      "text": "turned [crossout] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [crossout] at a line start and end",
+      "text": "[crossout] on\nturned [crossout]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [cross-through] is a phrase barrier",
+      "text": "turned [cross-through] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [cross-through] at a line start and end",
+      "text": "[cross-through] on\nturned [cross-through]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [cross through] is a phrase barrier",
+      "text": "turned [cross through] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [cross through] at a line start and end",
+      "text": "[cross through] on\nturned [cross through]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [strike] is a phrase barrier",
+      "text": "turned [strike] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [strike] at a line start and end",
+      "text": "[strike] on\nturned [strike]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [strikethrough] is a phrase barrier",
+      "text": "turned [strikethrough] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [strikethrough] at a line start and end",
+      "text": "[strikethrough] on\nturned [strikethrough]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [strike-through] is a phrase barrier",
+      "text": "turned [strike-through] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [strike-through] at a line start and end",
+      "text": "[strike-through] on\nturned [strike-through]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [strikeout] is a phrase barrier",
+      "text": "turned [strikeout] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [strikeout] at a line start and end",
+      "text": "[strikeout] on\nturned [strikeout]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [strokeout] is a phrase barrier",
+      "text": "turned [strokeout] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [strokeout] at a line start and end",
+      "text": "[strokeout] on\nturned [strokeout]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [struck through] is a phrase barrier",
+      "text": "turned [struck through] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [struck through] at a line start and end",
+      "text": "[struck through] on\nturned [struck through]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [struck-through] is a phrase barrier",
+      "text": "turned [struck-through] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [struck-through] at a line start and end",
+      "text": "[struck-through] on\nturned [struck-through]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [struck through text] is a phrase barrier",
+      "text": "turned [struck through text] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [struck through text] at a line start and end",
+      "text": "[struck through text] on\nturned [struck through text]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [struck-through text] is a phrase barrier",
+      "text": "turned [struck-through text] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [struck-through text] at a line start and end",
+      "text": "[struck-through text] on\nturned [struck-through text]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [struckthrough text] is a phrase barrier",
+      "text": "turned [struckthrough text] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [struckthrough text] at a line start and end",
+      "text": "[struckthrough text] on\nturned [struckthrough text]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [struck-out text] is a phrase barrier",
+      "text": "turned [struck-out text] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [struck-out text] at a line start and end",
+      "text": "[struck-out text] on\nturned [struck-out text]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [struck through word] is a phrase barrier",
+      "text": "turned [struck through word] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [struck through word] at a line start and end",
+      "text": "[struck through word] on\nturned [struck through word]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [struck-through word] is a phrase barrier",
+      "text": "turned [struck-through word] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [struck-through word] at a line start and end",
+      "text": "[struck-through word] on\nturned [struck-through word]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [struck-through doodle] is a phrase barrier",
+      "text": "turned [struck-through doodle] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [struck-through doodle] at a line start and end",
+      "text": "[struck-through doodle] on\nturned [struck-through doodle]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [struck-through word/doodle] is a phrase barrier",
+      "text": "turned [struck-through word/doodle] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [struck-through word/doodle] at a line start and end",
+      "text": "[struck-through word/doodle] on\nturned [struck-through word/doodle]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [del] is a phrase barrier",
+      "text": "turned [del] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [del] at a line start and end",
+      "text": "[del] on\nturned [del]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [deleted] is a phrase barrier",
+      "text": "turned [deleted] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [deleted] at a line start and end",
+      "text": "[deleted] on\nturned [deleted]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [deleted text] is a phrase barrier",
+      "text": "turned [deleted text] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [deleted text] at a line start and end",
+      "text": "[deleted text] on\nturned [deleted text]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [deletion] is a phrase barrier",
+      "text": "turned [deletion] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [deletion] at a line start and end",
+      "text": "[deletion] on\nturned [deletion]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [scratched out] is a phrase barrier",
+      "text": "turned [scratched out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [scratched out] at a line start and end",
+      "text": "[scratched out] on\nturned [scratched out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [scratch] is a phrase barrier",
+      "text": "turned [scratch] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [scratch] at a line start and end",
+      "text": "[scratch] on\nturned [scratch]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [scratchout] is a phrase barrier",
+      "text": "turned [scratchout] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [scratchout] at a line start and end",
+      "text": "[scratchout] on\nturned [scratchout]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [ crossed out ] is a phrase barrier",
+      "text": "turned [ crossed out ] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [ crossed out ] at a line start and end",
+      "text": "[ crossed out ] on\nturned [ crossed out ]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [s] is a phrase barrier",
+      "text": "turned [s] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [s] at a line start and end",
+      "text": "[s] on\nturned [s]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [S] is a phrase barrier",
+      "text": "turned [S] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [S] at a line start and end",
+      "text": "[S] on\nturned [S]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [strike out] is a phrase barrier",
+      "text": "turned [strike out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [strike out] at a line start and end",
+      "text": "[strike out] on\nturned [strike out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [strike-out] is a phrase barrier",
+      "text": "turned [strike-out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [strike-out] at a line start and end",
+      "text": "[strike-out] on\nturned [strike-out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [stroke out] is a phrase barrier",
+      "text": "turned [stroke out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [stroke out] at a line start and end",
+      "text": "[stroke out] on\nturned [stroke out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [cross through] is a phrase barrier",
+      "text": "turned [cross through] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [cross through] at a line start and end",
+      "text": "[cross through] on\nturned [cross through]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired closing tag [/strike] is a phrase barrier",
+      "text": "one [/strike] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/strikethrough] is a phrase barrier",
+      "text": "one [/strikethrough] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/strike-through] is a phrase barrier",
+      "text": "one [/strike-through] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/strikeout] is a phrase barrier",
+      "text": "one [/strikeout] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/strokeout] is a phrase barrier",
+      "text": "one [/strokeout] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/crossed out] is a phrase barrier",
+      "text": "one [/crossed out] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/cross-out] is a phrase barrier",
+      "text": "one [/cross-out] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/cross out] is a phrase barrier",
+      "text": "one [/cross out] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/crossout] is a phrase barrier",
+      "text": "one [/crossout] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/cross-through] is a phrase barrier",
+      "text": "one [/cross-through] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/struck-through text] is a phrase barrier",
+      "text": "one [/struck-through text] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/struckthrough text] is a phrase barrier",
+      "text": "one [/struckthrough text] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/del] is a phrase barrier",
+      "text": "one [/del] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [/deleted] is a phrase barrier",
+      "text": "one [/deleted] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "the unpaired closing tag [ / strike ] is a phrase barrier",
+      "text": "one [ / strike ] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [crossed out: ...] only when struck text is kept",
+      "text": "one [crossed out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [struck-through: ...] only when struck text is kept",
+      "text": "one [struck-through: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [struck through: ...] only when struck text is kept",
+      "text": "one [struck through: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [cross-out: ...] only when struck text is kept",
+      "text": "one [cross-out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [crosses out: ...] only when struck text is kept",
+      "text": "one [crosses out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [crossing out: ...] only when struck text is kept",
+      "text": "one [crossing out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [struck out: ...] only when struck text is kept",
+      "text": "one [struck out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [strikethrough: ...] only when struck text is kept",
+      "text": "one [strikethrough: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [crossout: ...] only when struck text is kept",
+      "text": "one [crossout: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [crossed out text: ...] only when struck text is kept",
+      "text": "one [crossed out text: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [scratchout: ...] only when struck text is kept",
+      "text": "one [scratchout: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [illegible crossed out: ...] only when struck text is kept",
+      "text": "one [illegible crossed out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [illegible/crossed out: ...] only when struck text is kept",
+      "text": "one [illegible/crossed out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [Crossed Out: ...] only when struck text is kept",
+      "text": "one [Crossed Out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [illegible: ...] in both modes",
+      "text": "one [illegible: to] two",
+      "keep": "one to two",
+      "drop": "one to two"
+    },
+    {
+      "name": "keeps the words of [left page: ...] in both modes",
+      "text": "one [left page: to] two",
+      "keep": "one to two",
+      "drop": "one to two"
+    },
+    {
+      "name": "keeps the words of [right page: ...] in both modes",
+      "text": "one [right page: to] two",
+      "keep": "one to two",
+      "drop": "one to two"
+    },
+    {
+      "name": "keeps the words of [unclear: ...] in both modes",
+      "text": "one [unclear: to] two",
+      "keep": "one to two",
+      "drop": "one to two"
+    },
+    {
+      "name": "colon marker content keeps its own spacing",
+      "text": "one [crossed out:to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "colon marker followed by a word does not glue",
+      "text": "one [crossed out: to]two",
+      "keep": "one to two",
+      "drop": "one \u0002two"
+    },
+    {
+      "name": "colon marker at the start of the text",
+      "text": "[crossed out: to] two",
+      "keep": " to two",
+      "drop": "\u0002 two"
+    },
+    {
+      "name": "colon marker with several words",
+      "text": "one [crossed out: not at all] two",
+      "keep": "one not at all two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "an empty colon marker is a stand-alone marker",
+      "text": "one [crossed out:] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "a blank colon marker is a stand-alone marker",
+      "text": "one [illegible:  ] two",
+      "keep": "one \u0002 two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "paired [strike]..[/strike] keeps or drops the words between",
+      "text": "went [strike]to the[/strike] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [strikethrough]..[/strikethrough] keeps or drops the words between",
+      "text": "went [strikethrough]to the[/strikethrough] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [del]..[/del] keeps or drops the words between",
+      "text": "went [del]to the[/del] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [crossed out]..[/crossed out] keeps or drops the words between",
+      "text": "went [crossed out]to the[/crossed out] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [cross-out]..[/cross-out] keeps or drops the words between",
+      "text": "went [cross-out]to the[/cross-out] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [struck-through text]..[/struck-through text] keeps or drops the words between",
+      "text": "went [struck-through text]to the[/struck-through text] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [STRIKE]..[/Strike] keeps or drops the words between",
+      "text": "went [STRIKE]to the[/Strike] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "a closing tag of a different struck spelling still closes the pair",
+      "text": "went [strike]to the[/del] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired tags across a line break",
+      "text": "went [strike]to\nthe[/strike] home",
+      "keep": "went to\nthe home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired tags glued to the words around them",
+      "text": "went[strike]to[/strike]home",
+      "keep": "went to home",
+      "drop": "went\u0002home"
+    },
+    {
+      "name": "nested struck spans: the whole outer span is dropped",
+      "text": "[strike]a [strike]b[/strike] c[/strike] d",
+      "keep": "a b c d",
+      "drop": "\u0002 d"
+    },
+    {
+      "name": "nested struck spans in the middle of a sentence",
+      "text": "x [del]a [strike]b[/strike][/del] y",
+      "keep": "x a b y",
+      "drop": "x \u0002 y"
+    },
+    {
+      "name": "a struck span may contain other markers",
+      "text": "went [strike]to [?] the[/strike] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "an omission marker inside a kept struck span stays a barrier",
+      "text": "went [strike]to [illegible] the[/strike] home",
+      "keep": "went to \u0002 the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "a stand-alone struck marker before a pair stays unpaired",
+      "text": "a [crossed out] b [strike]c[/strike] d",
+      "keep": "a \u0002 b c d",
+      "drop": "a \u0002 b \u0002 d"
+    },
+    {
+      "name": "an extra closing tag after a pair is unpaired",
+      "text": "a [strike]b[/strike] c[/strike] d",
+      "keep": "a b c\u0002 d",
+      "drop": "a \u0002 c\u0002 d"
+    },
+    {
+      "name": "a stand-alone descriptive label never reaches a much later orphan tag closer",
+      "text": "a [crossed out] b word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word c[/strike] d",
+      "keep": "a \u0002 b word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word c\u0002 d",
+      "drop": "a \u0002 b word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word c\u0002 d"
+    },
+    {
+      "name": "a descriptive opener pairs with a closer of its family in another spelling",
+      "text": "went [crossed out]to the[/cross-out] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "a descriptive opener and a tag closer stay unpaired",
+      "text": "went [crossed out]to the[/strike] home",
+      "keep": "went \u0002to the\u0002 home",
+      "drop": "went \u0002to the\u0002 home"
+    },
+    {
+      "name": "a tag opener and a descriptive closer stay unpaired",
+      "text": "went [strike]to the[/crossed out] home",
+      "keep": "went \u0002to the\u0002 home",
+      "drop": "went \u0002to the\u0002 home"
+    },
+    {
+      "name": "two stand-alone descriptive labels then one descriptive closer",
+      "text": "a [crossed out] b [crossed out] c [/crossed out] d",
+      "keep": "a \u0002 b c d",
+      "drop": "a \u0002 b \u0002 d"
+    },
+    {
+      "name": "struck and cross labels are different families",
+      "text": "a [struck through]b[/crossed out] c",
+      "keep": "a \u0002b\u0002 c",
+      "drop": "a \u0002b\u0002 c"
+    },
+    {
+      "name": "a descriptive pair inside a tag pair",
+      "text": "a [strike]b [crossed out]c[/crossed out] d[/strike] e",
+      "keep": "a b c d e",
+      "drop": "a \u0002 e"
+    },
+    {
+      "name": "the [s] tag pairs like the other tag-style names",
+      "text": "went [s]to the[/s] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "a tag-style closer of another spelling closes [s]",
+      "text": "went [s]to the[/strikethrough] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "an unclosed opening tag is a barrier and leaves the text after it",
+      "text": "went [strike]to the home",
+      "keep": "went \u0002to the home",
+      "drop": "went \u0002to the home"
+    },
+    {
+      "name": "an orphan closing tag is a barrier and leaves the text before it",
+      "text": "went to the[/strike] home",
+      "keep": "went to the\u0002 home",
+      "drop": "went to the\u0002 home"
+    },
+    {
+      "name": "two pairs in a row",
+      "text": "[del]a[/del] [del]b[/del] c",
+      "keep": "a b c",
+      "drop": "\u0002 \u0002 c"
+    },
+    {
+      "name": "an unclosed opening tag inside a pair",
+      "text": "[strike]a [strike]b[/strike] c",
+      "keep": "\u0002a b c",
+      "drop": "\u0002a \u0002 c"
+    },
+    {
+      "name": "[?] after a word keeps the word",
+      "text": "he turned [?] on the light",
+      "keep": "he turned on the light",
+      "drop": "he turned on the light"
+    },
+    {
+      "name": "[?] glued to the word before it",
+      "text": "he turned[?] on",
+      "keep": "he turned on",
+      "drop": "he turned on"
+    },
+    {
+      "name": "[?] glued to the word after it",
+      "text": "he turned [?]on",
+      "keep": "he turned on",
+      "drop": "he turned on"
+    },
+    {
+      "name": "[?] inside a word splits it rather than joining",
+      "text": "tur[?]ned",
+      "keep": "tur ned",
+      "drop": "tur ned"
+    },
+    {
+      "name": "[?] before punctuation leaves no space",
+      "text": "it was late[?]. Then",
+      "keep": "it was late. Then",
+      "drop": "it was late. Then"
+    },
+    {
+      "name": "[?] after a space before punctuation",
+      "text": "it was late [?], then",
+      "keep": "it was late, then",
+      "drop": "it was late, then"
+    },
+    {
+      "name": "[?] at the end of a line",
+      "text": "turned [?]\non",
+      "keep": "turned\non",
+      "drop": "turned\non"
+    },
+    {
+      "name": "[?] at the start of a line",
+      "text": "turned\n[?] on",
+      "keep": "turned\n on",
+      "drop": "turned\n on"
+    },
+    {
+      "name": "[?] at the start of the text",
+      "text": "[?] on",
+      "keep": " on",
+      "drop": " on"
+    },
+    {
+      "name": "[?] at the end of the text",
+      "text": "on [?]",
+      "keep": "on",
+      "drop": "on"
+    },
+    {
+      "name": "[?] between a hyphen and a word",
+      "text": "X-[?]ray",
+      "keep": "X- ray",
+      "drop": "X- ray"
+    },
+    {
+      "name": "[?] inside brackets of the writer",
+      "text": "(late[?])",
+      "keep": "(late)",
+      "drop": "(late)"
+    },
+    {
+      "name": "several markers in a row",
+      "text": "a [crossed out] [?] [illegible] b",
+      "keep": "a \u0002 \u0002 b",
+      "drop": "a \u0002 \u0002 b"
+    },
+    {
+      "name": "adjacent transparent markers between words",
+      "text": "a[?][?]b",
+      "keep": "a b",
+      "drop": "a b"
+    },
+    {
+      "name": "transparent markers around a barrier",
+      "text": "a [?][illegible][?] b",
+      "keep": "a\u0002 b",
+      "drop": "a\u0002 b"
+    },
+    {
+      "name": "tabs count as spaces",
+      "text": "a\t[?]\tb",
+      "keep": "a\tb",
+      "drop": "a\tb"
+    },
+    {
+      "name": "a barrier keeps the line break after it",
+      "text": "a [crossed out]\nb",
+      "keep": "a \u0002\nb",
+      "drop": "a \u0002\nb"
+    },
+    {
+      "name": "a barrier between two lines",
+      "text": "a\n[crossed out]\nb",
+      "keep": "a\n\u0002\nb",
+      "drop": "a\n\u0002\nb"
+    },
+    {
+      "name": "spaces inside the brackets",
+      "text": "a [ crossed out ] b [ ? ] c",
+      "keep": "a \u0002 b c",
+      "drop": "a \u0002 b c"
+    },
+    {
+      "name": "a barrier between two words with no spaces",
+      "text": "twelve[illegible]four",
+      "keep": "twelve\u0002four",
+      "drop": "twelve\u0002four"
+    },
+    {
+      "name": "digits around a barrier",
+      "text": "12[crossed out]34",
+      "keep": "12\u000234",
+      "drop": "12\u000234"
+    },
+    {
+      "name": "digits around a transparent marker",
+      "text": "12[?]34",
+      "keep": "12 34",
+      "drop": "12 34"
+    },
+    {
+      "name": "a decomposed accent before a marker still ends a word",
+      "text": "café[?]noir",
+      "keep": "café noir",
+      "drop": "café noir"
+    },
+    {
+      "name": "a decomposed accent after a marker still starts a word",
+      "text": "noir[?]éte",
+      "keep": "noir éte",
+      "drop": "noir éte"
+    },
+    {
+      "name": "a decomposed accent on both sides of a marker",
+      "text": "café[?]éte",
+      "keep": "café éte",
+      "drop": "café éte"
+    },
+    {
+      "name": "a decomposed accent before a spaced marker",
+      "text": "café [?] noir",
+      "keep": "café noir",
+      "drop": "café noir"
+    },
+    {
+      "name": "a decomposed accent before a marker and punctuation",
+      "text": "café[?].",
+      "keep": "café.",
+      "drop": "café."
+    },
+    {
+      "name": "a precomposed accent before a marker",
+      "text": "café[?]noir",
+      "keep": "café noir",
+      "drop": "café noir"
+    },
+    {
+      "name": "a precomposed accent directly after a marker",
+      "text": "word[?]été",
+      "keep": "word été",
+      "drop": "word été"
+    },
+    {
+      "name": "an accent directly after a marker at the start of a line",
+      "text": "a\n[?]été",
+      "keep": "a\nété",
+      "drop": "a\nété"
+    },
+    {
+      "name": "a decomposed accent next to a barrier",
+      "text": "café[illegible]noir",
+      "keep": "café\u0002noir",
+      "drop": "café\u0002noir"
+    },
+    {
+      "name": "the mark U+0301 before a marker still ends a word",
+      "text": "á[?]b",
+      "keep": "á b",
+      "drop": "á b"
+    },
+    {
+      "name": "the mark U+1AB5 before a marker still ends a word",
+      "text": "a᪵[?]b",
+      "keep": "a᪵ b",
+      "drop": "a᪵ b"
+    },
+    {
+      "name": "the mark U+1DC4 before a marker still ends a word",
+      "text": "a᷄[?]b",
+      "keep": "a᷄ b",
+      "drop": "a᷄ b"
+    },
+    {
+      "name": "the mark U+20D7 before a marker still ends a word",
+      "text": "a⃗[?]b",
+      "keep": "a⃗ b",
+      "drop": "a⃗ b"
+    },
+    {
+      "name": "the mark U+FE0F before a marker still ends a word",
+      "text": "a️[?]b",
+      "keep": "a️ b",
+      "drop": "a️ b"
+    },
+    {
+      "name": "the mark U+FE00 before a marker still ends a word",
+      "text": "a︀[?]b",
+      "keep": "a︀ b",
+      "drop": "a︀ b"
+    },
+    {
+      "name": "the mark U+FE20 before a marker still ends a word",
+      "text": "a︠[?]b",
+      "keep": "a︠ b",
+      "drop": "a︠ b"
+    },
+    {
+      "name": "a zero-width joiner is not a word character",
+      "text": "a‍[?]b",
+      "keep": "a‍b",
+      "drop": "a‍b"
+    },
+    {
+      "name": "a letter outside the basic plane before a marker",
+      "text": "𝒜[?]b",
+      "keep": "𝒜 b",
+      "drop": "𝒜 b"
+    },
+    {
+      "name": "leaves \"keep [my note] here\" as written",
+      "text": "keep [my note] here",
+      "keep": "keep [my note] here",
+      "drop": "keep [my note] here"
+    },
+    {
+      "name": "leaves \"[1] first\" as written",
+      "text": "[1] first",
+      "keep": "[1] first",
+      "drop": "[1] first"
+    },
+    {
+      "name": "leaves \"the [margin: see above] note\" as written",
+      "text": "the [margin: see above] note",
+      "keep": "the [margin: see above] note",
+      "drop": "the [margin: see above] note"
+    },
+    {
+      "name": "leaves \"[circled: yes]\" as written",
+      "text": "[circled: yes]",
+      "keep": "[circled: yes]",
+      "drop": "[circled: yes]"
+    },
+    {
+      "name": "leaves \"[two crossed out]\" as written",
+      "text": "[two crossed out]",
+      "keep": "[two crossed out]",
+      "drop": "[two crossed out]"
+    },
+    {
+      "name": "leaves \"[vacant crossed out]\" as written",
+      "text": "[vacant crossed out]",
+      "keep": "[vacant crossed out]",
+      "drop": "[vacant crossed out]"
+    },
+    {
+      "name": "leaves \"[.]\" as written",
+      "text": "[.]",
+      "keep": "[.]",
+      "drop": "[.]"
+    },
+    {
+      "name": "leaves \"[insert]\" as written",
+      "text": "[insert]",
+      "keep": "[insert]",
+      "drop": "[insert]"
+    },
+    {
+      "name": "leaves \"[arrow]\" as written",
+      "text": "[arrow]",
+      "keep": "[arrow]",
+      "drop": "[arrow]"
+    },
+    {
+      "name": "leaves \"[red ink]\" as written",
+      "text": "[red ink]",
+      "keep": "[red ink]",
+      "drop": "[red ink]"
+    },
+    {
+      "name": "leaves \"[box at top right]\" as written",
+      "text": "[box at top right]",
+      "keep": "[box at top right]",
+      "drop": "[box at top right]"
+    },
+    {
+      "name": "leaves \"[if crossed out?]\" as written",
+      "text": "[if crossed out?]",
+      "keep": "[if crossed out?]",
+      "drop": "[if crossed out?]"
+    },
+    {
+      "name": "leaves \"[letter?]\" as written",
+      "text": "[letter?]",
+      "keep": "[letter?]",
+      "drop": "[letter?]"
+    },
+    {
+      "name": "leaves \"[Strike a pose]\" as written",
+      "text": "[Strike a pose]",
+      "keep": "[Strike a pose]",
+      "drop": "[Strike a pose]"
+    },
+    {
+      "name": "leaves \"[cover letter]\" as written",
+      "text": "[cover letter]",
+      "keep": "[cover letter]",
+      "drop": "[cover letter]"
+    },
+    {
+      "name": "leaves \"[gap year]\" as written",
+      "text": "[gap year]",
+      "keep": "[gap year]",
+      "drop": "[gap year]"
+    },
+    {
+      "name": "leaves \"[deleted scenes]\" as written",
+      "text": "[deleted scenes]",
+      "keep": "[deleted scenes]",
+      "drop": "[deleted scenes]"
+    },
+    {
+      "name": "leaves \"[symbol of hope]\" as written",
+      "text": "[symbol of hope]",
+      "keep": "[symbol of hope]",
+      "drop": "[symbol of hope]"
+    },
+    {
+      "name": "leaves \"[crossed out:\" as written",
+      "text": "[crossed out:",
+      "keep": "[crossed out:",
+      "drop": "[crossed out:"
+    },
+    {
+      "name": "leaves \"unclosed [strike text\" as written",
+      "text": "unclosed [strike text",
+      "keep": "unclosed [strike text",
+      "drop": "unclosed [strike text"
+    },
+    {
+      "name": "leaves \"closing only] here\" as written",
+      "text": "closing only] here",
+      "keep": "closing only] here",
+      "drop": "closing only] here"
+    },
+    {
+      "name": "leaves \"[]\" as written",
+      "text": "[]",
+      "keep": "[]",
+      "drop": "[]"
+    },
+    {
+      "name": "leaves \"[ ]\" as written",
+      "text": "[ ]",
+      "keep": "[ ]",
+      "drop": "[ ]"
+    },
+    {
+      "name": "leaves \"a [?? x] b\" as written",
+      "text": "a [?? x] b",
+      "keep": "a [?? x] b",
+      "drop": "a [?? x] b"
+    },
+    {
+      "name": "leaves \"[/?]\" as written",
+      "text": "[/?]",
+      "keep": "[/?]",
+      "drop": "[/?]"
+    },
+    {
+      "name": "leaves \"[?: x]\" as written",
+      "text": "[?: x]",
+      "keep": "[?: x]",
+      "drop": "[?: x]"
+    },
+    {
+      "name": "leaves \"a [[b]] c\" as written",
+      "text": "a [[b]] c",
+      "keep": "a [[b]] c",
+      "drop": "a [[b]] c"
+    },
+    {
+      "name": "leaves the outer marker when another marker is inside it",
+      "text": "a [crossed out: [?] word] b",
+      "keep": "a [crossed out: word] b",
+      "drop": "a [crossed out: word] b"
+    },
+    {
+      "name": "a marker inside writer brackets is removed, the brackets stay",
+      "text": "[[?]]",
+      "keep": "[]",
+      "drop": "[]"
+    },
+    {
+      "name": "a marker followed by a stray bracket",
+      "text": "[strike]]",
+      "keep": "\u0002]",
+      "drop": "\u0002]"
+    },
+    {
+      "name": "two dots are an omission",
+      "text": "a [..] b",
+      "keep": "a \u0002 b",
+      "drop": "a \u0002 b"
+    },
+    {
+      "name": "control characters in the page are dropped first",
+      "text": "a\u0001b\u0002c [?] d\u001fe",
+      "keep": "abc de",
+      "drop": "abc de"
+    },
+    {
+      "name": "a barrier character in the page cannot forge a barrier",
+      "text": "turned \u0002 on",
+      "keep": "turned  on",
+      "drop": "turned  on"
+    },
+    {
+      "name": "a control character cannot hide a marker",
+      "text": "turned [ill\u0002egible] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "tab, line feed and carriage return stay",
+      "text": "a\tb\r\nc [?] d",
+      "keep": "a\tb\r\nc d",
+      "drop": "a\tb\r\nc d"
+    },
+    {
+      "name": "empty text",
+      "text": "",
+      "keep": "",
+      "drop": ""
+    },
+    {
+      "name": "text without markers is unchanged",
+      "text": "Nothing to see\nhere.",
+      "keep": "Nothing to see\nhere.",
+      "drop": "Nothing to see\nhere."
+    }
+  ]
+}

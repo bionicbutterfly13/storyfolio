@@ -557,7 +557,8 @@ export type MemoriesState = {
 export type MediaLocation = { location: string };
 
 export interface SystemMetadata extends Record<SystemMetadataKey, Record<string, any>> {
-  [SystemMetadataKey.DescriptionEmbeddingModel]: { modelId: string; dimension: number }; // fork: page text
+  // fork: page text; preprocessing (fork: search text) = version of the page-text cleaning the vectors were computed from
+  [SystemMetadataKey.DescriptionEmbeddingModel]: { modelId: string; dimension: number; preprocessing?: string };
   [SystemMetadataKey.AdminOnboarding]: { isOnboarded: boolean };
   [SystemMetadataKey.FacialRecognitionState]: { lastRun?: string };
   [SystemMetadataKey.License]: { licenseKey: string; activationKey: string; activatedAt: Date };

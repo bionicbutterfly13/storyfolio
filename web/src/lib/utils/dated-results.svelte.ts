@@ -1,5 +1,5 @@
 // fork: search results view - date grouping and mention stepping for the dated results list.
-import { findMentions, type MentionRange } from '$lib/utils/mentions';
+import { findMentions, type MentionRange, type MentionTerm } from '$lib/utils/mentions';
 
 type DatedAsset = { id: string; localDateTime: string; fileCreatedAt?: string; originalFileName?: string };
 
@@ -44,7 +44,7 @@ export type MentionedItem<T> = { asset: T; text: string; mentions: MentionRange[
 export const collectMentions = <T>(
   assets: T[],
   getText: (asset: T) => string,
-  terms: string[],
+  terms: MentionTerm[],
   { wordForms = false }: { wordForms?: boolean } = {},
 ) => {
   let total = 0;

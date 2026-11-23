@@ -1,5 +1,8 @@
 // fork: all text
+import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
+import { DB } from 'src/schema/index.js';
 import {
+  allTextTermPredicate, // fork: search text
   countAllTextTerms,
   escapeLikePattern,
   escapeRegexPattern,
@@ -12,6 +15,13 @@ import {
 } from 'src/utils/all-text-search.js';
 
 describe('parseAllTextQuery', () => {
+  // fork: search text - the barrier of the stored search text (U+0002) and other control characters never reach a term
+  it('drops control characters from the query', () => {
+    expect(parseAllTextQuery('\u{2}')).toEqual([]);
+    expect(parseAllTextQuery('turned\u{2} on "a \u{1}b"')).toEqual([['turned'], ['on'], ['a b']]);
+    expect(parseAllTextQuery('rex\tmay')).toEqual([['rex'], ['may']]);
+  });
+
   it('splits on any whitespace into AND-ed terms', () => {
     expect(parseAllTextQuery('  river\tmother \n church ')).toEqual([['river'], ['mother'], ['church']]);
   });
@@ -196,5 +206,46 @@ describe('escaping', () => {
 
   it('escapes regex metacharacters', () => {
     expect(escapeRegexPattern('a.b*(c)')).toBe(String.raw`a\.b\*\(c\)`);
+  });
+});
+
+// fork: search text - the description is matched in its stored search form, the other fields through f_search_text
+describe('allTextTermPredicate SQL', () => {
+  const db = new Kysely<DB>({
+    dialect: {
+      createAdapter: () => new PostgresAdapter(),
+      createDriver: () => new DummyDriver(),
+      createIntrospector: (kysely) => new PostgresIntrospector(kysely),
+      createQueryCompiler: () => new PostgresQueryCompiler(),
+    },
+  });
+  const compile = (term: string, pageTextOnly: boolean) =>
+    db
+      .selectFrom('asset')
+      .select('asset.id')
+      .where(allTextTermPredicate(term, { viewingUserId: 'user-id', mediaLocation: '/data', pageTextOnly }))
+      .compile();
+
+  it.each([false, true])('matches the stored description text as indexed (pageTextOnly %s)', (pageTextOnly) => {
+    const { sql, parameters } = compile('turned on', pageTextOnly);
+    expect(sql).toContain('from "description_search_text" as "all_text_description"');
+    // exactly the indexed column (description_search_text_trgm_idx), no per-row cleaning
+    expect(sql).toContain('("all_text_description"."text" ilike $');
+    expect(sql).toContain('and "all_text_description"."text" ~* $');
+    expect(sql).not.toContain('"all_text_exif"."description"');
+    // the OCR text through the indexed expression (idx_ocr_search_search_text)
+    expect(sql).toContain('(f_search_text("all_text_ocr"."text") ilike $');
+    expect(sql).not.toContain('regexp_replace(f_unaccent');
+    expect(parameters).toContain('%turned%on%');
+  });
+
+  it('keeps the other fields in normal mode only', () => {
+    const normal = compile('rex', false).sql;
+    expect(normal).toContain('f_search_text("all_text_exif"."city")');
+    expect(normal).toContain('f_search_text("all_text_tag"."value")');
+    expect(normal).toContain('f_unaccent("asset"."originalFileName")');
+    const pageOnly = compile('rex', true).sql;
+    expect(pageOnly).not.toContain('asset_exif');
+    expect(pageOnly).not.toContain('originalFileName');
   });
 });

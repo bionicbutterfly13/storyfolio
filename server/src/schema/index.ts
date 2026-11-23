@@ -14,7 +14,10 @@ import {
   asset_face_audit,
   asset_metadata_audit,
   asset_ocr_delete_audit,
+  description_search_text_sync, // fork: search text
   f_concat_ws,
+  f_search_text, // fork: search text
+  f_strip_page_markers, // fork: search text
   f_unaccent,
   immich_uuid_v7,
   ll_to_earth_public,
@@ -53,6 +56,7 @@ import { AssetTable } from 'src/schema/tables/asset.table.js';
 import { ClusterGroupRequestTable } from 'src/schema/tables/cluster-group-request.table.js';
 import { ClusterGroupTable } from 'src/schema/tables/cluster-group.table.js';
 // fork: page text
+import { DescriptionSearchTextTable } from 'src/schema/tables/description-search-text.table.js'; // fork: search text
 import { DescriptionSearchTable } from 'src/schema/tables/description-search.table.js';
 import { AssetEntryDateTable } from 'src/schema/tables/asset-entry-date.table.js'; // fork: entry dates
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
@@ -132,6 +136,7 @@ export class ImmichDatabase {
     ClusterGroupRequestTable,
     // fork: page text
     DescriptionSearchTable,
+    DescriptionSearchTextTable, // fork: search text
     AssetEntryDateTable, // fork: entry dates
     FaceSearchTable,
     GeodataPlacesTable,
@@ -184,6 +189,9 @@ export class ImmichDatabase {
     updated_at,
     f_concat_ws,
     f_unaccent,
+    f_search_text, // fork: search text
+    f_strip_page_markers, // fork: search text
+    description_search_text_sync, // fork: search text
     ll_to_earth_public,
     user_delete_audit,
     partner_delete_audit,
@@ -293,6 +301,7 @@ export interface DB {
   smart_search: SmartSearchTable;
   // fork: page text
   description_search: DescriptionSearchTable;
+  description_search_text: DescriptionSearchTextTable; // fork: search text
   asset_entry_date: AssetEntryDateTable; // fork: entry dates
 
   stack: StackTable;

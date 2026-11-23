@@ -4,8 +4,20 @@
 // matches "X-ray", "Ray-Ban", "array" or "pray"; apostrophes, spaces, punctuation, underscores and free-standing
 // dashes end a word ("Rex's", "Rex - then", "Rex--then"). Case and accents are ignored and abbreviation dots are
 // dropped on both sides ("U.N." = "UN"), as on the server.
+// fork: search text - as on the server, transcription markers are skipped ("turned [?] on" holds the phrase "turned on",
+// "[crossed out]" is never a mention; page-text-markers.ts) and accents are folded with Postgres' own unaccent table
+// (unaccent-rules.ts: "ﬁ" = "fi"); ranges still map onto the text as written.
+import { SEARCH_DROPS_STRUCK_TEXT, stripControlCharacters, stripPageMarkersMapped } from '$lib/utils/page-text-markers';
+import { UNACCENT_RULES } from '$lib/utils/unaccent-rules';
 
 export type MentionRange = { start: number; end: number };
+
+/**
+ * fork: search text - a term to count. A plain string is matched like all-text and album page-text search, against
+ * the page as the server stores it for search (transcription markers skipped); `{ raw }` is matched against the text
+ * as written, like the server's legacy description and OCR filters.
+ */
+export type MentionTerm = string | { raw: string };
 
 /** AND of OR-groups, as parsed by the server (parseAllTextQuery). */
 export type AllTextQuery = string[][];
@@ -83,35 +95,66 @@ export const queryTerms = (query: string): string[] => {
   return terms;
 };
 
-const stripAccents = (value: string) => value.normalize('NFD').replaceAll(/\p{M}/gu, '');
-
-const foldTerm = (term: string) => stripAccents(normalizeAbbreviations(term)).toLowerCase();
+/** The server's f_unaccent: Postgres' unaccent table, one character at a time. */
+const unaccent = (value: string) => {
+  let out = '';
+  for (const char of value) {
+    out += UNACCENT_RULES.get(char) ?? char;
+  }
+  return out;
+};
 
 /**
- * Lower-case, accent-free text with abbreviation dots dropped, plus for each output character the index of the
- * original character it came from, so matches map back onto the text as written.
+ * A term as the server compares it: control characters dropped (so the search text's barrier U+0002 can never be
+ * typed), unaccented, then abbreviation dots dropped (f_search_text), any case.
+ */
+const foldTerm = (term: string) => normalizeAbbreviations(unaccent(stripControlCharacters(term))).toLowerCase();
+
+/**
+ * Lower-case, unaccented text with abbreviation dots dropped (the server's f_search_text, in the same order), plus for
+ * each output character the index of the original character it came from, so matches map back onto the text as
+ * written. One character may become several ("ﬁ" -> "fi") or none (a stand-alone combining mark).
  */
 export const foldText = (text: string): { folded: string; map: number[] } => {
+  let unaccented = '';
+  const unaccentedMap: number[] = [];
+  let index = 0;
+  for (const char of text) {
+    const out = (UNACCENT_RULES.get(char) ?? char).toLowerCase();
+    unaccented += out;
+    for (let unit = 0; unit < out.length; unit++) {
+      unaccentedMap.push(index);
+    }
+    index += char.length;
+  }
+
   const dropped = new Set<number>();
-  for (const match of text.matchAll(/(?<![\p{L}\p{N}_])\p{L}\./gu)) {
+  for (const match of unaccented.matchAll(/(?<![\p{L}\p{N}_])\p{L}\./gu)) {
     dropped.add(match.index + match[0].length - 1);
   }
   let folded = '';
   const map: number[] = [];
-  let index = 0;
-  for (const char of text) {
-    if (!dropped.has(index)) {
-      for (const out of stripAccents(char).toLowerCase()) {
-        folded += out;
-        for (let unit = 0; unit < out.length; unit++) {
-          map.push(index);
-        }
-      }
+  for (let unit = 0; unit < unaccented.length; unit++) {
+    if (!dropped.has(unit)) {
+      folded += unaccented[unit];
+      map.push(unaccentedMap[unit]);
     }
-    index += char.length;
   }
   map.push(text.length);
   return { folded, map };
+};
+
+/** End of the original character at `index`, plus any combining marks after it (unaccent deletes those). */
+const endOfCharacter = (text: string, index: number) => {
+  let end = index + (text.codePointAt(index)! > 0xff_ff ? 2 : 1);
+  while (end < text.length) {
+    const next = String.fromCodePoint(text.codePointAt(end)!);
+    if (!/\p{M}/u.test(next)) {
+      break;
+    }
+    end += next.length;
+  }
+  return end;
 };
 
 const escapeRegex = (value: string) => value.replaceAll(/[\\^$.|?*+()[\]{}]/g, (match) => `\\${match}`);
@@ -146,26 +189,43 @@ export const wordFormRegex = (term: string) => {
 /** Mentions of any of `terms` in `text`, as ranges into the original text, in order, overlaps merged. */
 export const findMentions = (
   text: string | null | undefined,
-  terms: string[],
+  terms: MentionTerm[],
   { wordForms = false }: { wordForms?: boolean } = {},
 ): MentionRange[] => {
   if (!text || terms.length === 0) {
     return [];
   }
   const regex = wordForms ? wordFormRegex : wholeWordRegex;
-  const { folded, map } = foldText(text);
   const ranges: MentionRange[] = [];
-  for (const term of terms) {
-    if (!foldTerm(term).trim()) {
-      continue;
+  const search = (source: { text: string; map: number[] }, words: string[]) => {
+    if (words.length === 0) {
+      return;
     }
-    for (const match of folded.matchAll(regex(term))) {
-      if (match[0].length === 0) {
+    const { folded, map } = foldText(source.text);
+    const original = (index: number) => source.map[map[index]];
+    for (const term of words) {
+      if (!foldTerm(term).trim()) {
         continue;
       }
-      ranges.push({ start: map[match.index], end: map[match.index + match[0].length - 1] + 1 });
+      for (const match of folded.matchAll(regex(term))) {
+        if (match[0].length === 0) {
+          continue;
+        }
+        const start = original(match.index);
+        ranges.push({ start, end: endOfCharacter(text, original(match.index + match[0].length - 1)) });
+      }
     }
-  }
+  };
+  // fork: search text - search terms match the page without its transcription markers, as the server stores it;
+  // legacy filter terms match the text as written
+  search(
+    stripPageMarkersMapped(text, { dropStruck: SEARCH_DROPS_STRUCK_TEXT }),
+    terms.filter((term) => typeof term === 'string'),
+  );
+  search(
+    { text, map: Array.from({ length: text.length + 1 }, (_, index) => index) },
+    terms.flatMap((term) => (typeof term === 'string' ? [] : [term.raw])),
+  );
   ranges.sort((a, b) => a.start - b.start || b.end - a.end);
   const merged: MentionRange[] = [];
   for (const range of ranges) {
@@ -201,18 +261,21 @@ export const splitByMentions = (text: string, ranges: MentionRange[]): TextSegme
 /** Search filters whose value is literal text the results must contain. */
 type TextTerms = { allText?: string; description?: string; ocr?: string };
 
-/** The terms to count for a search: all-text is parsed like the server does; description/OCR are one phrase. */
-export const mentionTermsForSearch = (terms: TextTerms | null | undefined): string[] => {
+/**
+ * The terms to count for a search: all-text is parsed like the server does; description/OCR are one phrase each,
+ * matched against the text as written like the server's legacy filters (fork: search text).
+ */
+export const mentionTermsForSearch = (terms: TextTerms | null | undefined): MentionTerm[] => {
   if (!terms) {
     return [];
   }
-  const result: string[] = [];
+  const result: MentionTerm[] = [];
   if (typeof terms.allText === 'string') {
     result.push(...queryTerms(terms.allText));
   }
   for (const value of [terms.description, terms.ocr]) {
     if (typeof value === 'string' && value.trim()) {
-      result.push(value.trim());
+      result.push({ raw: value.trim() });
     }
   }
   return result;
@@ -228,7 +291,7 @@ export const mentionTermsForTagPath = (path: string | null | undefined): string[
 };
 
 /** Mention terms for the page the viewer was opened from (search `?query=` or tags `?path=`). */
-export const mentionTermsFromUrl = (url: URL | undefined | null): string[] => {
+export const mentionTermsFromUrl = (url: URL | undefined | null): MentionTerm[] => {
   if (!url) {
     return [];
   }

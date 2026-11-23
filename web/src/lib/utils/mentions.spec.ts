@@ -105,7 +105,9 @@ describe('query terms', () => {
 
   it('takes the terms of an all-text, description or OCR search', () => {
     expect(mentionTermsForSearch({ allText: 'rex OR miguel' })).toEqual(['rex', 'miguel']);
-    expect(mentionTermsForSearch({ description: ' crescent moon ' })).toEqual(['crescent moon']);
+    // fork: search text - the legacy filters match the text as written on the server
+    expect(mentionTermsForSearch({ description: ' crescent moon ' })).toEqual([{ raw: 'crescent moon' }]);
+    expect(mentionTermsForSearch({ ocr: 'moon' })).toEqual([{ raw: 'moon' }]);
     expect(mentionTermsForSearch({})).toEqual([]);
   });
 
@@ -133,5 +135,109 @@ describe('splitByMentions', () => {
       { text: 'Rex', mention: 1 },
       { text: '.' },
     ]);
+  });
+});
+
+// fork: search text
+describe('findMentions skips transcription markers like the server', () => {
+  it('matches a phrase across a removed marker and highlights the original span', () => {
+    expect(found('he turned [?] on the light', 'turned on')).toEqual(['turned [?] on']);
+    expect(found('he turned [?]\non', 'turned on')).toEqual(['turned [?]\non']);
+    expect(found('went [strike]to the[/strike] home', 'went to the home')).toEqual([
+      'went [strike]to the[/strike] home',
+    ]);
+  });
+
+  it('never matches a phrase across an omission or an unpaired struck marker', () => {
+    expect(found('he turned [illegible] on', 'turned on')).toEqual([]);
+    expect(found('he turned [...] on', 'turned on')).toEqual([]);
+    expect(found('he turned [crossed out] on', 'turned on')).toEqual([]);
+    expect(found('he turned [illegible] on', 'turned', 'on')).toEqual(['turned', 'on']);
+    expect(found('he turned [left page] on', 'turned on')).toEqual(['turned [left page] on']);
+  });
+
+  it('never counts marker words', () => {
+    expect(found('one [crossed out] two [illegible] [cut off]', 'crossed', 'crossed out', 'illegible', 'cut')).toEqual(
+      [],
+    );
+    expect(found('I crossed out a line [crossed out]', 'crossed out')).toEqual(['crossed out']);
+  });
+
+  it('counts the words the writer wrote inside struck tags and colon markers', () => {
+    expect(found('went [strike]home[/strike] early', 'home')).toEqual(['home']);
+    expect(found('I [crossed out: went] stayed', 'went')).toEqual(['went']);
+  });
+
+  it('counts words in brackets that are not markers', () => {
+    expect(found('keep [my note] here', 'note')).toEqual(['note']);
+    expect(found('a [gap year] then', 'gap')).toEqual(['gap']);
+  });
+
+  it('never joins the two halves of a word split by a marker', () => {
+    expect(found('tur[?]ned', 'turned')).toEqual([]);
+    expect(found('tur[?]ned', 'tur')).toEqual(['tur']);
+  });
+});
+
+// fork: search text - Postgres unaccent vs JavaScript: the client folds with the server's table
+describe('findMentions folds text like f_unaccent and maps back onto the original', () => {
+  it('expands ligatures and letters without a decomposition', () => {
+    expect(found('a ﬁne day', 'fine')).toEqual(['ﬁne']);
+    expect(found('ﬁ ﬂ rex', 'rex')).toEqual(['rex']);
+    expect(found('Æsop and Łódź', 'aesop', 'lodz')).toEqual(['Æsop', 'Łódź']);
+  });
+
+  it('keeps offsets right after characters outside the basic plane', () => {
+    const text = '😀 rex 𝒜 rex';
+    expect(findMentions(text, ['rex'])).toEqual([
+      { start: 3, end: 6 },
+      { start: 10, end: 13 },
+    ]);
+    expect(found('a 😀 b', '😀')).toEqual(['😀']);
+  });
+
+  it('covers combining marks that unaccent deletes', () => {
+    expect(found('café ok', 'cafe')).toEqual(['café']);
+    expect(found('café ok', 'café')).toEqual(['café']);
+  });
+
+  it('reads typographic punctuation as the server does', () => {
+    expect(found('Rex’s hat', 'rex')).toEqual(['Rex']);
+    // unaccent turns an em dash into a hyphen, which joins the words into one
+    expect(found('Rex—Ban', 'rex')).toEqual([]);
+    expect(found('Rex—Ban', 'rex-ban')).toEqual(['Rex—Ban']);
+  });
+});
+
+// fork: search text - legacy description / OCR filters: the server matches the stored text as written
+describe('findMentions for legacy filter terms', () => {
+  it('matches raw terms against the text as written, markers included', () => {
+    const text = 'a [crossed out] b and turned [?] on';
+    expect(findMentions(text, [{ raw: 'crossed out' }]).map(({ start, end }) => text.slice(start, end))).toEqual([
+      'crossed out',
+    ]);
+    expect(findMentions(text, [{ raw: 'turned on' }])).toEqual([]);
+    expect(findMentions(text, ['crossed out'])).toEqual([]);
+  });
+
+  it('mixes search terms and raw terms in one count', () => {
+    const text = 'turned [?] on, then [illegible] again';
+    expect(
+      findMentions(text, ['turned on', { raw: 'illegible' }]).map(({ start, end }) => text.slice(start, end)),
+    ).toEqual(['turned [?] on', 'illegible']);
+  });
+});
+
+// fork: search text - the barrier the server stores (U+0002) and other control characters are never part of a term
+describe('control characters in mention terms', () => {
+  it('drops them, so a term made of them highlights nothing', () => {
+    expect(findMentions('turned [illegible] on', ['\u{2}'])).toEqual([]);
+    expect(findMentions('turned [illegible] on', ['turned \u{2} on'])).toEqual([]);
+    expect(found('rex', 'r\u{1}ex')).toEqual(['rex']);
+    expect(queryTerms('\u{2} rex')).toEqual(['rex']);
+  });
+
+  it('never meets a control character of the page either', () => {
+    expect(found('turned \u{2} on', 'turned on')).toEqual(['turned \u{2} on']);
   });
 });
