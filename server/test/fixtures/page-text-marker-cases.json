@@ -1,0 +1,1055 @@
+{
+  "_doc": "Shared transcription-marker cases (fork: search text). keep = f_strip_page_markers(text, false), drop = f_strip_page_markers(text, true); \\u0002 is the barrier left by a dropped struck span. Run by server/src/utils/page-text-markers.spec.ts (TypeScript), web/src/lib/utils/page-text-markers.spec.ts (web copy) and server/test/medium/specs/repositories/search-text.spec.ts (Postgres).",
+  "cases": [
+    {
+      "name": "removes the marker [?]",
+      "text": "one [?] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [??]",
+      "text": "one [??] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [???]",
+      "text": "one [???] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [...]",
+      "text": "one [...] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker […]",
+      "text": "one […] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [crossed out]",
+      "text": "one [crossed out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [Crossed Out]",
+      "text": "one [Crossed Out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [CROSSED OUT]",
+      "text": "one [CROSSED OUT] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [crossed out text]",
+      "text": "one [crossed out text] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [crossed-out text]",
+      "text": "one [crossed-out text] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [crossed out word]",
+      "text": "one [crossed out word] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [crossed out words]",
+      "text": "one [crossed out words] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [cross-out]",
+      "text": "one [cross-out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [cross out]",
+      "text": "one [cross out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [crossout]",
+      "text": "one [crossout] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [cross-through]",
+      "text": "one [cross-through] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [cross through]",
+      "text": "one [cross through] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [strike]",
+      "text": "one [strike] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [strikethrough]",
+      "text": "one [strikethrough] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [strike-through]",
+      "text": "one [strike-through] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [strikeout]",
+      "text": "one [strikeout] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [strokeout]",
+      "text": "one [strokeout] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [struck through]",
+      "text": "one [struck through] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [struck-through]",
+      "text": "one [struck-through] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [struck through text]",
+      "text": "one [struck through text] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [struck-through text]",
+      "text": "one [struck-through text] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [struckthrough text]",
+      "text": "one [struckthrough text] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [struck-out text]",
+      "text": "one [struck-out text] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [struck through word]",
+      "text": "one [struck through word] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [struck-through word]",
+      "text": "one [struck-through word] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [struck-through doodle]",
+      "text": "one [struck-through doodle] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [struck-through word/doodle]",
+      "text": "one [struck-through word/doodle] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [del]",
+      "text": "one [del] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [deleted]",
+      "text": "one [deleted] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [deleted text]",
+      "text": "one [deleted text] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [deletion]",
+      "text": "one [deletion] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [scratched out]",
+      "text": "one [scratched out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [scratch]",
+      "text": "one [scratch] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [scratchout]",
+      "text": "one [scratchout] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [scribble]",
+      "text": "one [scribble] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [scribbles]",
+      "text": "one [scribbles] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [scribble out]",
+      "text": "one [scribble out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [crossed out scribble]",
+      "text": "one [crossed out scribble] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [ink blot/scribble]",
+      "text": "one [ink blot/scribble] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [illegible]",
+      "text": "one [illegible] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [illegible cross-out]",
+      "text": "one [illegible cross-out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [illegible strikeout]",
+      "text": "one [illegible strikeout] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [illegible/crossed out]",
+      "text": "one [illegible/crossed out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [illegible word crossed out]",
+      "text": "one [illegible word crossed out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [unclear]",
+      "text": "one [unclear] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [covered/unclear]",
+      "text": "one [covered/unclear] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [cut off]",
+      "text": "one [cut off] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [cut-off]",
+      "text": "one [cut-off] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [rest cut off]",
+      "text": "one [rest cut off] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [covered]",
+      "text": "one [covered] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [partially covered]",
+      "text": "one [partially covered] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [word covered]",
+      "text": "one [word covered] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [covered by finger]",
+      "text": "one [covered by finger] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [covered by fingers]",
+      "text": "one [covered by fingers] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [covered by thumb]",
+      "text": "one [covered by thumb] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [finger covering word]",
+      "text": "one [finger covering word] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [obscured]",
+      "text": "one [obscured] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [several words obscured]",
+      "text": "one [several words obscured] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [gap]",
+      "text": "one [gap] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [symbol]",
+      "text": "one [symbol] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [symbol?]",
+      "text": "one [symbol?] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [left page]",
+      "text": "one [left page] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [right page]",
+      "text": "one [right page] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [left page body]",
+      "text": "one [left page body] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [right page body]",
+      "text": "one [right page body] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the marker [ crossed out ]",
+      "text": "one [ crossed out ] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/strike]",
+      "text": "one [/strike] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/strikethrough]",
+      "text": "one [/strikethrough] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/strike-through]",
+      "text": "one [/strike-through] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/strikeout]",
+      "text": "one [/strikeout] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/strokeout]",
+      "text": "one [/strokeout] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/crossed out]",
+      "text": "one [/crossed out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/cross-out]",
+      "text": "one [/cross-out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/cross out]",
+      "text": "one [/cross out] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/crossout]",
+      "text": "one [/crossout] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/cross-through]",
+      "text": "one [/cross-through] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/struck-through text]",
+      "text": "one [/struck-through text] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/struckthrough text]",
+      "text": "one [/struckthrough text] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/del]",
+      "text": "one [/del] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/deleted]",
+      "text": "one [/deleted] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/covered]",
+      "text": "one [/covered] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [/unclear]",
+      "text": "one [/unclear] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "removes the closing tag [ / strike ]",
+      "text": "one [ / strike ] two",
+      "keep": "one two",
+      "drop": "one two"
+    },
+    {
+      "name": "keeps the words of [crossed out: ...] only when struck text is kept",
+      "text": "one [crossed out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [struck-through: ...] only when struck text is kept",
+      "text": "one [struck-through: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [struck through: ...] only when struck text is kept",
+      "text": "one [struck through: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [cross-out: ...] only when struck text is kept",
+      "text": "one [cross-out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [crosses out: ...] only when struck text is kept",
+      "text": "one [crosses out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [crossing out: ...] only when struck text is kept",
+      "text": "one [crossing out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [struck out: ...] only when struck text is kept",
+      "text": "one [struck out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [strikethrough: ...] only when struck text is kept",
+      "text": "one [strikethrough: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [crossout: ...] only when struck text is kept",
+      "text": "one [crossout: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [crossed out text: ...] only when struck text is kept",
+      "text": "one [crossed out text: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [scratchout: ...] only when struck text is kept",
+      "text": "one [scratchout: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [illegible crossed out: ...] only when struck text is kept",
+      "text": "one [illegible crossed out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [illegible/crossed out: ...] only when struck text is kept",
+      "text": "one [illegible/crossed out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [Crossed Out: ...] only when struck text is kept",
+      "text": "one [Crossed Out: to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "keeps the words of [illegible: ...] in both modes",
+      "text": "one [illegible: to] two",
+      "keep": "one to two",
+      "drop": "one to two"
+    },
+    {
+      "name": "keeps the words of [left page: ...] in both modes",
+      "text": "one [left page: to] two",
+      "keep": "one to two",
+      "drop": "one to two"
+    },
+    {
+      "name": "keeps the words of [right page: ...] in both modes",
+      "text": "one [right page: to] two",
+      "keep": "one to two",
+      "drop": "one to two"
+    },
+    {
+      "name": "colon marker content keeps its own spacing",
+      "text": "one [crossed out:to] two",
+      "keep": "one to two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "colon marker followed by a word does not glue",
+      "text": "one [crossed out: to]two",
+      "keep": "one to two",
+      "drop": "one \u0002two"
+    },
+    {
+      "name": "colon marker at the start of the text",
+      "text": "[crossed out: to] two",
+      "keep": " to two",
+      "drop": "\u0002 two"
+    },
+    {
+      "name": "colon marker with several words",
+      "text": "one [crossed out: not at all] two",
+      "keep": "one not at all two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "empty colon marker is removed",
+      "text": "one [crossed out:] two",
+      "keep": "one two",
+      "drop": "one \u0002 two"
+    },
+    {
+      "name": "paired [strike]..[/strike] keeps or drops the words between",
+      "text": "went [strike]to the[/strike] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [strikethrough]..[/strikethrough] keeps or drops the words between",
+      "text": "went [strikethrough]to the[/strikethrough] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [del]..[/del] keeps or drops the words between",
+      "text": "went [del]to the[/del] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [crossed out]..[/crossed out] keeps or drops the words between",
+      "text": "went [crossed out]to the[/crossed out] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [cross-out]..[/cross-out] keeps or drops the words between",
+      "text": "went [cross-out]to the[/cross-out] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [struck-through text]..[/struck-through text] keeps or drops the words between",
+      "text": "went [struck-through text]to the[/struck-through text] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [STRIKE]..[/Strike] keeps or drops the words between",
+      "text": "went [STRIKE]to the[/Strike] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired [strike]..[/del] keeps or drops the words between",
+      "text": "went [strike]to the[/del] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired tags across a line break",
+      "text": "went [strike]to\nthe[/strike] home",
+      "keep": "went to\nthe home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "paired tags glued to the words around them",
+      "text": "went[strike]to[/strike]home",
+      "keep": "went to home",
+      "drop": "went\u0002home"
+    },
+    {
+      "name": "nested paired tags: only the innermost pair is a span",
+      "text": "[strike]a [strike]b[/strike] c[/strike]",
+      "keep": "a b c",
+      "drop": "a \u0002 c"
+    },
+    {
+      "name": "a struck span may contain other markers",
+      "text": "went [strike]to [?] the[/strike] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "a stand-alone struck marker before a pair is not part of the pair",
+      "text": "a [crossed out] b [strike]c[/strike] d",
+      "keep": "a b c d",
+      "drop": "a b \u0002 d"
+    },
+    {
+      "name": "an unclosed opening tag leaves the text after it",
+      "text": "went [strike]to the home",
+      "keep": "went to the home",
+      "drop": "went to the home"
+    },
+    {
+      "name": "an orphan closing tag leaves the text before it",
+      "text": "went to the[/strike] home",
+      "keep": "went to the home",
+      "drop": "went to the home"
+    },
+    {
+      "name": "two pairs in a row",
+      "text": "[del]a[/del] [del]b[/del] c",
+      "keep": "a b c",
+      "drop": "\u0002 \u0002 c"
+    },
+    {
+      "name": "[?] after a word keeps the word",
+      "text": "he turned [?] on the light",
+      "keep": "he turned on the light",
+      "drop": "he turned on the light"
+    },
+    {
+      "name": "[?] glued to the word before it",
+      "text": "he turned[?] on",
+      "keep": "he turned on",
+      "drop": "he turned on"
+    },
+    {
+      "name": "[?] glued to the word after it",
+      "text": "he turned [?]on",
+      "keep": "he turned on",
+      "drop": "he turned on"
+    },
+    {
+      "name": "[?] inside a word splits it rather than joining",
+      "text": "tur[?]ned",
+      "keep": "tur ned",
+      "drop": "tur ned"
+    },
+    {
+      "name": "[?] before punctuation leaves no space",
+      "text": "it was late[?]. Then",
+      "keep": "it was late. Then",
+      "drop": "it was late. Then"
+    },
+    {
+      "name": "[?] after a space before punctuation",
+      "text": "it was late [?], then",
+      "keep": "it was late, then",
+      "drop": "it was late, then"
+    },
+    {
+      "name": "[?] at the end of a line",
+      "text": "turned [?]\non",
+      "keep": "turned\non",
+      "drop": "turned\non"
+    },
+    {
+      "name": "[?] at the start of a line",
+      "text": "turned\n[?] on",
+      "keep": "turned\n on",
+      "drop": "turned\n on"
+    },
+    {
+      "name": "[?] at the start of the text",
+      "text": "[?] on",
+      "keep": " on",
+      "drop": " on"
+    },
+    {
+      "name": "[?] at the end of the text",
+      "text": "on [?]",
+      "keep": "on",
+      "drop": "on"
+    },
+    {
+      "name": "[?] between a hyphen and a word",
+      "text": "X-[?]ray",
+      "keep": "X- ray",
+      "drop": "X- ray"
+    },
+    {
+      "name": "[?] inside brackets of the writer",
+      "text": "(late[?])",
+      "keep": "(late)",
+      "drop": "(late)"
+    },
+    {
+      "name": "several markers in a row",
+      "text": "a [crossed out] [?] [illegible] b",
+      "keep": "a b",
+      "drop": "a b"
+    },
+    {
+      "name": "adjacent markers between words",
+      "text": "a[?][?]b",
+      "keep": "a b",
+      "drop": "a b"
+    },
+    {
+      "name": "tabs count as spaces",
+      "text": "a\t[?]\tb",
+      "keep": "a\tb",
+      "drop": "a\tb"
+    },
+    {
+      "name": "marker followed by a line break keeps the line break",
+      "text": "a [crossed out]\nb",
+      "keep": "a\nb",
+      "drop": "a\nb"
+    },
+    {
+      "name": "marker between two lines",
+      "text": "a\n[crossed out]\nb",
+      "keep": "a\n\nb",
+      "drop": "a\n\nb"
+    },
+    {
+      "name": "spaces inside the brackets",
+      "text": "a [ crossed out ] b [ ? ] c",
+      "keep": "a b c",
+      "drop": "a b c"
+    },
+    {
+      "name": "leaves \"keep [my note] here\" as written",
+      "text": "keep [my note] here",
+      "keep": "keep [my note] here",
+      "drop": "keep [my note] here"
+    },
+    {
+      "name": "leaves \"[1] first\" as written",
+      "text": "[1] first",
+      "keep": "[1] first",
+      "drop": "[1] first"
+    },
+    {
+      "name": "leaves \"the [margin: see above] note\" as written",
+      "text": "the [margin: see above] note",
+      "keep": "the [margin: see above] note",
+      "drop": "the [margin: see above] note"
+    },
+    {
+      "name": "leaves \"[circled: yes]\" as written",
+      "text": "[circled: yes]",
+      "keep": "[circled: yes]",
+      "drop": "[circled: yes]"
+    },
+    {
+      "name": "leaves \"[two crossed out]\" as written",
+      "text": "[two crossed out]",
+      "keep": "[two crossed out]",
+      "drop": "[two crossed out]"
+    },
+    {
+      "name": "leaves \"[vacant crossed out]\" as written",
+      "text": "[vacant crossed out]",
+      "keep": "[vacant crossed out]",
+      "drop": "[vacant crossed out]"
+    },
+    {
+      "name": "leaves \"[.]\" as written",
+      "text": "[.]",
+      "keep": "[.]",
+      "drop": "[.]"
+    },
+    {
+      "name": "leaves \"[insert]\" as written",
+      "text": "[insert]",
+      "keep": "[insert]",
+      "drop": "[insert]"
+    },
+    {
+      "name": "leaves \"[arrow]\" as written",
+      "text": "[arrow]",
+      "keep": "[arrow]",
+      "drop": "[arrow]"
+    },
+    {
+      "name": "leaves \"[red ink]\" as written",
+      "text": "[red ink]",
+      "keep": "[red ink]",
+      "drop": "[red ink]"
+    },
+    {
+      "name": "leaves \"[box at top right]\" as written",
+      "text": "[box at top right]",
+      "keep": "[box at top right]",
+      "drop": "[box at top right]"
+    },
+    {
+      "name": "leaves \"[if crossed out?]\" as written",
+      "text": "[if crossed out?]",
+      "keep": "[if crossed out?]",
+      "drop": "[if crossed out?]"
+    },
+    {
+      "name": "leaves \"[letter?]\" as written",
+      "text": "[letter?]",
+      "keep": "[letter?]",
+      "drop": "[letter?]"
+    },
+    {
+      "name": "leaves \"[Strike a pose]\" as written",
+      "text": "[Strike a pose]",
+      "keep": "[Strike a pose]",
+      "drop": "[Strike a pose]"
+    },
+    {
+      "name": "leaves \"[cover letter]\" as written",
+      "text": "[cover letter]",
+      "keep": "[cover letter]",
+      "drop": "[cover letter]"
+    },
+    {
+      "name": "leaves \"[gap year]\" as written",
+      "text": "[gap year]",
+      "keep": "[gap year]",
+      "drop": "[gap year]"
+    },
+    {
+      "name": "leaves \"[deleted scenes]\" as written",
+      "text": "[deleted scenes]",
+      "keep": "[deleted scenes]",
+      "drop": "[deleted scenes]"
+    },
+    {
+      "name": "leaves \"[symbol of hope]\" as written",
+      "text": "[symbol of hope]",
+      "keep": "[symbol of hope]",
+      "drop": "[symbol of hope]"
+    },
+    {
+      "name": "leaves \"[crossed out:\" as written",
+      "text": "[crossed out:",
+      "keep": "[crossed out:",
+      "drop": "[crossed out:"
+    },
+    {
+      "name": "leaves \"unclosed [strike text\" as written",
+      "text": "unclosed [strike text",
+      "keep": "unclosed [strike text",
+      "drop": "unclosed [strike text"
+    },
+    {
+      "name": "leaves \"closing only] here\" as written",
+      "text": "closing only] here",
+      "keep": "closing only] here",
+      "drop": "closing only] here"
+    },
+    {
+      "name": "leaves \"[]\" as written",
+      "text": "[]",
+      "keep": "[]",
+      "drop": "[]"
+    },
+    {
+      "name": "leaves \"[ ]\" as written",
+      "text": "[ ]",
+      "keep": "[ ]",
+      "drop": "[ ]"
+    },
+    {
+      "name": "leaves \"a [?? x] b\" as written",
+      "text": "a [?? x] b",
+      "keep": "a [?? x] b",
+      "drop": "a [?? x] b"
+    },
+    {
+      "name": "leaves the outer marker when another marker is inside it",
+      "text": "a [crossed out: [?] word] b",
+      "keep": "a [crossed out: word] b",
+      "drop": "a [crossed out: word] b"
+    },
+    {
+      "name": "a marker inside writer brackets is removed, the brackets stay",
+      "text": "[[?]]",
+      "keep": "[]",
+      "drop": "[]"
+    },
+    {
+      "name": "non-ASCII letters around a marker do not glue",
+      "text": "café[?]été",
+      "keep": "café été",
+      "drop": "café été"
+    },
+    {
+      "name": "digits around a marker do not glue",
+      "text": "12[crossed out]34",
+      "keep": "12 34",
+      "drop": "12 34"
+    },
+    {
+      "name": "a marker followed by a stray bracket",
+      "text": "[strike]]",
+      "keep": "]",
+      "drop": "]"
+    },
+    {
+      "name": "empty text",
+      "text": "",
+      "keep": "",
+      "drop": ""
+    },
+    {
+      "name": "text without markers is unchanged",
+      "text": "Nothing to see\nhere.",
+      "keep": "Nothing to see\nhere.",
+      "drop": "Nothing to see\nhere."
+    }
+  ]
+}
