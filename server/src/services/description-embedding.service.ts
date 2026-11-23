@@ -85,7 +85,13 @@ export class DescriptionEmbeddingService extends BaseService {
         const stored = await this.systemMetadataRepository.get(SystemMetadataKey.DescriptionEmbeddingModel);
         const dimension = await this.databaseRepository.getDimensionSize('description_search');
         if (!sameModel(stored, model) || dimension !== model.dimension) {
-          await this.databaseRepository.setDimensionSize(model.dimension, VectorIndex.Description);
+          // fork: search text - a new text preprocessing alone (same model, same column) needs no vector DDL: the forced
+          // rebuild below deletes the vectors once and re-embeds every page
+          const preprocessingOnly =
+            stored?.modelId === model.modelId && stored.dimension === model.dimension && dimension === model.dimension;
+          if (!preprocessingOnly) {
+            await this.databaseRepository.setDimensionSize(model.dimension, VectorIndex.Description);
+          }
           await this.systemMetadataRepository.set(SystemMetadataKey.DescriptionEmbeddingModel, model);
           await this.jobRepository.queue({ name: JobName.DescriptionEmbeddingQueueAll, data: { force: true } });
           this.forcedRebuildQueued = true; // fork: search expand

@@ -66,12 +66,26 @@ describe(DescriptionEmbeddingService.name, () => {
   });
 
   // fork: search text
-  it('queues a forced rebuild when the stored vectors came from an older text preprocessing', async () => {
+  it('queues one forced rebuild, without vector DDL, when only the text preprocessing changed', async () => {
     mocks.systemMetadata.get.mockResolvedValue(info);
     await sut.onConfigInit({ newConfig: config });
-    expect(mocks.database.setDimensionSize).toHaveBeenCalledWith(3, VectorIndex.Description);
+    expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
+    expect(mocks.database.deleteAllDescriptionEmbeddings).not.toHaveBeenCalled();
     expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.DescriptionEmbeddingModel, model);
+    expect(mocks.job.queue).toHaveBeenCalledTimes(1);
     expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.DescriptionEmbeddingQueueAll, data: { force: true } });
+
+    // the queued rebuild deletes the vectors exactly once
+    await expect(sut.handleQueueAll({ force: true })).resolves.toBe(JobStatus.Success);
+    expect(mocks.database.deleteAllDescriptionEmbeddings).toHaveBeenCalledTimes(1);
+    expect(mocks.database.setDimensionSize).not.toHaveBeenCalled();
+  });
+
+  // fork: search text
+  it('still resizes when the model changes along with the preprocessing', async () => {
+    mocks.systemMetadata.get.mockResolvedValue({ modelId: 'old-model', dimension: 3 });
+    await sut.onConfigInit({ newConfig: config });
+    expect(mocks.database.setDimensionSize).toHaveBeenCalledWith(3, VectorIndex.Description);
     expect(mocks.job.queue).toHaveBeenCalledTimes(1);
   });
 
