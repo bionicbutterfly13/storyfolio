@@ -860,6 +860,78 @@
       "drop": "\u0002 on\nturned \u0002"
     },
     {
+      "name": "the unpaired struck marker [s] is a phrase barrier",
+      "text": "turned [s] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [s] at a line start and end",
+      "text": "[s] on\nturned [s]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [S] is a phrase barrier",
+      "text": "turned [S] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [S] at a line start and end",
+      "text": "[S] on\nturned [S]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [strike out] is a phrase barrier",
+      "text": "turned [strike out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [strike out] at a line start and end",
+      "text": "[strike out] on\nturned [strike out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [strike-out] is a phrase barrier",
+      "text": "turned [strike-out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [strike-out] at a line start and end",
+      "text": "[strike-out] on\nturned [strike-out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [stroke out] is a phrase barrier",
+      "text": "turned [stroke out] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [stroke out] at a line start and end",
+      "text": "[stroke out] on\nturned [stroke out]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
+      "name": "the unpaired struck marker [cross through] is a phrase barrier",
+      "text": "turned [cross through] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "the unpaired struck marker [cross through] at a line start and end",
+      "text": "[cross through] on\nturned [cross through]",
+      "keep": "\u0002 on\nturned \u0002",
+      "drop": "\u0002 on\nturned \u0002"
+    },
+    {
       "name": "the unpaired closing tag [/strike] is a phrase barrier",
       "text": "one [/strike] two",
       "keep": "one \u0002 two",
@@ -1190,10 +1262,58 @@
       "drop": "a \u0002 c\u0002 d"
     },
     {
-      "name": "a stand-alone struck marker pairs with a later orphan closing tag (nearest open tag)",
-      "text": "a [crossed out] b c[/strike] d",
-      "keep": "a b c d",
-      "drop": "a \u0002 d"
+      "name": "a stand-alone descriptive label never reaches a much later orphan tag closer",
+      "text": "a [crossed out] b word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word c[/strike] d",
+      "keep": "a \u0002 b word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word c\u0002 d",
+      "drop": "a \u0002 b word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word c\u0002 d"
+    },
+    {
+      "name": "a descriptive opener pairs with a closer of its family in another spelling",
+      "text": "went [crossed out]to the[/cross-out] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "a descriptive opener and a tag closer stay unpaired",
+      "text": "went [crossed out]to the[/strike] home",
+      "keep": "went \u0002to the\u0002 home",
+      "drop": "went \u0002to the\u0002 home"
+    },
+    {
+      "name": "a tag opener and a descriptive closer stay unpaired",
+      "text": "went [strike]to the[/crossed out] home",
+      "keep": "went \u0002to the\u0002 home",
+      "drop": "went \u0002to the\u0002 home"
+    },
+    {
+      "name": "two stand-alone descriptive labels then one descriptive closer",
+      "text": "a [crossed out] b [crossed out] c [/crossed out] d",
+      "keep": "a \u0002 b c d",
+      "drop": "a \u0002 b \u0002 d"
+    },
+    {
+      "name": "struck and cross labels are different families",
+      "text": "a [struck through]b[/crossed out] c",
+      "keep": "a \u0002b\u0002 c",
+      "drop": "a \u0002b\u0002 c"
+    },
+    {
+      "name": "a descriptive pair inside a tag pair",
+      "text": "a [strike]b [crossed out]c[/crossed out] d[/strike] e",
+      "keep": "a b c d e",
+      "drop": "a \u0002 e"
+    },
+    {
+      "name": "the [s] tag pairs like the other tag-style names",
+      "text": "went [s]to the[/s] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
+    },
+    {
+      "name": "a tag-style closer of another spelling closes [s]",
+      "text": "went [s]to the[/strikethrough] home",
+      "keep": "went to the home",
+      "drop": "went \u0002 home"
     },
     {
       "name": "an unclosed opening tag is a barrier and leaves the text after it",
@@ -1406,6 +1526,54 @@
       "drop": "café\u0002noir"
     },
     {
+      "name": "the mark U+0301 before a marker still ends a word",
+      "text": "á[?]b",
+      "keep": "á b",
+      "drop": "á b"
+    },
+    {
+      "name": "the mark U+1AB5 before a marker still ends a word",
+      "text": "a᪵[?]b",
+      "keep": "a᪵ b",
+      "drop": "a᪵ b"
+    },
+    {
+      "name": "the mark U+1DC4 before a marker still ends a word",
+      "text": "a᷄[?]b",
+      "keep": "a᷄ b",
+      "drop": "a᷄ b"
+    },
+    {
+      "name": "the mark U+20D7 before a marker still ends a word",
+      "text": "a⃗[?]b",
+      "keep": "a⃗ b",
+      "drop": "a⃗ b"
+    },
+    {
+      "name": "the mark U+FE0F before a marker still ends a word",
+      "text": "a️[?]b",
+      "keep": "a️ b",
+      "drop": "a️ b"
+    },
+    {
+      "name": "the mark U+FE00 before a marker still ends a word",
+      "text": "a︀[?]b",
+      "keep": "a︀ b",
+      "drop": "a︀ b"
+    },
+    {
+      "name": "the mark U+FE20 before a marker still ends a word",
+      "text": "a︠[?]b",
+      "keep": "a︠ b",
+      "drop": "a︠ b"
+    },
+    {
+      "name": "a zero-width joiner is not a word character",
+      "text": "a‍[?]b",
+      "keep": "a‍b",
+      "drop": "a‍b"
+    },
+    {
       "name": "a letter outside the basic plane before a marker",
       "text": "𝒜[?]b",
       "keep": "𝒜 b",
@@ -1598,10 +1766,28 @@
       "drop": "a \u0002 b"
     },
     {
-      "name": "control characters in the page are text",
-      "text": "a\u0001b\u0002c [?] d",
-      "keep": "a\u0001b\u0002c d",
-      "drop": "a\u0001b\u0002c d"
+      "name": "control characters in the page are dropped first",
+      "text": "a\u0001b\u0002c [?] d\u001fe",
+      "keep": "abc de",
+      "drop": "abc de"
+    },
+    {
+      "name": "a barrier character in the page cannot forge a barrier",
+      "text": "turned \u0002 on",
+      "keep": "turned  on",
+      "drop": "turned  on"
+    },
+    {
+      "name": "a control character cannot hide a marker",
+      "text": "turned [ill\u0002egible] on",
+      "keep": "turned \u0002 on",
+      "drop": "turned \u0002 on"
+    },
+    {
+      "name": "tab, line feed and carriage return stay",
+      "text": "a\tb\r\nc [?] d",
+      "keep": "a\tb\r\nc d",
+      "drop": "a\tb\r\nc d"
     },
     {
       "name": "empty text",

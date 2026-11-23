@@ -165,6 +165,10 @@ describe('search text', () => {
       'lorem ipsum dolor sit amet, consectetur.\n'.repeat(25_000),
       '[strike] word '.repeat(20_000),
       '[strike]'.repeat(20_000) + 'x' + '[/strike]'.repeat(20_000),
+      ' '.repeat(200_000) + 'x [illegible] y',
+      (' '.repeat(1000) + 'x [illegible] ').repeat(2000),
+      (' '.repeat(100) + 'x [crossed out] ').repeat(20_000),
+      'a\u{2} b '.repeat(250_000),
     ];
     for (const page of pages) {
       const start = performance.now();

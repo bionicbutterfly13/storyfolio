@@ -7,6 +7,7 @@ import {
   SEARCH_DROPS_STRUCK_TEXT,
   descriptionSearchTextSql,
   pageTextForEmbedding,
+  stripControlCharacters,
   stripPageMarkers,
   stripPageMarkersMapped,
   stripPageMarkersSqlBody,
@@ -149,8 +150,21 @@ describe('struck spans when struck text is dropped', () => {
     expect(stripPageMarkers('a [strike]b [del]c[/del] d[/strike] e', { dropStruck: true })).toBe('a \u{2} e');
   });
 
-  it('closes a span with a closing tag of another struck spelling', () => {
-    expect(stripPageMarkers('a [strikethrough]b[/crossed out] c', { dropStruck: true })).toBe('a \u{2} c');
+  it('closes a tag-style span with any tag-style closer', () => {
+    expect(stripPageMarkers('a [strikethrough]b[/del] c', { dropStruck: true })).toBe('a \u{2} c');
+  });
+
+  it('never pairs a descriptive label with a tag-style closer, however far apart', () => {
+    const page = `a [crossed out] b${' word'.repeat(500)} c[/strike] d`;
+    expect(stripPageMarkers(page, { dropStruck: true })).toBe(`a \u{2} b${' word'.repeat(500)} c\u{2} d`);
+    expect(pageTextForEmbedding(page)).toBe(`a b${' word'.repeat(500)} c d`);
+  });
+
+  it('pairs a descriptive label only with the next label of its family when that is a closer', () => {
+    expect(stripPageMarkers('a [crossed out]b[/cross-out] c', { dropStruck: true })).toBe('a \u{2} c');
+    expect(stripPageMarkers('a [crossed out] b [crossed out]c[/crossed out] d', { dropStruck: true })).toBe(
+      'a \u{2} b \u{2} d',
+    );
   });
 
   it('leaves the text after an unclosed tag', () => {
@@ -170,14 +184,35 @@ describe('linear time on adversarial pages', () => {
     '50,000 nested spans': '[strike]'.repeat(50_000) + 'x' + '[/strike]'.repeat(50_000),
     '50,000 transparent markers in one run': '   [?]   '.repeat(50_000),
     'one unclosed bracket before 1 MB': '[' + 'a'.repeat(1_000_000),
+    '200,000 spaces before x [illegible] y': ' '.repeat(200_000) + 'x [illegible] y',
+    '2,000 barriers each after 1,000 spaces': (' '.repeat(1000) + 'x [illegible] ').repeat(2000),
+    '20,000 barriers each after 100 spaces': (' '.repeat(100) + 'x [crossed out] ').repeat(20_000),
   };
 
   it.each(Object.entries(pages))('%s', (_, page) => {
     const start = performance.now();
     stripPageMarkersMapped(page, { dropStruck: false });
     stripPageMarkers(page, { dropStruck: true });
+    pageTextForEmbedding(page);
     // generous: about 0.1-0.3 s each on a loaded machine; the old passes took 13 s for 40,000 spaces
     expect(performance.now() - start).toBeLessThan(5000);
+  });
+});
+
+describe('control characters', () => {
+  it('are dropped before cleaning, so no barrier can be forged or hidden', () => {
+    expect(stripControlCharacters('a\u{1}b\u{2}c\td\ne\rf\u{1F}')).toBe('abc\td\ne\rf');
+    expect(stripPageMarkers('turned \u{2} on', { dropStruck: false })).toBe('turned  on');
+    expect(stripPageMarkers('turned [ill\u{2}egible] on', { dropStruck: false })).toBe('turned \u{2} on');
+  });
+
+  it('keep the map pointing at the original text', () => {
+    const page = 'a\u{2}\u{2}b [?] c';
+    const { text, map } = stripPageMarkersMapped(page, { dropStruck: false });
+    expect(text).toBe('ab c');
+    expect([...text].map((char, index) => page[map[index]] === char || char === ' ')).toEqual([true, true, true, true]);
+    expect(map[1]).toBe(3);
+    expect(map.at(-1)).toBe(page.length);
   });
 });
 
