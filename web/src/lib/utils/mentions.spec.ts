@@ -135,3 +135,66 @@ describe('splitByMentions', () => {
     ]);
   });
 });
+
+// fork: search text
+describe('findMentions skips transcription markers like the server', () => {
+  it('matches a phrase across a removed marker and highlights the original span', () => {
+    expect(found('he turned [?] on the light', 'turned on')).toEqual(['turned [?] on']);
+    expect(found('he turned [?]\non', 'turned on')).toEqual(['turned [?]\non']);
+    expect(found('went [strike]to the[/strike] home', 'went to the home')).toEqual([
+      'went [strike]to the[/strike] home',
+    ]);
+  });
+
+  it('never counts marker words', () => {
+    expect(found('one [crossed out] two [illegible] [cut off]', 'crossed', 'crossed out', 'illegible', 'cut')).toEqual(
+      [],
+    );
+    expect(found('I crossed out a line [crossed out]', 'crossed out')).toEqual(['crossed out']);
+  });
+
+  it('counts the words the writer wrote inside struck tags and colon markers', () => {
+    expect(found('went [strike]home[/strike] early', 'home')).toEqual(['home']);
+    expect(found('I [crossed out: went] stayed', 'went')).toEqual(['went']);
+  });
+
+  it('counts words in brackets that are not markers', () => {
+    expect(found('keep [my note] here', 'note')).toEqual(['note']);
+    expect(found('a [gap year] then', 'gap')).toEqual(['gap']);
+  });
+
+  it('never joins the two halves of a word split by a marker', () => {
+    expect(found('tur[?]ned', 'turned')).toEqual([]);
+    expect(found('tur[?]ned', 'tur')).toEqual(['tur']);
+  });
+});
+
+// fork: search text - Postgres unaccent vs JavaScript: the client folds with the server's table
+describe('findMentions folds text like f_unaccent and maps back onto the original', () => {
+  it('expands ligatures and letters without a decomposition', () => {
+    expect(found('a ﬁne day', 'fine')).toEqual(['ﬁne']);
+    expect(found('ﬁ ﬂ rex', 'rex')).toEqual(['rex']);
+    expect(found('Æsop and Łódź', 'aesop', 'lodz')).toEqual(['Æsop', 'Łódź']);
+  });
+
+  it('keeps offsets right after characters outside the basic plane', () => {
+    const text = '😀 rex 𝒜 rex';
+    expect(findMentions(text, ['rex'])).toEqual([
+      { start: 3, end: 6 },
+      { start: 10, end: 13 },
+    ]);
+    expect(found('a 😀 b', '😀')).toEqual(['😀']);
+  });
+
+  it('covers combining marks that unaccent deletes', () => {
+    expect(found('café ok', 'cafe')).toEqual(['café']);
+    expect(found('café ok', 'café')).toEqual(['café']);
+  });
+
+  it('reads typographic punctuation as the server does', () => {
+    expect(found('Rex’s hat', 'rex')).toEqual(['Rex']);
+    // unaccent turns an em dash into a hyphen, which joins the words into one
+    expect(found('Rex—Ban', 'rex')).toEqual([]);
+    expect(found('Rex—Ban', 'rex-ban')).toEqual(['Rex—Ban']);
+  });
+});

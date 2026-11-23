@@ -4,6 +4,11 @@
 // matches "X-ray", "Ray-Ban", "array" or "pray"; apostrophes, spaces, punctuation, underscores and free-standing
 // dashes end a word ("Rex's", "Rex - then", "Rex--then"). Case and accents are ignored and abbreviation dots are
 // dropped on both sides ("U.N." = "UN"), as on the server.
+// fork: search text - as on the server, transcription markers are skipped ("turned [?] on" holds the phrase "turned on",
+// "[crossed out]" is never a mention; page-text-markers.ts) and accents are folded with Postgres' own unaccent table
+// (unaccent-rules.ts: "ﬁ" = "fi"); ranges still map onto the text as written.
+import { SEARCH_DROPS_STRUCK_TEXT, stripPageMarkersMapped } from '$lib/utils/page-text-markers';
+import { UNACCENT_RULES } from '$lib/utils/unaccent-rules';
 
 export type MentionRange = { start: number; end: number };
 
@@ -83,35 +88,63 @@ export const queryTerms = (query: string): string[] => {
   return terms;
 };
 
-const stripAccents = (value: string) => value.normalize('NFD').replaceAll(/\p{M}/gu, '');
+/** The server's f_unaccent: Postgres' unaccent table, one character at a time. */
+const unaccent = (value: string) => {
+  let out = '';
+  for (const char of value) {
+    out += UNACCENT_RULES.get(char) ?? char;
+  }
+  return out;
+};
 
-const foldTerm = (term: string) => stripAccents(normalizeAbbreviations(term)).toLowerCase();
+/** A term as the server compares it: unaccented, then abbreviation dots dropped (f_search_text), any case. */
+const foldTerm = (term: string) => normalizeAbbreviations(unaccent(term)).toLowerCase();
 
 /**
- * Lower-case, accent-free text with abbreviation dots dropped, plus for each output character the index of the
- * original character it came from, so matches map back onto the text as written.
+ * Lower-case, unaccented text with abbreviation dots dropped (the server's f_search_text, in the same order), plus for
+ * each output character the index of the original character it came from, so matches map back onto the text as
+ * written. One character may become several ("ﬁ" -> "fi") or none (a stand-alone combining mark).
  */
 export const foldText = (text: string): { folded: string; map: number[] } => {
+  let unaccented = '';
+  const unaccentedMap: number[] = [];
+  let index = 0;
+  for (const char of text) {
+    const out = (UNACCENT_RULES.get(char) ?? char).toLowerCase();
+    unaccented += out;
+    for (let unit = 0; unit < out.length; unit++) {
+      unaccentedMap.push(index);
+    }
+    index += char.length;
+  }
+
   const dropped = new Set<number>();
-  for (const match of text.matchAll(/(?<![\p{L}\p{N}_])\p{L}\./gu)) {
+  for (const match of unaccented.matchAll(/(?<![\p{L}\p{N}_])\p{L}\./gu)) {
     dropped.add(match.index + match[0].length - 1);
   }
   let folded = '';
   const map: number[] = [];
-  let index = 0;
-  for (const char of text) {
-    if (!dropped.has(index)) {
-      for (const out of stripAccents(char).toLowerCase()) {
-        folded += out;
-        for (let unit = 0; unit < out.length; unit++) {
-          map.push(index);
-        }
-      }
+  for (let unit = 0; unit < unaccented.length; unit++) {
+    if (!dropped.has(unit)) {
+      folded += unaccented[unit];
+      map.push(unaccentedMap[unit]);
     }
-    index += char.length;
   }
   map.push(text.length);
   return { folded, map };
+};
+
+/** End of the original character at `index`, plus any combining marks after it (unaccent deletes those). */
+const endOfCharacter = (text: string, index: number) => {
+  let end = index + (text.codePointAt(index)! > 0xff_ff ? 2 : 1);
+  while (end < text.length) {
+    const next = String.fromCodePoint(text.codePointAt(end)!);
+    if (!/\p{M}/u.test(next)) {
+      break;
+    }
+    end += next.length;
+  }
+  return end;
 };
 
 const escapeRegex = (value: string) => value.replaceAll(/[\\^$.|?*+()[\]{}]/g, (match) => `\\${match}`);
@@ -153,7 +186,10 @@ export const findMentions = (
     return [];
   }
   const regex = wordForms ? wordFormRegex : wholeWordRegex;
-  const { folded, map } = foldText(text);
+  // fork: search text - match the page without its transcription markers, as the server does
+  const stripped = stripPageMarkersMapped(text, { dropStruck: SEARCH_DROPS_STRUCK_TEXT });
+  const { folded, map } = foldText(stripped.text);
+  const original = (index: number) => stripped.map[map[index]];
   const ranges: MentionRange[] = [];
   for (const term of terms) {
     if (!foldTerm(term).trim()) {
@@ -163,7 +199,8 @@ export const findMentions = (
       if (match[0].length === 0) {
         continue;
       }
-      ranges.push({ start: map[match.index], end: map[match.index + match[0].length - 1] + 1 });
+      const start = original(match.index);
+      ranges.push({ start, end: endOfCharacter(text, original(match.index + match[0].length - 1)) });
     }
   }
   ranges.sort((a, b) => a.start - b.start || b.end - a.end);
