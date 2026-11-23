@@ -15,6 +15,13 @@ import {
 } from 'src/utils/all-text-search.js';
 
 describe('parseAllTextQuery', () => {
+  // fork: search text - the barrier of the stored search text (U+0002) and other control characters never reach a term
+  it('drops control characters from the query', () => {
+    expect(parseAllTextQuery('\u{2}')).toEqual([]);
+    expect(parseAllTextQuery('turned\u{2} on "a \u{1}b"')).toEqual([['turned'], ['on'], ['a b']]);
+    expect(parseAllTextQuery('rex\tmay')).toEqual([['rex'], ['may']]);
+  });
+
   it('splits on any whitespace into AND-ed terms', () => {
     expect(parseAllTextQuery('  river\tmother \n church ')).toEqual([['river'], ['mother'], ['church']]);
   });

@@ -1,6 +1,7 @@
 // fork: all text
 import { type Expression, type SqlBool, expressionBuilder, sql } from 'kysely';
 import { DB } from 'src/schema/index.js';
+import { stripControlCharacters } from 'src/utils/page-text-markers.js'; // fork: search text
 import { vaultPersonFilter } from 'src/utils/vault-access.js';
 
 export const ALL_TEXT_MAX_TERMS = 20;
@@ -60,8 +61,10 @@ const termKey = (term: string) => normalizeAbbreviations(term).toLowerCase();
 export const parseAllTextQuery = (query: string): AllTextQuery => {
   const groups: AllTextQuery = [];
   let pendingOr = false;
+  // fork: search text - control characters (the stored search text's barrier U+0002 among them) never reach a term
+  const text = stripControlCharacters(query);
 
-  for (const token of tokenize(query)) {
+  for (const token of tokenize(text)) {
     if (token.kind === 'or') {
       pendingOr = groups.length > 0;
       continue;
