@@ -108,8 +108,8 @@ export const allTextFetchers = (searchDto: SearchTerms, { order, journal }: Sear
       }),
     );
   return {
+    // fork: exact words - no word-forms group: "carol" never lists "Carolina"
     word: (page) => allTextPage(page, false),
-    forms: (page) => allTextPage(page, true),
     related: (page) =>
       pageOf(
         searchDescriptionSemantic({

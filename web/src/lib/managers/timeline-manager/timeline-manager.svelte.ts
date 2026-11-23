@@ -102,7 +102,9 @@ export class TimelineManager extends VirtualScrollManager {
 
   static #INIT_OPTIONS = {};
   #websocketSupport: WebsocketSupport | undefined;
-  #options: TimelineManagerOptions = TimelineManager.#INIT_OPTIONS;
+  // fork: chrono arrows - reactive, so a viewer opened by a direct link (before the page's options arrive) re-reads
+  // getAssetOrder() once they do; otherwise it keeps the default newest-first order and swaps the arrows wrongly.
+  #options = $state.raw<TimelineManagerOptions>(TimelineManager.#INIT_OPTIONS);
   #updatingViewportProximities = false;
   #scrollableElement: HTMLElement | undefined = $state();
   #unsubscribes: Array<() => void> = [];

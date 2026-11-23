@@ -450,7 +450,6 @@
           keys={!assetViewerManager.isViewing}
           stickyClass="top-18"
           sectionOf={expandedAllText ? sectionOf : undefined}
-          wordForms={expandedAllText}
           onOpen={(asset) => void navigateToAsset(asset)}
           onEndReached={() => void loadNextPage()}
           onMoreRelated={expandedAllText && canLoadMoreRelated ? () => void loadExpanded({ related: true }) : undefined}

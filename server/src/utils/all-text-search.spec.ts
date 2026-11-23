@@ -3,6 +3,7 @@ import {
   countAllTextTerms,
   escapeLikePattern,
   escapeRegexPattern,
+  likePrefilter,
   normalizeAbbreviations,
   parseAllTextQuery,
   storageRootPattern,
@@ -95,7 +96,12 @@ describe('normalizeAbbreviations', () => {
 // Run a Postgres ARE from wholeWordPattern as a JS regex (case-insensitive like `~*`). The fixtures below are
 // ASCII plus Latin-1 letters, which is all this [:alnum:] stand-in covers.
 const matchesWord = (term: string, text: string) =>
-  new RegExp(wholeWordPattern(term).replaceAll('[:alnum:]', String.raw`0-9A-Za-z\u00C0-\u024F`), 'i').test(text);
+  new RegExp(
+    wholeWordPattern(term)
+      .replaceAll('[:alnum:]', String.raw`0-9A-Za-z\u00C0-\u024F`)
+      .replaceAll('[[:space:]]', String.raw`\s`),
+    'i',
+  ).test(text);
 
 describe('whole-word terms', () => {
   it('requires a boundary only at alphanumeric ends', () => {
@@ -134,6 +140,19 @@ describe('whole-word terms', () => {
     expect(matchesWord('of rex', 'a sketch of Rex - a sketch')).toBe(true);
     expect(matchesWord('of rex', 'cost-of Rex')).toBe(false);
     expect(matchesWord('of rex', 'of Rex-Ban')).toBe(false);
+  });
+
+  // fork: phrase across lines
+  it('matches a phrase whose words are split by a line break or extra spaces, never the words apart', () => {
+    expect(matchesWord('turned on', 'he turned\non the light')).toBe(true);
+    expect(matchesWord('turned on', 'he turned   on')).toBe(true);
+    expect(matchesWord('turned on', 'he turned it on')).toBe(false);
+    expect(matchesWord('turned on', 'turned only')).toBe(false);
+  });
+
+  it('pre-filters a phrase with its words in order, so a line break between them is not ruled out', () => {
+    expect(likePrefilter('turned on')).toBe('%turned%on%');
+    expect(likePrefilter('100%')).toBe(String.raw`%100\%%`);
   });
 });
 

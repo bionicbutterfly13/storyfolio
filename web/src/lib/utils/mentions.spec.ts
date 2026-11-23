@@ -64,6 +64,12 @@ describe('findMentions (same word rule as the server all-text matcher)', () => {
     expect(found('of Rex-Ban', 'of rex')).toEqual([]);
   });
 
+  // fork: phrase across lines
+  it('highlights a phrase split by a line break, never its words apart', () => {
+    expect(found('he turned\non the light', 'turned on')).toEqual(['turned\non']);
+    expect(found('he turned it on', 'turned on')).toEqual([]);
+  });
+
   it('counts every occurrence, in text order, as ranges into the original text', () => {
     const text = 'Rex called. Later REX came by, not the X-rex guy. rex!';
     expect(findMentions(text, ['rex'])).toEqual([

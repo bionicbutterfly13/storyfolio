@@ -126,7 +126,8 @@ export const wholeWordRegex = (term: string) => {
   const chars = [...folded];
   const start = isAlphanumeric(chars[0]) ? WORD_START : '';
   const end = isAlphanumeric(chars.at(-1)) ? WORD_END : '';
-  return new RegExp(`${start}${escapeRegex(folded)}${end}`, 'gu');
+  // fork: phrase across lines - any whitespace between a phrase's words, as on the server
+  return new RegExp(`${start}${folded.split(/\s+/).map(escapeRegex).join(String.raw`\s+`)}${end}`, 'gu');
 };
 
 /**

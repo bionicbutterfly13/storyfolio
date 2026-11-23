@@ -35,20 +35,18 @@ const calls = () => ({
 describe('runSearch', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  // fork: search expand - the global all-text search adds word forms and related pages with the same filters
-  it('expanded all-text: whole words, then word forms, then related by meaning, same filters', async () => {
+  // fork: search expand - the global all-text search adds related pages with the same filters; no word forms
+  // ("carol" never lists "Carolina")
+  it('expanded all-text: whole words, then related by meaning, same filters, no word forms', async () => {
     const fetchers = allTextFetchers(
       { allText: 'zest', city: 'Boston', withExif: true },
       { ...context, journal: JournalFilter.Only },
     );
+    expect(fetchers.forms).toBeUndefined();
     await fetchers.word(1);
-    await fetchers.forms!(2);
     await fetchers.related!(1);
     const base = { visibility: 'timeline', city: 'Boston', withExif: true, query: 'zest', journal: JournalFilter.Only };
-    expect(calls().allText).toEqual([
-      [{ allTextSearchDto: { ...base, order: 'asc', page: 1 } }],
-      [{ allTextSearchDto: { ...base, order: 'asc', page: 2, wordForms: true } }],
-    ]);
+    expect(calls().allText).toEqual([[{ allTextSearchDto: { ...base, order: 'asc', page: 1 } }]]);
     expect(calls().pageText).toEqual([[{ descriptionSemanticSearchDto: { ...base, page: 1, size: 20 } }]]);
   });
 

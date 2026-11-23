@@ -131,8 +131,17 @@ export const wholeWordPattern = (term: string) => {
   const chars = [...term];
   const start = isAlphanumeric(chars[0]) ? WORD_START : '';
   const end = isAlphanumeric(chars.at(-1)) ? WORD_END : '';
-  return `${start}${escapeRegexPattern(term)}${end}`;
+  return `${start}${phrasePattern(term)}${end}`;
 };
+
+/**
+ * fork: phrase across lines - the words of a phrase match with any run of whitespace between them, so a quoted
+ * phrase still matches when the page text breaks the line between its words ("turned\non" for "turned on").
+ */
+const phrasePattern = (term: string) => term.split(/\s+/).map(escapeRegexPattern).join('[[:space:]]+');
+
+/** The cheap ILIKE pre-filter for a term: its words in order with anything between (never drops a regex match). */
+export const likePrefilter = (term: string) => `%${term.split(/\s+/).map(escapeLikePattern).join('%')}%`;
 
 /**
  * fork: search expand - like wholeWordPattern, but the term may also be the start of a longer word: "zest" matches
@@ -143,7 +152,7 @@ export const wordFormPattern = (term: string) => {
   const chars = [...term];
   const start = isAlphanumeric(chars[0]) ? WORD_START : '';
   const end = isAlphanumeric(chars.at(-1)) ? `([[:alnum:]]|${WORD_END})` : '';
-  return `${start}${escapeRegexPattern(term)}${end}`;
+  return `${start}${phrasePattern(term)}${end}`;
 };
 
 /**
@@ -186,7 +195,7 @@ export const allTextTermPredicate = (
   // The cheap ILIKE rules out most rows before the word-boundary regex runs; it can never drop a regex match,
   // because a whole-word match contains the term.
   const matcher = (value: string) => (text: Expression<string>) =>
-    sql<boolean>`(${text} ilike ${`%${escapeLikePattern(value)}%`} and ${text} ~* ${pattern(value)})`;
+    sql<boolean>`(${text} ilike ${likePrefilter(value)} and ${text} ~* ${pattern(value)})`;
 
   const normalizedTerm = normalizeAbbreviations(term);
   const freeTextMatch = matcher(normalizedTerm);

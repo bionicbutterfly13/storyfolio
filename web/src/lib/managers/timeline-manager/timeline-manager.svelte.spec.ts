@@ -462,6 +462,27 @@ describe('TimelineManager', () => {
     });
   });
 
+  describe('getAssetOrder (fork: chrono arrows)', () => {
+    it('is reactive: a derived read before the options arrive follows the order set later', async () => {
+      const timelineManager = new TimelineManager();
+      sdkMock.getTimeBuckets.mockResolvedValue([]);
+      const seen: AssetOrder[] = [];
+      const stop = $effect.root(() => {
+        $effect(() => {
+          seen.push(timelineManager.getAssetOrder());
+        });
+      });
+      await tick();
+      expect(seen).toEqual([AssetOrder.Desc]);
+      await timelineManager.updateViewport({ width: 1588, height: 1000 });
+      await timelineManager.updateOptions({ albumId: 'album-id', order: AssetOrder.Asc });
+      await tick();
+      expect(seen.at(-1)).toBe(AssetOrder.Asc);
+      stop();
+      timelineManager.destroy();
+    });
+  });
+
   describe('AssetUpdate events', () => {
     let timelineManager: TimelineManager;
 

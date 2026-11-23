@@ -105,7 +105,6 @@
       keys={!assetViewerManager.isViewing}
       {stickyClass}
       sectionOf={searchExpandManager.expanded ? sectionOf : undefined}
-      wordForms={searchExpandManager.expanded}
       onOpen={(asset) => void navigateToAsset(asset)}
       onEndReached={() => void load(false)}
       onMoreRelated={canLoadMoreRelated ? () => void load(false, { related: true }) : undefined}

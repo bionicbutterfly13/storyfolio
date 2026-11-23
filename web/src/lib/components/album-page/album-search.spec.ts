@@ -284,42 +284,39 @@ describe('album page search, expanded (default)', () => {
     );
   };
 
-  it('CRITICAL: whole-word hits first, then word forms, then related by meaning, each labelled, scoped to the album', async () => {
+  it('CRITICAL: whole-word hits first, then related by meaning, each labelled, scoped to the album; no word forms', async () => {
     serve();
     const value = album();
     const sut = renderAlbum(value, '?q=zest');
 
     // related pages sit apart below a divider and load only on request
-    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(2), { timeout: 30_000 });
+    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(1), { timeout: 30_000 });
     expect(searchDescriptionSemantic).not.toHaveBeenCalled();
     expect(sut.getByTestId('related-divider')).toBeInTheDocument();
     await fireEvent.click(sut.getByTestId('show-related'));
-    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(3));
+    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(2));
     expect(sut.queryByTestId('show-related')).toBeNull();
     expect(sut.getAllByTestId('related-divider')).toHaveLength(1);
     expect(sut.getAllByTestId('result-section-header').map((header) => header.dataset.section)).toEqual([
       'word',
-      'forms',
       'related',
     ]);
     expect(sut.getAllByTestId('result-section-header')[0]).toHaveTextContent('Exact word');
-    expect(sut.getAllByTestId('result-section-header')[1]).toHaveTextContent('Word forms');
-    expect(sut.getAllByTestId('result-section-header')[2]).toHaveTextContent('Related by meaning');
+    expect(sut.getAllByTestId('result-section-header')[1]).toHaveTextContent('Related by meaning');
     // each page once, in its first group; dates ascending within each group
     expect(sut.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toEqual([
       'w2',
       'w1',
-      'f2',
-      'f1',
       'r2',
+      'f1',
       'r1',
     ]);
 
     // every request is scoped to this album on the server
-    const [word, forms] = searchAllText.mock.calls.map(([{ allTextSearchDto }]) => allTextSearchDto);
+    // exact words only, no word-forms request ("carol" never lists "Carolina")
+    expect(searchAllText.mock.calls.every(([{ allTextSearchDto }]) => !('wordForms' in allTextSearchDto))).toBe(true);
+    const [word] = searchAllText.mock.calls.map(([{ allTextSearchDto }]) => allTextSearchDto);
     expect(word).toMatchObject({ query: 'zest', albumIds: [value.id], pageTextOnly: true });
-    expect(word).not.toHaveProperty('wordForms');
-    expect(forms).toMatchObject({ query: 'zest', albumIds: [value.id], pageTextOnly: true, wordForms: true });
     expect(searchDescriptionSemantic.mock.calls[0][0].descriptionSemanticSearchDto).toEqual({
       query: 'zest',
       albumIds: [value.id],
@@ -328,23 +325,23 @@ describe('album page search, expanded (default)', () => {
       size: 20,
     });
 
-    // word forms are highlighted as mentions too
-    expect([...sut.container.querySelectorAll('mark')].map((mark) => mark.textContent)).toEqual(
-      expect.arrayContaining(['zest', 'zestful', 'Zesty']),
-    );
+    // only the whole word is highlighted, never a longer word that starts with it
+    const marks = [...sut.container.querySelectorAll('mark')].map((mark) => mark.textContent);
+    expect(marks).toEqual(expect.arrayContaining(['zest']));
+    expect(marks).not.toContain('zestful');
 
     // more related pages only on request
     expect(searchDescriptionSemantic).toHaveBeenCalledOnce();
     await fireEvent.click(sut.getByTestId('more-related'));
     await waitFor(() => expect(searchDescriptionSemantic).toHaveBeenCalledTimes(2));
     expect(searchDescriptionSemantic.mock.calls[1][0].descriptionSemanticSearchDto.page).toBe(2);
-    await waitFor(() => expect(sut.getAllByTestId('dated-result')).toHaveLength(7));
+    await waitFor(() => expect(sut.getAllByTestId('dated-result')).toHaveLength(6));
   });
 
   it('"Exact words only" goes back to the whole-word search with no groups', async () => {
     serve();
     const sut = renderAlbum(album(), '?q=zest');
-    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(2), { timeout: 30_000 });
+    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(1), { timeout: 30_000 });
 
     searchAllText.mockClear();
     searchDescriptionSemantic.mockClear();

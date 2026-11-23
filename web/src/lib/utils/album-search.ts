@@ -88,8 +88,8 @@ export const albumSearchFetchers = (
   };
   return {
     word: (page) => pageOf(searchAlbumPageText(albumId, query, { page, order, journal })),
+    // fork: exact words - no word-forms group
     ...(expanded && {
-      forms: (page: number) => pageOf(searchAlbumPageText(albumId, query, { page, order, journal, wordForms: true })),
       related: (page: number) => pageOf(searchAlbumRelated(albumId, query, { page, journal })),
     }),
   };
