@@ -17,8 +17,9 @@ Use `--queries`, `--key-file`, `--base-url`, `--out-dir`, `--cap` (max results p
 Query entry: `id`, `query`, `mode` (`exact` | `exact-page-text` | `related`), `options` (extra request fields, e.g.
 `albumIds`, `journal`), `relevant` (must be returned), `irrelevant` (must not), `category`, `note`.
 
-Metrics: exact modes give recall, false hits, total count. `related` gives Recall@10, Precision@5, MRR; for
-no-answer queries (empty `relevant`) it gives the count returned in the top 10. Latency: cold = first of 3 runs,
+Metrics: exact modes give recall, false hits, total count. `related` gives Recall@10, Precision@5, MRR and false
+hits in the top 10 (`irrelevant` ids a searcher would see); for no-answer queries (empty `relevant`) it gives the
+count returned in the top 10. Aggregates are given overall, per mode and per category. Latency: cold = first of 3 runs,
 warm = median of the other two; p50/p95 per mode. Results hold ids, ranks, counts and timings only. The server
 image tag comes from `/api/server/about`; the embedding model id needs admin config access and is recorded only
 if the key may read it.

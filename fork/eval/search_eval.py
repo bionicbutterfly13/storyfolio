@@ -203,6 +203,8 @@ def compute_metrics(q, ids):
     m = {'total': len(ids), 'false_hits': len(irr & got)}
     if q['mode'] == 'related':
         top10, top5 = ids[:10], ids[:5]
+        # related always returns a long ranked list, so a false hit only counts if a searcher would see it
+        m['false_hits_at_10'] = len(irr & set(top10))
         if rel:
             m['recall_at_10'] = len(rel & set(top10)) / len(rel)
             m['precision_at_5'] = len(rel & set(top5)) / 5
@@ -224,7 +226,9 @@ def percentile(values, p):
     return s[int(k)]
 
 
-METRIC_KEYS = ('recall', 'recall_at_10', 'precision_at_5', 'mrr', 'false_hits', 'total', 'top10_count')
+METRIC_KEYS = ('recall', 'recall_at_10', 'precision_at_5', 'mrr', 'false_hits', 'false_hits_at_10', 'total',
+               'top10_count')
+COUNT_KEYS = ('false_hits', 'false_hits_at_10', 'total', 'top10_count')
 
 
 def aggregate(records):
@@ -233,11 +237,12 @@ def aggregate(records):
         for k in METRIC_KEYS:
             vals = [r[k] for r in rs if k in r]
             if vals:
-                out[k] = round(sum(vals) / len(vals), 4) if k not in ('false_hits', 'total', 'top10_count') \
-                    else sum(vals)
+                out[k] = round(sum(vals) / len(vals), 4) if k not in COUNT_KEYS else sum(vals)
         return out
     cats = sorted({r['category'] for r in records})
-    return {'overall': agg(records), 'by_category': {c: agg([r for r in records if r['category'] == c]) for c in cats}}
+    modes = [m for m in MODES if any(r['mode'] == m for r in records)]
+    return {'overall': agg(records), 'by_mode': {m: agg([r for r in records if r['mode'] == m]) for m in modes},
+            'by_category': {c: agg([r for r in records if r['category'] == c]) for c in cats}}
 
 
 def latency_summary(records):
@@ -257,6 +262,8 @@ def summary_text(result):
     L.append('note: API returns no distance/score; related results cannot be cut off by relevance (gap).')
     a = result['aggregate']
     L.append('overall: ' + json.dumps(a['overall']))
+    for m, v in a.get('by_mode', {}).items():
+        L.append('  mode %-13s %s' % (m, json.dumps(v)))
     for c, v in a['by_category'].items():
         L.append('  %-18s %s' % (c, json.dumps(v)))
     L.append('latency ms (warm = median of runs 2-3, cold = run 1):')
@@ -270,7 +277,7 @@ def summary_text(result):
 
 # ---------- compare ----------
 HIGHER = ('recall', 'recall_at_10', 'precision_at_5', 'mrr')
-LOWER = ('false_hits', 'top10_count')
+LOWER = ('false_hits', 'false_hits_at_10', 'top10_count')
 
 
 def compare_results(a, b):

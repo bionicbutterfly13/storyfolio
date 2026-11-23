@@ -34,6 +34,12 @@ class Metrics(unittest.TestCase):
         self.assertEqual(m['top10_count'], 10)
         self.assertNotIn('mrr', m)
 
+    def test_related_false_hits_at_10(self):
+        ids = ['z1'] + ['n%d' % i for i in range(9)] + ['z2']
+        m = se.compute_metrics(q(mode='related', relevant=['a'], irrelevant=['z1', 'z2']), ids)
+        self.assertEqual(m['false_hits'], 2)
+        self.assertEqual(m['false_hits_at_10'], 1)
+
     def test_percentile(self):
         self.assertEqual(se.percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 50), 5)
         self.assertEqual(se.percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 95), 10)
@@ -46,6 +52,15 @@ class Metrics(unittest.TestCase):
         self.assertEqual(a['overall']['recall'], 0.5)
         self.assertEqual(a['by_category']['a']['false_hits'], 1)
         self.assertEqual(a['overall']['total'], 5)
+
+    def test_aggregate_by_mode(self):
+        recs = [{'category': 'a', 'mode': 'exact', 'recall': 1.0, 'false_hits': 0, 'total': 2},
+                {'category': 'b', 'mode': 'related', 'recall_at_10': 0.5, 'false_hits_at_10': 2, 'total': 100}]
+        a = se.aggregate(recs)
+        self.assertEqual(set(a['by_mode']), {'exact', 'related'})
+        self.assertEqual(a['by_mode']['exact']['recall'], 1.0)
+        self.assertNotIn('recall_at_10', a['by_mode']['exact'])
+        self.assertEqual(a['by_mode']['related']['false_hits_at_10'], 2)
 
 
 class Requests(unittest.TestCase):
