@@ -15,7 +15,8 @@ refuses to write inside any git work tree), key file `$IMMICH_API_KEY_FILE` (def
 Use `--queries`, `--key-file`, `--base-url`, `--out-dir`, `--cap` (max results per query, default 500).
 
 Query entry: `id`, `query`, `mode` (`exact` | `exact-page-text` | `related`), `options` (extra request fields, e.g.
-`albumIds`, `journal`), `relevant` (must be returned), `irrelevant` (must not), `category`, `note`.
+`albumIds`, `journal`), `relevant` (must be returned), `irrelevant` (must not), `category`, `note`, optional `cap`
+(max results for that query, overriding `--cap`; e.g. 100 for `related`). Other keys are ignored.
 
 Metrics: exact modes give recall, false hits, total count. `related` gives Recall@10, Precision@5, MRR and false
 hits in the top 10 (`irrelevant` ids a searcher would see); for no-answer queries (empty `relevant`) it gives the

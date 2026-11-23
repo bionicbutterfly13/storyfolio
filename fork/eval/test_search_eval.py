@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import tempfile
@@ -61,6 +62,19 @@ class Metrics(unittest.TestCase):
         self.assertEqual(a['by_mode']['exact']['recall'], 1.0)
         self.assertNotIn('recall_at_10', a['by_mode']['exact'])
         self.assertEqual(a['by_mode']['related']['false_hits_at_10'], 2)
+
+
+class PerQueryCap(unittest.TestCase):
+    def test_cap_is_loaded_and_limits_results(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, 'q.json')
+            with open(p, 'w') as f:
+                json.dump({'queries': [q(id='a', mode='related', cap=5), q(id='b')]}, f)
+            qs = se.load_queries(p)
+        self.assertEqual(qs[0]['cap'], 5)
+        self.assertIsNone(qs[1]['cap'])
+        page = {'assets': {'items': [{'id': str(i)} for i in range(100)], 'nextPage': '2'}}
+        self.assertEqual(len(se.fetch_all(lambda path, body: page, qs[0], qs[0]['cap'])), 5)
 
 
 class Requests(unittest.TestCase):

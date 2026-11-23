@@ -65,6 +65,7 @@ def load_queries(path):
             'options': q.get('options') or {}, 'relevant': list(q.get('relevant') or []),
             'irrelevant': list(q.get('irrelevant') or []),
             'category': q.get('category', ''), 'note': q.get('note', ''),
+            'cap': q.get('cap'),  # optional per-query result cap; overrides --cap
         })
     ids = [q['id'] for q in out]
     if len(set(ids)) != len(ids):
@@ -361,7 +362,7 @@ def cmd_run(args):
     records = []
     for q in queries:
         try:
-            records.append(run_query(client.post, q, args.cap))
+            records.append(run_query(client.post, q, q.get('cap') or args.cap))
         except RuntimeError as e:
             raise SystemExit('query %s failed: %s' % (q['id'], e))
         print('done', q['id'], file=sys.stderr)
