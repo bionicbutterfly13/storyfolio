@@ -1,8 +1,9 @@
 // fork: search text - web copy of server/src/utils/page-text-markers.ts (the definition; read its header for the
-// rules). Transcription markers ("[?]", "[crossed out]", "[strike]..[/strike]", "[crossed out: word]") are skipped when
-// mentions are found, exactly as the server skips them when it matches, and every remaining character keeps the index
-// of the original character it came from so highlights land on the text as written. Keep the patterns identical to the
-// server's: both run server/test/fixtures/page-text-marker-cases.json.
+// rules). Transcription markers ("[?]", "[crossed out]", "[strike]..[/strike]", "[crossed out: word]", "[illegible]")
+// are handled exactly as the server handles them when it stores the search text: transparent markers vanish,
+// omission and unpaired struck markers become a barrier no phrase matches across, and every remaining character keeps
+// the index of the original character it came from so highlights land on the text as written. Keep the code identical
+// to the server's: both run server/test/fixtures/page-text-marker-cases.json.
 
 /**
  * The one switch for struck-through text in search (fork: search text). false = the words between paired strike tags
@@ -14,61 +15,111 @@ export const SEARCH_DROPS_STRUCK_TEXT = false;
 /** Marker words that mean struck-through or deleted text. */
 const STRUCK_HEAD =
   '(?:strike(?:through|out)?|struck(?:through|out)?|stroke(?:through|out)|cross(?:e[ds]|ing)?(?:out|through|off)?|del|delete[ds]?|deletions?|scratch(?:e[ds]|ing)?(?:out)?)';
-/** Other marker words: unreadable, missing or non-text parts of the page. */
-const OTHER_HEAD = String.raw`(?:illegible|unclear|cut[ \t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?|(?:left|right)[ \t-]*page)`;
+/** Marker words for text that is missing or cannot be read. */
+const OMISSION_HEAD = String.raw`(?:illegible|unclear|cut[ \t-]*off|scribbl(?:e[ds]?|ing)|cover(?:ed|ing)|obscured|gap|symbols?)`;
+/** Marker words for page layout, which hide no text. */
+const LAYOUT_HEAD = String.raw`(?:(?:left|right)[ \t-]*page)`;
 /** Words that only qualify a marker ("crossed out text", "covered by finger"); never a marker on their own. */
 const MODIFIER =
   '(?:out|through|off|text|words?|letters?|lines?|by|fingers?|thumbs?|partially|partly|several|body|rest|doodles?|ink|blots?)';
 const SEP = String.raw`[ \t/-]+`;
-const TOKEN = `(?:${STRUCK_HEAD}|${OTHER_HEAD}|${MODIFIER})`;
-/** A marker description: marker words only, at least one of them a head word, optionally ending in "?". */
-const DESCRIPTOR = String.raw`(?:${MODIFIER}${SEP})*(?:${STRUCK_HEAD}|${OTHER_HEAD})(?:${SEP}${TOKEN})*\??`;
-/** A description with a struck-through head word ("crossed out word", "illegible/crossed out"). */
-const STRUCK_DESCRIPTOR = String.raw`(?:${TOKEN}${SEP})*${STRUCK_HEAD}(?:${SEP}${TOKEN})*\??`;
-/** "[?]" (uncertain reading of the word before it) and "[...]" / "[…]" (text missing). */
-const ELLIPSIS_OR_QUERY = String.raw`(?:\?+|\.{2,}|…+)`;
-
-export const SENTINEL = '\u{1}';
-export const BARRIER = '\u{2}';
-const SENTINEL_ESCAPE = String.raw`\u0001`;
-const RUN = String.raw`${SENTINEL_ESCAPE}(?:[ \t]*${SENTINEL_ESCAPE})*`;
-
-// After "[": a struck tag, opening or closing (used to stop a struck span at the next struck tag).
-const STRUCK_TAG_REST = String.raw`[ \t]*/?[ \t]*${STRUCK_DESCRIPTOR}[ \t]*\]`;
+const HEAD = `(?:${STRUCK_HEAD}|${OMISSION_HEAD}|${LAYOUT_HEAD})`;
+const TOKEN = `(?:${HEAD}|${MODIFIER})`;
 
 /**
- * Regex sources shared by both engines. They use only syntax that JavaScript and Postgres AREs read the same way
- * (no lazy quantifiers, no \s or \w, no POSIX classes); ALNUM is filled in per engine. Every match is unambiguous
- * (it ends at a fixed "]" or at the end of a sentinel run), so both engines find the same matches and groups.
+ * Regex sources shared by both engines, in syntax JavaScript and Postgres AREs read the same way. All but `token`
+ * are anchored tests on the short text inside one bracket group (case-insensitive where noted), so none can rescan.
  */
 export const MARKER_PATTERNS = {
-  /** Drop mode: an innermost "[struck]...[/struck]" pair (case-insensitive). */
-  struckSpan: String.raw`\[[ \t]*${STRUCK_DESCRIPTOR}[ \t]*\](?:[^\[]|\[(?!${STRUCK_TAG_REST}))*\[[ \t]*/[ \t]*${STRUCK_DESCRIPTOR}[ \t]*\]`,
-  /** Drop mode: "[crossed out: word]" (case-insensitive). */
-  struckColon: String.raw`\[[ \t]*${STRUCK_DESCRIPTOR}[ \t]*:[^\[\]]*\]`,
-  /** Any marker; group 1 is a colon marker's content (case-insensitive). */
-  marker: String.raw`\[[ \t]*(?:/[ \t]*)?(?:${DESCRIPTOR}|${ELLIPSIS_OR_QUERY})[ \t]*(?::([^\[\]]*))?\]`,
-  /** A sentinel run after a space, before a word: one space. */
-  spacedBeforeWord: String.raw`[ \t]+${RUN}(?=[ALNUM-])`,
-  /** A sentinel run between two words with nothing else around it: one space. */
-  betweenWords: `(?<=[ALNUM-])${RUN}(?=[ALNUM-])`,
-  /** Any other sentinel run, with the spaces before it: nothing. */
-  rest: String.raw`[ \t]*${RUN}`,
+  /** Step 1: one token. Every match is unambiguous, so both engines split the text the same way. */
+  token: String.raw`\[[^\[\]]*\]|[^\[]+|\[`,
+  /** "[?]", "[??]": transparent. */
+  query: String.raw`^[ \t]*\?+[ \t]*$`,
+  /** "[...]", "[…]": omission. */
+  ellipsis: String.raw`^[ \t]*(?:\.{2,}|…+)[ \t]*$`,
+  /** A marker description (before any colon): marker words only, one of them a head word (case-insensitive). */
+  descriptor: String.raw`^[ \t]*(?:/[ \t]*)?(?:${MODIFIER}${SEP})*${HEAD}(?:${SEP}${TOKEN})*\??[ \t]*$`,
+  /** A closing tag ("[/strike]"). */
+  closing: String.raw`^[ \t]*/`,
+  /** The description has a struck-through word (case-insensitive). */
+  struck: `(?:^|[^a-z])${STRUCK_HEAD}(?:[^a-z]|$)`,
+  /** The description has an omission word (case-insensitive); omission wins over struck ("[illegible/crossed out]"). */
+  omission: `(?:^|[^a-z])${OMISSION_HEAD}(?:[^a-z]|$)`,
+  /** Colon content with nothing in it ("[crossed out: ]" is a stand-alone marker). */
+  blank: String.raw`^[ \t\r\n]*$`,
+  /** A text piece that may sit inside a run of transparent markers. */
+  horizontalSpace: String.raw`^[ \t]*$`,
 } as const;
 
-const jsPattern = (source: string) => source.replaceAll('ALNUM', String.raw`\p{L}\p{N}`);
+/** Word characters for the spacing rule (the server's Postgres copy uses [[:alnum:]] plus combining-mark blocks). */
+const WORD_REGEX = /^[\p{L}\p{N}\p{M}-]$/u;
 
-// Marker patterns are ASCII and case-insensitive without the u flag (so no non-ASCII letter folds into them); the
-// spacing patterns need \p{...}, hence u.
-const STRUCK_SPAN_REGEX = new RegExp(MARKER_PATTERNS.struckSpan, 'gi');
-const STRUCK_COLON_REGEX = new RegExp(MARKER_PATTERNS.struckColon, 'gi');
-const MARKER_REGEX = new RegExp(MARKER_PATTERNS.marker, 'gi');
-const SPACED_BEFORE_WORD_REGEX = new RegExp(jsPattern(MARKER_PATTERNS.spacedBeforeWord), 'gu');
-const BETWEEN_WORDS_REGEX = new RegExp(jsPattern(MARKER_PATTERNS.betweenWords), 'gu');
-const REST_REGEX = new RegExp(jsPattern(MARKER_PATTERNS.rest), 'gu');
+export const BARRIER = '\u{2}';
 
-/** A replacement piece: literal text, or a [start, end) slice of the current text (keeps its index map). */
-type Piece = string | [number, number];
+const QUERY_REGEX = new RegExp(MARKER_PATTERNS.query);
+const ELLIPSIS_REGEX = new RegExp(MARKER_PATTERNS.ellipsis);
+const DESCRIPTOR_REGEX = new RegExp(MARKER_PATTERNS.descriptor, 'i');
+const CLOSING_REGEX = new RegExp(MARKER_PATTERNS.closing);
+const STRUCK_REGEX = new RegExp(MARKER_PATTERNS.struck, 'i');
+const OMISSION_REGEX = new RegExp(MARKER_PATTERNS.omission, 'i');
+const BLANK_REGEX = new RegExp(MARKER_PATTERNS.blank);
+
+/** text = kept as written; remove = transparent; content = colon marker; barrier; open/close = struck tags. */
+type Kind = 'text' | 'remove' | 'content' | 'barrier' | 'open' | 'close';
+type Token = { start: number; end: number; kind: Kind; colon: number };
+/** Output pieces: text [start, end) of the original, a transparent marker at `start`, or a barrier at `start`. */
+type Piece = { kind: 'text' | 'sentinel' | 'barrier'; start: number; end: number };
+
+const tokenize = (text: string) => {
+  const tokens: Array<{ start: number; end: number }> = [];
+  let index = 0;
+  while (index < text.length) {
+    let end: number;
+    if (text[index] === '[') {
+      let next = index + 1;
+      while (next < text.length && text[next] !== '[' && text[next] !== ']') {
+        next++;
+      }
+      end = next < text.length && text[next] === ']' ? next + 1 : index + 1;
+    } else {
+      const next = text.indexOf('[', index);
+      end = next === -1 ? text.length : next;
+    }
+    tokens.push({ start: index, end });
+    index = end;
+  }
+  return tokens;
+};
+
+const classify = (text: string, start: number, end: number, dropStruck: boolean): { kind: Kind; colon: number } => {
+  if (end - start < 2 || text[start] !== '[' || text[end - 1] !== ']') {
+    return { kind: 'text', colon: -1 };
+  }
+  const inner = text.slice(start + 1, end - 1);
+  if (QUERY_REGEX.test(inner)) {
+    return { kind: 'remove', colon: -1 };
+  }
+  if (ELLIPSIS_REGEX.test(inner)) {
+    return { kind: 'barrier', colon: -1 };
+  }
+  const colon = inner.indexOf(':');
+  const head = colon === -1 ? inner : inner.slice(0, colon);
+  if (!DESCRIPTOR_REGEX.test(head)) {
+    return { kind: 'text', colon: -1 };
+  }
+  if (colon !== -1 && !BLANK_REGEX.test(inner.slice(colon + 1))) {
+    return { kind: dropStruck && STRUCK_REGEX.test(head) ? 'barrier' : 'content', colon: start + 1 + colon };
+  }
+  if (OMISSION_REGEX.test(head)) {
+    return { kind: 'barrier', colon: -1 };
+  }
+  if (STRUCK_REGEX.test(head)) {
+    return { kind: CLOSING_REGEX.test(head) ? 'close' : 'open', colon: -1 };
+  }
+  return { kind: 'remove', colon: -1 };
+};
+
+const isWord = (char: string | undefined) => char !== undefined && WORD_REGEX.test(char);
 
 /**
  * Text plus, for each UTF-16 unit, the index in the original text it came from (map has one extra entry at the end:
@@ -76,58 +127,143 @@ type Piece = string | [number, number];
  */
 export type MappedText = { text: string; map: number[] };
 
-const replaceMapped = (
-  { text, map }: MappedText,
-  regex: RegExp,
-  replace: (match: RegExpExecArray) => Piece[],
-): MappedText => {
-  let out = '';
-  const outMap: number[] = [];
-  let cursor = 0;
-  const copy = (start: number, end: number) => {
-    out += text.slice(start, end);
-    for (let index = start; index < end; index++) {
-      outMap.push(map[index]);
-    }
-  };
-  regex.lastIndex = 0;
-  for (const match of text.matchAll(regex)) {
-    copy(cursor, match.index);
-    for (const piece of replace(match as RegExpExecArray)) {
-      if (typeof piece === 'string') {
-        out += piece;
-        for (let unit = 0; unit < piece.length; unit++) {
-          outMap.push(map[match.index]);
-        }
-      } else {
-        copy(piece[0], piece[1]);
-      }
-    }
-    cursor = match.index + match[0].length;
-  }
-  copy(cursor, text.length);
-  outMap.push(map[text.length]);
-  return { text: out, map: outMap };
-};
-
 /** The page text with transcription markers removed, and where each remaining character came from. */
 export const stripPageMarkersMapped = (text: string, { dropStruck }: { dropStruck: boolean }): MappedText => {
-  let current: MappedText = { text, map: Array.from({ length: text.length + 1 }, (_, index) => index) };
-  if (dropStruck) {
-    current = replaceMapped(current, STRUCK_SPAN_REGEX, () => [BARRIER]);
-    current = replaceMapped(current, STRUCK_COLON_REGEX, () => [BARRIER]);
-  }
-  current = replaceMapped(current, MARKER_REGEX, (match) => {
-    if (match[1] === undefined) {
-      return [SENTINEL, SENTINEL];
+  // 1-2. tokens, classes, and struck pairs (stack: nearest open tag first)
+  const tokens: Token[] = tokenize(text).map(({ start, end }) => ({
+    start,
+    end,
+    ...classify(text, start, end, dropStruck),
+  }));
+  const partner = new Int32Array(tokens.length).fill(-1);
+  const stack: number[] = [];
+  for (const [index, token] of tokens.entries()) {
+    if (token.kind === 'open') {
+      stack.push(index);
+    } else if (token.kind === 'close' && stack.length > 0) {
+      const open = stack.pop()!;
+      partner[open] = index;
+      partner[index] = open;
     }
-    const end = match.index + match[0].length - 1; // the closing "]"
-    return [SENTINEL, [end - match[1].length, end], SENTINEL];
-  });
-  current = replaceMapped(current, SPACED_BEFORE_WORD_REGEX, () => [' ']);
-  current = replaceMapped(current, BETWEEN_WORDS_REGEX, () => [' ']);
-  current = replaceMapped(current, REST_REGEX, () => []);
-  return current;
+  }
+
+  // 3. pieces
+  const pieces: Piece[] = [];
+  const add = (kind: Piece['kind'], start: number, end = start) => {
+    pieces.push({ kind, start, end });
+  };
+  let skipUntil = -1;
+  for (const [index, token] of tokens.entries()) {
+    if (index <= skipUntil) {
+      continue;
+    }
+    switch (token.kind) {
+      case 'text': {
+        add('text', token.start, token.end);
+        break;
+      }
+      case 'remove': {
+        add('sentinel', token.start);
+        break;
+      }
+      case 'barrier': {
+        add('barrier', token.start);
+        break;
+      }
+      case 'content': {
+        add('sentinel', token.start);
+        if (token.end - 1 > token.colon + 1) {
+          add('text', token.colon + 1, token.end - 1);
+        }
+        add('sentinel', token.start);
+        break;
+      }
+      default: {
+        if (partner[index] === -1) {
+          add('barrier', token.start);
+        } else if (dropStruck) {
+          add('barrier', token.start);
+          skipUntil = partner[index];
+        } else {
+          add('sentinel', token.start);
+        }
+      }
+    }
+  }
+
+  // 4. output, resolving each run of transparent markers
+  const out: string[] = [];
+  const outMap: number[] = [];
+  const isHorizontalSpace = (piece: Piece) => {
+    for (let index = piece.start; index < piece.end; index++) {
+      if (text[index] !== ' ' && text[index] !== '\t') {
+        return false;
+      }
+    }
+    return true;
+  };
+  const lastChar = () => {
+    const last = out.at(-1);
+    if (last === undefined) {
+      return;
+    }
+    const before = out.at(-2);
+    return /[\uDC00-\uDFFF]/.test(last) && before !== undefined && /[\uD800-\uDBFF]/.test(before)
+      ? before + last
+      : last;
+  };
+  const firstChar = (piece: Piece | undefined) => {
+    if (!piece) {
+      return;
+    }
+    return piece.kind === 'barrier' ? BARRIER : String.fromCodePoint(text.codePointAt(piece.start)!);
+  };
+
+  let index = 0;
+  while (index < pieces.length) {
+    const piece = pieces[index];
+    if (piece.kind === 'text') {
+      for (let unit = piece.start; unit < piece.end; unit++) {
+        out.push(text[unit]);
+        outMap.push(unit);
+      }
+      index++;
+      continue;
+    }
+    if (piece.kind === 'barrier') {
+      out.push(BARRIER);
+      outMap.push(piece.start);
+      index++;
+      continue;
+    }
+
+    let runEnd = index;
+    let next = index + 1;
+    for (;;) {
+      while (next < pieces.length && pieces[next].kind === 'text' && isHorizontalSpace(pieces[next])) {
+        next++;
+      }
+      if (next >= pieces.length || pieces[next].kind !== 'sentinel') {
+        break;
+      }
+      runEnd = next;
+      next++;
+    }
+
+    let hadSpace = false;
+    while (out.length > 0 && (out.at(-1) === ' ' || out.at(-1) === '\t')) {
+      out.pop();
+      outMap.pop();
+      hadSpace = true;
+    }
+    if (isWord(firstChar(pieces[runEnd + 1])) && (hadSpace || isWord(lastChar()))) {
+      out.push(' ');
+      outMap.push(piece.start);
+    }
+    index = runEnd + 1;
+  }
+  outMap.push(text.length);
+  return { text: out.join(''), map: outMap };
 };
 
 /** Same as f_strip_page_markers(text, dropStruck) in Postgres. */

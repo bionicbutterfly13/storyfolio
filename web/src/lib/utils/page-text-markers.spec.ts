@@ -26,10 +26,10 @@ describe('stripPageMarkersMapped', () => {
       const { text: stripped, map } = stripPageMarkersMapped(text, { dropStruck });
       expect(map).toHaveLength(stripped.length + 1);
       expect(map.at(-1)).toBe(text.length);
-      for (const [index, char] of [...stripped].entries()) {
-        // inserted spaces and barriers point at the marker they replace; everything else is the original character
-        if (char !== ' ' && char !== '\u0002') {
-          expect(text[map[index]]).toBe(char);
+      for (let index = 0; index < stripped.length; index++) {
+        // inserted spaces and barriers point at the marker they replace; everything else is the original unit
+        if (stripped[index] !== ' ' && stripped[index] !== '\u0002') {
+          expect(text[map[index]]).toBe(stripped[index]);
         }
       }
     }
@@ -40,6 +40,20 @@ describe('stripPageMarkersMapped', () => {
     const { text: stripped, map } = stripPageMarkersMapped(text, { dropStruck: false });
     expect(stripped).toBe('he turned on');
     expect(map[stripped.indexOf('on')]).toBe(text.indexOf('on'));
+  });
+
+  // the old regex passes were quadratic on long whitespace runs; this runs on the browser main thread
+  it.each([
+    ['200,000 spaces', ' '.repeat(200_000) + 'x'],
+    ['50,000 open brackets', '['.repeat(50_000)],
+    ['1 MB without markers', 'lorem ipsum dolor sit amet, consectetur.\n'.repeat(25_000)],
+    ['50,000 unclosed tags', '[strike] word '.repeat(50_000)],
+    ['50,000 nested spans', '[strike]'.repeat(50_000) + 'x' + '[/strike]'.repeat(50_000)],
+  ])('stays linear on %s', (_, page) => {
+    const start = performance.now();
+    stripPageMarkersMapped(page, { dropStruck: false });
+    stripPageMarkersMapped(page, { dropStruck: true });
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 
   it('search keeps struck-through words (the default the server stores)', () => {

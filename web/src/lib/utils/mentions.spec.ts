@@ -105,7 +105,9 @@ describe('query terms', () => {
 
   it('takes the terms of an all-text, description or OCR search', () => {
     expect(mentionTermsForSearch({ allText: 'rex OR miguel' })).toEqual(['rex', 'miguel']);
-    expect(mentionTermsForSearch({ description: ' crescent moon ' })).toEqual(['crescent moon']);
+    // fork: search text - the legacy filters match the text as written on the server
+    expect(mentionTermsForSearch({ description: ' crescent moon ' })).toEqual([{ raw: 'crescent moon' }]);
+    expect(mentionTermsForSearch({ ocr: 'moon' })).toEqual([{ raw: 'moon' }]);
     expect(mentionTermsForSearch({})).toEqual([]);
   });
 
@@ -144,6 +146,14 @@ describe('findMentions skips transcription markers like the server', () => {
     expect(found('went [strike]to the[/strike] home', 'went to the home')).toEqual([
       'went [strike]to the[/strike] home',
     ]);
+  });
+
+  it('never matches a phrase across an omission or an unpaired struck marker', () => {
+    expect(found('he turned [illegible] on', 'turned on')).toEqual([]);
+    expect(found('he turned [...] on', 'turned on')).toEqual([]);
+    expect(found('he turned [crossed out] on', 'turned on')).toEqual([]);
+    expect(found('he turned [illegible] on', 'turned', 'on')).toEqual(['turned', 'on']);
+    expect(found('he turned [left page] on', 'turned on')).toEqual(['turned [left page] on']);
   });
 
   it('never counts marker words', () => {
@@ -196,5 +206,24 @@ describe('findMentions folds text like f_unaccent and maps back onto the origina
     // unaccent turns an em dash into a hyphen, which joins the words into one
     expect(found('Rex—Ban', 'rex')).toEqual([]);
     expect(found('Rex—Ban', 'rex-ban')).toEqual(['Rex—Ban']);
+  });
+});
+
+// fork: search text - legacy description / OCR filters: the server matches the stored text as written
+describe('findMentions for legacy filter terms', () => {
+  it('matches raw terms against the text as written, markers included', () => {
+    const text = 'a [crossed out] b and turned [?] on';
+    expect(findMentions(text, [{ raw: 'crossed out' }]).map(({ start, end }) => text.slice(start, end))).toEqual([
+      'crossed out',
+    ]);
+    expect(findMentions(text, [{ raw: 'turned on' }])).toEqual([]);
+    expect(findMentions(text, ['crossed out'])).toEqual([]);
+  });
+
+  it('mixes search terms and raw terms in one count', () => {
+    const text = 'turned [?] on, then [illegible] again';
+    expect(
+      findMentions(text, ['turned on', { raw: 'illegible' }]).map(({ start, end }) => text.slice(start, end)),
+    ).toEqual(['turned [?] on', 'illegible']);
   });
 });

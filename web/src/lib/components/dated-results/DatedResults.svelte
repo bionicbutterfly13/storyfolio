@@ -7,6 +7,7 @@
   import { getAssetMediaUrl } from '$lib/utils';
   import { collectMentions, groupByDay, journalDay, MentionCursor } from '$lib/utils/dated-results.svelte';
   import { RESULT_SECTIONS, type ResultSection } from '$lib/utils/expanding-search'; // fork: search expand
+  import type { MentionTerm } from '$lib/utils/mentions'; // fork: search text
   import { getNarrativeSummary, type SummaryLine } from '$lib/utils/narrative-summary';
   import { AssetMediaSize, type AssetResponseDto } from '@immich/sdk';
   import { Button } from '@immich/ui';
@@ -17,8 +18,8 @@
 
   interface Props {
     assets: AssetResponseDto[];
-    /** terms whose mentions are counted and highlighted; empty for none */
-    terms: string[];
+    /** terms whose mentions are counted and highlighted; empty for none (fork: search text - `{ raw }` = legacy filter) */
+    terms: MentionTerm[];
     /** cache key of the summary (the query or tag path) */
     queryKey: string;
     descending?: boolean;
