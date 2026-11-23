@@ -92,9 +92,11 @@ export class DescriptionEmbeddingService extends BaseService {
           if (!preprocessingOnly) {
             await this.databaseRepository.setDimensionSize(model.dimension, VectorIndex.Description);
           }
-          await this.systemMetadataRepository.set(SystemMetadataKey.DescriptionEmbeddingModel, model);
+          // fork: search text - queue the rebuild before storing the new identity: if queueing fails, the next start
+          // still sees the old identity and tries again, instead of keeping vectors that no longer match
           await this.jobRepository.queue({ name: JobName.DescriptionEmbeddingQueueAll, data: { force: true } });
           this.forcedRebuildQueued = true; // fork: search expand
+          await this.systemMetadataRepository.set(SystemMetadataKey.DescriptionEmbeddingModel, model);
         }
         this.initialized = { url, model, checkedAt: Date.now() };
         return model;

@@ -82,6 +82,19 @@ describe(DescriptionEmbeddingService.name, () => {
   });
 
   // fork: search text
+  it('keeps the old identity when queueing the rebuild fails, so the next start queues it again', async () => {
+    mocks.systemMetadata.get.mockResolvedValue(info);
+    mocks.job.queue.mockRejectedValueOnce(new Error('queue down'));
+    await sut.onConfigInit({ newConfig: config });
+    expect(mocks.systemMetadata.set).not.toHaveBeenCalled();
+
+    mocks.job.queue.mockClear();
+    await sut.onConfigInit({ newConfig: config });
+    expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.DescriptionEmbeddingQueueAll, data: { force: true } });
+    expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.DescriptionEmbeddingModel, model);
+  });
+
+  // fork: search text
   it('still resizes when the model changes along with the preprocessing', async () => {
     mocks.systemMetadata.get.mockResolvedValue({ modelId: 'old-model', dimension: 3 });
     await sut.onConfigInit({ newConfig: config });
