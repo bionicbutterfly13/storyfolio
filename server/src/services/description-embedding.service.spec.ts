@@ -2,13 +2,15 @@ import { vi } from 'vitest';
 import { SystemConfig, defaults } from 'src/dtos/config.dto.js';
 import { DatabaseLock, JobName, JobStatus, SystemMetadataKey, VectorIndex } from 'src/enum.js';
 import { DescriptionEmbeddingService } from 'src/services/description-embedding.service.js';
+import { DESCRIPTION_EMBEDDING_PREPROCESSING } from 'src/utils/page-text-markers.js'; // fork: search text
 import { ServiceMocks, makeStream, newTestService } from 'test/utils.js';
 
 describe(DescriptionEmbeddingService.name, () => {
   let sut: DescriptionEmbeddingService;
   let mocks: ServiceMocks;
   let config: SystemConfig;
-  const model = { modelId: 'local-model', dimension: 3 };
+  const info = { modelId: 'local-model', dimension: 3 };
+  const model = { ...info, preprocessing: DESCRIPTION_EMBEDDING_PREPROCESSING }; // fork: search text
   const asset = { id: 'asset-id', description: 'Notebook page' };
 
   beforeEach(() => {
@@ -16,7 +18,7 @@ describe(DescriptionEmbeddingService.name, () => {
     config = structuredClone(defaults);
     config.machineLearning.textEmbedding.enabled = true;
     vi.spyOn(sut, 'getConfig').mockImplementation(() => Promise.resolve(config));
-    mocks.textEmbedding.getInfo.mockResolvedValue(model);
+    mocks.textEmbedding.getInfo.mockResolvedValue(info);
     mocks.textEmbedding.embed.mockResolvedValue('[1,2,3]');
     mocks.systemMetadata.get.mockResolvedValue(model);
     mocks.database.getDimensionSize.mockResolvedValue(3);
@@ -61,6 +63,35 @@ describe(DescriptionEmbeddingService.name, () => {
     expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.DescriptionEmbeddingQueueAll, data: { force: true } });
     // fork: search expand - the full rebuild covers the missing pages; no second (missing-only) queue-all
     expect(mocks.job.queue).toHaveBeenCalledTimes(1);
+  });
+
+  // fork: search text
+  it('queues a forced rebuild when the stored vectors came from an older text preprocessing', async () => {
+    mocks.systemMetadata.get.mockResolvedValue(info);
+    await sut.onConfigInit({ newConfig: config });
+    expect(mocks.database.setDimensionSize).toHaveBeenCalledWith(3, VectorIndex.Description);
+    expect(mocks.systemMetadata.set).toHaveBeenCalledWith(SystemMetadataKey.DescriptionEmbeddingModel, model);
+    expect(mocks.job.queue).toHaveBeenCalledWith({ name: JobName.DescriptionEmbeddingQueueAll, data: { force: true } });
+    expect(mocks.job.queue).toHaveBeenCalledTimes(1);
+  });
+
+  // fork: search text
+  it('embeds the page without transcription markers or struck-through text', async () => {
+    const page = { ...asset, description: 'He turned [?] on [strike]the[/strike] light [crossed out: lamp].' };
+    mocks.assetJob.getForDescriptionEmbedding.mockResolvedValue(page);
+    await expect(sut.handleEmbed({ id: asset.id })).resolves.toBe(JobStatus.Success);
+    expect(mocks.textEmbedding.embed).toHaveBeenCalledWith('http://immich-text-embedding:80', 'He turned on light.');
+  });
+
+  // fork: search text
+  it('deletes the embedding of a page that holds only markers', async () => {
+    mocks.assetJob.getForDescriptionEmbedding.mockResolvedValue({
+      ...asset,
+      description: '[illegible] [?]\n[cut off]',
+    });
+    await expect(sut.handleEmbed({ id: asset.id })).resolves.toBe(JobStatus.Success);
+    expect(mocks.descriptionSearch.delete).toHaveBeenCalledWith(asset.id);
+    expect(mocks.textEmbedding.embed).not.toHaveBeenCalled();
   });
 
   // fork: search expand - pages described while the TEI sidecar was down have no embedding; startup catches up

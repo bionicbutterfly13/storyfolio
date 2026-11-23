@@ -6,10 +6,12 @@ import { SystemConfig } from 'src/dtos/config.dto.js';
 import { DatabaseLock, ImmichWorker, JobName, JobStatus, QueueName, SystemMetadataKey, VectorIndex } from 'src/enum.js';
 import { BaseService } from 'src/services/base.service.js';
 import { batched, isTextEmbeddingEnabled } from 'src/utils/misc.js';
+import { DESCRIPTION_EMBEDDING_PREPROCESSING, pageTextForEmbedding } from 'src/utils/page-text-markers.js'; // fork: search text
 
 type ModelInfo = SystemMetadata[SystemMetadataKey.DescriptionEmbeddingModel];
+// fork: search text - vectors from a different preprocessing are as incompatible as vectors from a different model
 const sameModel = (a: ModelInfo | null | undefined, b: ModelInfo) =>
-  a?.modelId === b.modelId && a.dimension === b.dimension;
+  a?.modelId === b.modelId && a.dimension === b.dimension && a.preprocessing === b.preprocessing;
 
 @Injectable()
 export class DescriptionEmbeddingService extends BaseService {
@@ -78,7 +80,8 @@ export class DescriptionEmbeddingService extends BaseService {
         if (this.isCacheFresh(url)) {
           return this.initialized!.model;
         }
-        const model = await this.textEmbeddingRepository.getInfo(url);
+        const info = await this.textEmbeddingRepository.getInfo(url);
+        const model: ModelInfo = { ...info, preprocessing: DESCRIPTION_EMBEDDING_PREPROCESSING }; // fork: search text
         const stored = await this.systemMetadataRepository.get(SystemMetadataKey.DescriptionEmbeddingModel);
         const dimension = await this.databaseRepository.getDimensionSize('description_search');
         if (!sameModel(stored, model) || dimension !== model.dimension) {
@@ -124,7 +127,9 @@ export class DescriptionEmbeddingService extends BaseService {
     if (!asset) {
       return JobStatus.Failed;
     }
-    if (!asset.description?.trim()) {
+    // fork: search text - embed the page without transcription markers or struck-through text
+    const text = asset.description ? pageTextForEmbedding(asset.description) : '';
+    if (!text) {
       await this.descriptionSearchRepository.delete(id);
       return JobStatus.Success;
     }
@@ -136,7 +141,7 @@ export class DescriptionEmbeddingService extends BaseService {
     try {
       const model = await this.ensureModelInitialized(config);
       const { url } = config.machineLearning.textEmbedding;
-      const embedding = await this.textEmbeddingRepository.embed(url, asset.description);
+      const embedding = await this.textEmbeddingRepository.embed(url, text);
 
       // Same pattern as SmartInfoService.handleEncodeClip: wait out an index rebuild, then re-validate the model.
       if (this.databaseRepository.isBusy(DatabaseLock.DescriptionDimSize)) {
