@@ -30,7 +30,6 @@ import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
 import { journalFilterFor } from 'src/utils/journal-filter.js'; // fork: journal filter
 import { isSmartSearchEnabled, isTextEmbeddingEnabled } from 'src/utils/misc.js'; // fork: page text
-import { getQueryInstruction } from 'src/utils/query-embedding.js'; // fork: query prefix
 import { decodeSearchCursor, encodeSearchCursor } from 'src/utils/search-cursor.js';
 import { applyLockedVisibilityPolicy, collectFilterIds } from 'src/utils/search-filter.js';
 
@@ -221,18 +220,16 @@ export class SearchService extends BaseService {
     }
 
     const userIds = await this.getUserIdsToSearch(auth, dto.visibility);
-    // fork: query prefix. Only the query gets the instruction; stored passages are embedded raw.
-    const queryText = `${getQueryInstruction(model.modelId)}${dto.query}`;
     const key = JSON.stringify([
       'description',
       model.modelId,
       model.dimension,
       machineLearning.textEmbedding.url,
-      queryText,
+      dto.query,
     ]);
     let embedding = this.embeddingCache.get(key);
     if (!embedding) {
-      embedding = await this.textEmbeddingRepository.embed(machineLearning.textEmbedding.url, queryText);
+      embedding = await this.textEmbeddingRepository.embed(machineLearning.textEmbedding.url, dto.query);
       this.embeddingCache.set(key, embedding);
     }
     const page = dto.page ?? 1;

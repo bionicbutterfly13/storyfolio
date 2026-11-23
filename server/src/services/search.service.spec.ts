@@ -364,20 +364,6 @@ describe(SearchService.name, () => {
       expect(mocks.textEmbedding.embed).toHaveBeenCalledTimes(2);
     });
 
-    // fork: query prefix
-    it('prefixes the query for BGE models and keeps their cache entries separate from raw ones', async () => {
-      model = { modelId: 'BAAI/bge-base-en-v1.5', dimension: 3 };
-      await sut.searchDescriptionSemantic(authStub.user1, dto);
-      expect(mocks.textEmbedding.embed).toHaveBeenLastCalledWith(
-        'http://immich-text-embedding:80',
-        `Represent this sentence for searching relevant passages: ${dto.query}`,
-      );
-      model = { modelId: 'local-model', dimension: 3 };
-      await sut.searchDescriptionSemantic(authStub.user1, dto);
-      expect(mocks.textEmbedding.embed).toHaveBeenCalledTimes(2);
-      expect(mocks.textEmbedding.embed).toHaveBeenLastCalledWith('http://immich-text-embedding:80', dto.query);
-    });
-
     // fork: page text
     it('does not take the dimension lock for a search (same as smart search)', async () => {
       await sut.searchDescriptionSemantic(authStub.user1, dto);
