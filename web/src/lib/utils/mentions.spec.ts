@@ -227,3 +227,17 @@ describe('findMentions for legacy filter terms', () => {
     ).toEqual(['turned [?] on', 'illegible']);
   });
 });
+
+// fork: search text - the barrier the server stores (U+0002) and other control characters are never part of a term
+describe('control characters in mention terms', () => {
+  it('drops them, so a term made of them highlights nothing', () => {
+    expect(findMentions('turned [illegible] on', ['\u{2}'])).toEqual([]);
+    expect(findMentions('turned [illegible] on', ['turned \u{2} on'])).toEqual([]);
+    expect(found('rex', 'r\u{1}ex')).toEqual(['rex']);
+    expect(queryTerms('\u{2} rex')).toEqual(['rex']);
+  });
+
+  it('never meets a control character of the page either', () => {
+    expect(found('turned \u{2} on', 'turned on')).toEqual(['turned \u{2} on']);
+  });
+});

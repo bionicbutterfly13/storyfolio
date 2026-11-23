@@ -49,6 +49,9 @@ describe('stripPageMarkersMapped', () => {
     ['1 MB without markers', 'lorem ipsum dolor sit amet, consectetur.\n'.repeat(25_000)],
     ['50,000 unclosed tags', '[strike] word '.repeat(50_000)],
     ['50,000 nested spans', '[strike]'.repeat(50_000) + 'x' + '[/strike]'.repeat(50_000)],
+    ['200,000 spaces before x [illegible] y', ' '.repeat(200_000) + 'x [illegible] y'],
+    ['2,000 barriers each after 1,000 spaces', (' '.repeat(1000) + 'x [illegible] ').repeat(2000)],
+    ['20,000 barriers each after 100 spaces', (' '.repeat(100) + 'x [crossed out] ').repeat(20_000)],
   ])('stays linear on %s', (_, page) => {
     const start = performance.now();
     stripPageMarkersMapped(page, { dropStruck: false });

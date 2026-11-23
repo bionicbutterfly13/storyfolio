@@ -41,6 +41,10 @@ export const MARKER_PATTERNS = {
   descriptor: String.raw`^[ \t]*(?:/[ \t]*)?(?:${MODIFIER}${SEP})*${HEAD}(?:${SEP}${TOKEN})*\??[ \t]*$`,
   /** A closing tag ("[/strike]"). */
   closing: String.raw`^[ \t]*/`,
+  /** A tag-style struck name, opening or closing, the whole text inside the brackets (case-insensitive). */
+  tagStyle: String.raw`^[ \t]*(?:/[ \t]*)?(?:strike(?:[ \t-]*(?:through|out))?|stroke[ \t-]*out|cross[ \t-]*through|del(?:eted)?|s)[ \t]*$`,
+  /** The family of a descriptive struck label: its first struck word stem (case-insensitive). */
+  family: '(cross|struck|strike|stroke|scratch|del)',
   /** The description has a struck-through word (case-insensitive). */
   struck: `(?:^|[^a-z])${STRUCK_HEAD}(?:[^a-z]|$)`,
   /** The description has an omission word (case-insensitive); omission wins over struck ("[illegible/crossed out]"). */
@@ -51,10 +55,35 @@ export const MARKER_PATTERNS = {
   horizontalSpace: String.raw`^[ \t]*$`,
 } as const;
 
-/** Word characters for the spacing rule (the server's Postgres copy uses [[:alnum:]] plus combining-mark blocks). */
-const WORD_REGEX = /^[\p{L}\p{N}\p{M}-]$/u;
+/**
+ * Marks that count as word characters next to a removed marker, the same ranges in both engines: combining
+ * diacritical marks (and their extended and supplement blocks, marks for symbols, half marks) and the variation
+ * selectors U+FE00-FE0F. Not the zero-width joiner U+200D (a format character in both engines).
+ */
+const MARK_RANGES = String.raw`\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe00-\ufe0f\ufe20-\ufe2f`;
+/** Word characters for the spacing rule: letters and digits (JavaScript \p{L}\p{N}, Postgres [[:alnum:]]), marks, "-". */
+// eslint-disable-next-line no-misleading-character-class -- the marks are meant one by one, not combined with a base
+const WORD_REGEX = new RegExp(String.raw`^[\p{L}\p{N}${MARK_RANGES}-]$`, 'u');
+/** Struck label families, in the order of MARKER_PATTERNS.family (descriptive labels pair within a family only). */
+const FAMILIES = ['cross', 'struck', 'strike', 'stroke', 'scratch', 'del'];
 
 export const BARRIER = '\u{2}';
+
+const isControl = (code: number) => code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d;
+
+/** The text without control characters other than tab, line feed and carriage return (step 0). */
+export const stripControlCharacters = (text: string) => {
+  let out = '';
+  let start = 0;
+  for (let index = 0; index < text.length; index++) {
+    if (!isControl(text.codePointAt(index)!)) {
+      continue;
+    }
+    out += text.slice(start, index);
+    start = index + 1;
+  }
+  return start === 0 ? text : out + text.slice(start);
+};
 
 const QUERY_REGEX = new RegExp(MARKER_PATTERNS.query);
 const ELLIPSIS_REGEX = new RegExp(MARKER_PATTERNS.ellipsis);
@@ -63,10 +92,14 @@ const CLOSING_REGEX = new RegExp(MARKER_PATTERNS.closing);
 const STRUCK_REGEX = new RegExp(MARKER_PATTERNS.struck, 'i');
 const OMISSION_REGEX = new RegExp(MARKER_PATTERNS.omission, 'i');
 const BLANK_REGEX = new RegExp(MARKER_PATTERNS.blank);
+const TAG_STYLE_REGEX = new RegExp(MARKER_PATTERNS.tagStyle, 'i');
+const FAMILY_REGEX = new RegExp(MARKER_PATTERNS.family, 'i');
 
 /** text = kept as written; remove = transparent; content = colon marker; barrier; open/close = struck tags. */
 type Kind = 'text' | 'remove' | 'content' | 'barrier' | 'open' | 'close';
-type Token = { start: number; end: number; kind: Kind; colon: number };
+/** family: -1 for a tag-style struck tag, else the index in FAMILIES of a descriptive one. */
+type Class = { kind: Kind; colon: number; family: number };
+type Token = { start: number; end: number } & Class;
 /** Output pieces: text [start, end) of the original, a transparent marker at `start`, or a barrier at `start`. */
 type Piece = { kind: 'text' | 'sentinel' | 'barrier'; start: number; end: number };
 
@@ -91,32 +124,37 @@ const tokenize = (text: string) => {
   return tokens;
 };
 
-const classify = (text: string, start: number, end: number, dropStruck: boolean): { kind: Kind; colon: number } => {
+const classify = (text: string, start: number, end: number, dropStruck: boolean): Class => {
+  const as = (kind: Kind, colon = -1, family = -1): Class => ({ kind, colon, family });
   if (end - start < 2 || text[start] !== '[' || text[end - 1] !== ']') {
-    return { kind: 'text', colon: -1 };
+    return as('text');
   }
   const inner = text.slice(start + 1, end - 1);
   if (QUERY_REGEX.test(inner)) {
-    return { kind: 'remove', colon: -1 };
+    return as('remove');
   }
   if (ELLIPSIS_REGEX.test(inner)) {
-    return { kind: 'barrier', colon: -1 };
+    return as('barrier');
+  }
+  if (TAG_STYLE_REGEX.test(inner)) {
+    return as(CLOSING_REGEX.test(inner) ? 'close' : 'open');
   }
   const colon = inner.indexOf(':');
   const head = colon === -1 ? inner : inner.slice(0, colon);
   if (!DESCRIPTOR_REGEX.test(head)) {
-    return { kind: 'text', colon: -1 };
+    return as('text');
   }
   if (colon !== -1 && !BLANK_REGEX.test(inner.slice(colon + 1))) {
-    return { kind: dropStruck && STRUCK_REGEX.test(head) ? 'barrier' : 'content', colon: start + 1 + colon };
+    return as(dropStruck && STRUCK_REGEX.test(head) ? 'barrier' : 'content', start + 1 + colon);
   }
   if (OMISSION_REGEX.test(head)) {
-    return { kind: 'barrier', colon: -1 };
+    return as('barrier');
   }
   if (STRUCK_REGEX.test(head)) {
-    return { kind: CLOSING_REGEX.test(head) ? 'close' : 'open', colon: -1 };
+    const family = FAMILIES.indexOf(FAMILY_REGEX.exec(head)![1].toLowerCase());
+    return as(CLOSING_REGEX.test(head) ? 'close' : 'open', -1, family);
   }
-  return { kind: 'remove', colon: -1 };
+  return as('remove');
 };
 
 const isWord = (char: string | undefined) => char !== undefined && WORD_REGEX.test(char);
@@ -128,16 +166,37 @@ const isWord = (char: string | undefined) => char !== undefined && WORD_REGEX.te
 export type MappedText = { text: string; map: number[] };
 
 /** The page text with transcription markers removed, and where each remaining character came from. */
-export const stripPageMarkersMapped = (text: string, { dropStruck }: { dropStruck: boolean }): MappedText => {
-  // 1-2. tokens, classes, and struck pairs (stack: nearest open tag first)
+export const stripPageMarkersMapped = (page: string, options: { dropStruck: boolean }): MappedText => {
+  // 0. control characters out, keeping where every remaining unit came from
+  const text = stripControlCharacters(page);
+  const result = stripCleanPageMarkers(text, options);
+  if (text === page) {
+    return result;
+  }
+  const kept: number[] = [];
+  for (let index = 0; index < page.length; index++) {
+    if (!isControl(page.codePointAt(index)!)) {
+      kept.push(index);
+    }
+  }
+  kept.push(page.length);
+  return { text: result.text, map: result.map.map((index) => kept[index]) };
+};
+
+const stripCleanPageMarkers = (text: string, { dropStruck }: { dropStruck: boolean }): MappedText => {
+  // 1-2. tokens, classes, and struck pairs
   const tokens: Token[] = tokenize(text).map(({ start, end }) => ({
     start,
     end,
     ...classify(text, start, end, dropStruck),
   }));
   const partner = new Int32Array(tokens.length).fill(-1);
+  // tag-style tags: a stack, nearest open tag first
   const stack: number[] = [];
   for (const [index, token] of tokens.entries()) {
+    if (token.family !== -1) {
+      continue;
+    }
     if (token.kind === 'open') {
       stack.push(index);
     } else if (token.kind === 'close' && stack.length > 0) {
@@ -145,6 +204,25 @@ export const stripPageMarkersMapped = (text: string, { dropStruck }: { dropStruc
       partner[open] = index;
       partner[index] = open;
     }
+  }
+  // descriptive labels: an opener pairs with the next label of its family only when that one is a closer
+  const nextInFamily = new Int32Array(tokens.length).fill(-1);
+  const lastInFamily = new Int32Array(FAMILIES.length).fill(-1);
+  for (let index = tokens.length - 1; index >= 0; index--) {
+    const { kind, family } = tokens[index];
+    if ((kind !== 'open' && kind !== 'close') || family === -1) {
+      continue;
+    }
+    nextInFamily[index] = lastInFamily[family];
+    lastInFamily[family] = index;
+  }
+  for (const [index, token] of tokens.entries()) {
+    const next = nextInFamily[index];
+    if (token.kind !== 'open' || token.family === -1 || next === -1 || tokens[next].kind !== 'close') {
+      continue;
+    }
+    partner[index] = next;
+    partner[next] = index;
   }
 
   // 3. pieces

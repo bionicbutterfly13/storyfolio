@@ -7,7 +7,7 @@
 // fork: search text - as on the server, transcription markers are skipped ("turned [?] on" holds the phrase "turned on",
 // "[crossed out]" is never a mention; page-text-markers.ts) and accents are folded with Postgres' own unaccent table
 // (unaccent-rules.ts: "ﬁ" = "fi"); ranges still map onto the text as written.
-import { SEARCH_DROPS_STRUCK_TEXT, stripPageMarkersMapped } from '$lib/utils/page-text-markers';
+import { SEARCH_DROPS_STRUCK_TEXT, stripControlCharacters, stripPageMarkersMapped } from '$lib/utils/page-text-markers';
 import { UNACCENT_RULES } from '$lib/utils/unaccent-rules';
 
 export type MentionRange = { start: number; end: number };
@@ -104,8 +104,11 @@ const unaccent = (value: string) => {
   return out;
 };
 
-/** A term as the server compares it: unaccented, then abbreviation dots dropped (f_search_text), any case. */
-const foldTerm = (term: string) => normalizeAbbreviations(unaccent(term)).toLowerCase();
+/**
+ * A term as the server compares it: control characters dropped (so the search text's barrier U+0002 can never be
+ * typed), unaccented, then abbreviation dots dropped (f_search_text), any case.
+ */
+const foldTerm = (term: string) => normalizeAbbreviations(unaccent(stripControlCharacters(term))).toLowerCase();
 
 /**
  * Lower-case, unaccented text with abbreviation dots dropped (the server's f_search_text, in the same order), plus for
