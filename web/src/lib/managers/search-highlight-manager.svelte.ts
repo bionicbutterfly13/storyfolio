@@ -1,0 +1,115 @@
+// fork: search groups, meaning highlight - what the search results page knows about each result, for the asset viewer
+// opened from it: the group the result is in (the partial-words group highlights terms inside longer words) and, for
+// related-by-meaning pages, the passage closest in meaning to the query (POST /search/description-semantic/passages,
+// asked only for the related pages that come into view, a few at a time).
+import { searchDescriptionPassages } from '@immich/sdk';
+import { SvelteMap } from 'svelte/reactivity';
+import type { ResultSection } from '$lib/utils/expanding-search';
+import type { MentionRange } from '$lib/utils/mentions';
+
+export type Passage = MentionRange & { text: string };
+
+/** Pages per passages request: the first highlights come quickly, and ~7 passages a page fit one TEI batch (32). */
+export const PASSAGE_BATCH_SIZE = 4;
+/** Requests for pages that come into view within this time go out together. */
+const PASSAGE_BATCH_DELAY_MS = 50;
+
+export class SearchHighlightManager {
+  #query: string | undefined;
+  #sectionOf: ((asset: { id: string }) => ResultSection | undefined) | undefined;
+  #passages = new SvelteMap<string, Passage>();
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping only, never rendered
+  #requested = new Set<string>();
+  #queue: string[] = [];
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #running = false;
+  #generation = 0;
+
+  /** The all-text query the highlights belong to, or undefined when none (not an expanded all-text search). */
+  get query() {
+    return this.#query;
+  }
+
+  /** A new search: drop every passage and pending request. */
+  begin(query: string | undefined, sectionOf?: (asset: { id: string }) => ResultSection | undefined) {
+    this.#generation++;
+    this.#query = query;
+    this.#sectionOf = sectionOf;
+    this.#passages.clear();
+    this.#requested.clear();
+    this.#queue = [];
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+  }
+
+  /** Whether `url` is the search these highlights belong to (the viewer opened from it keeps the search's URL). */
+  isFor(url: URL | null | undefined) {
+    if (this.#query === undefined || !url || !/^\/search(\/|$)/.test(url.pathname)) {
+      return false;
+    }
+    try {
+      const terms = JSON.parse(url.searchParams.get('query') ?? '') as { allText?: unknown };
+      return terms.allText === this.#query;
+    } catch {
+      return false;
+    }
+  }
+
+  sectionOf(assetId: string): ResultSection | undefined {
+    return this.#query === undefined ? undefined : this.#sectionOf?.({ id: assetId });
+  }
+
+  /** Ask for the passage of a related page (once per page and search). */
+  request(assetId: string) {
+    if (this.#query === undefined || this.#requested.has(assetId)) {
+      return;
+    }
+    this.#requested.add(assetId);
+    this.#queue.push(assetId);
+    if (this.#timer === undefined) {
+      this.#timer = setTimeout(() => {
+        this.#timer = undefined;
+        void this.#flush();
+      }, PASSAGE_BATCH_DELAY_MS);
+    }
+  }
+
+  async #flush() {
+    if (this.#running) {
+      return;
+    }
+    this.#running = true;
+    try {
+      while (this.#queue.length > 0 && this.#query !== undefined) {
+        const generation = this.#generation;
+        const assetIds = this.#queue.splice(0, PASSAGE_BATCH_SIZE);
+        try {
+          const { items } = await searchDescriptionPassages({
+            descriptionPassagesDto: { query: this.#query, assetIds },
+          });
+          if (generation !== this.#generation) {
+            continue; // a newer search started meanwhile
+          }
+          for (const { assetId, start, end, text } of items) {
+            this.#passages.set(assetId, { start, end, text });
+          }
+        } catch {
+          // the highlight is an extra: on an error those pages simply show no passage
+        }
+      }
+    } finally {
+      this.#running = false;
+    }
+  }
+
+  /** The passage of a page, only while `text` is still the text it was found in (an edit drops it). */
+  passageFor(assetId: string, text: string | null | undefined): MentionRange | undefined {
+    const passage = this.#passages.get(assetId);
+    if (!passage || !text || text.slice(passage.start, passage.end) !== passage.text) {
+      return undefined;
+    }
+    return { start: passage.start, end: passage.end };
+  }
+}
+
+export const searchHighlightManager = new SearchHighlightManager();

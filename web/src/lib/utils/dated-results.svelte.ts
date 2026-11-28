@@ -1,5 +1,5 @@
 // fork: search results view - date grouping and mention stepping for the dated results list.
-import { findMentions, type MentionRange, type MentionTerm } from '$lib/utils/mentions';
+import { findMentions, type MentionOptions, type MentionRange, type MentionTerm } from '$lib/utils/mentions';
 
 type DatedAsset = { id: string; localDateTime: string; fileCreatedAt?: string; originalFileName?: string };
 
@@ -39,19 +39,20 @@ export type MentionedItem<T> = { asset: T; text: string; mentions: MentionRange[
 
 /**
  * Mentions per asset in display order; `firstMention` is the global index of the asset's first mention.
- * `wordForms` (fork: search expand) also counts words that start with a term ("zestful" for "zest").
+ * `wordForms` (fork: search expand) also counts words that start with a term ("zestful" for "zest"); `optionsOf`
+ * (fork: search groups) picks the rules per asset (the partial-words group counts terms inside longer words).
  */
 export const collectMentions = <T>(
   assets: T[],
   getText: (asset: T) => string,
   terms: MentionTerm[],
-  { wordForms = false }: { wordForms?: boolean } = {},
+  { wordForms = false, optionsOf }: { wordForms?: boolean; optionsOf?: (asset: T) => MentionOptions } = {},
 ) => {
   let total = 0;
   let pages = 0;
   const items: MentionedItem<T>[] = assets.map((asset) => {
     const text = getText(asset);
-    const mentions = findMentions(text, terms, { wordForms });
+    const mentions = findMentions(text, terms, { wordForms, ...optionsOf?.(asset) });
     const item = { asset, text, mentions, firstMention: total };
     total += mentions.length;
     if (mentions.length > 0) {

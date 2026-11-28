@@ -68,6 +68,7 @@
   // fork: search expand
   import SearchExpandToggle from '$lib/components/dated-results/SearchExpandToggle.svelte';
   import { searchExpandManager } from '$lib/managers/search-expand-manager.svelte';
+  import { searchHighlightManager } from '$lib/managers/search-highlight-manager.svelte'; // fork: meaning highlight
   import { ExpandingSearch } from '$lib/utils/expanding-search';
   import { mdiViewAgendaOutline, mdiViewGridOutline } from '@mdi/js';
   import { onMount, tick, untrack } from 'svelte';
@@ -167,6 +168,10 @@
     searchResultAlbums = [];
     expandingSearch = undefined; // fork: search expand
     canLoadMoreRelated = false;
+    // fork: search groups, meaning highlight - the viewer opened from these results reads their groups and passages
+    searchHighlightManager.begin(expandedAllText ? terms.allText : undefined, (asset) =>
+      expandingSearch?.sectionOf(asset),
+    );
     await loadNextPage(true);
   }
 
@@ -453,6 +458,10 @@
           onOpen={(asset) => void navigateToAsset(asset)}
           onEndReached={() => void loadNextPage()}
           onMoreRelated={expandedAllText && canLoadMoreRelated ? () => void loadExpanded({ related: true }) : undefined}
+          passageOf={expandedAllText
+            ? (asset) => searchHighlightManager.passageFor(asset.id, asset.exifInfo?.description)
+            : undefined}
+          onRelatedVisible={expandedAllText ? (asset) => searchHighlightManager.request(asset.id) : undefined}
         />
       {/if}
       <div class:hidden={datedView}>

@@ -1,13 +1,15 @@
-// fork: search expand - a text search that, after its whole-word matches, adds the pages whose words only start
-// with a search term (zest -> zestful, zesty) and then the pages closest in meaning (page-text embeddings). Each asset
-// is listed once, in the first group that found it; the groups follow each other and each is in date order.
+// fork: search expand - a text search that, after its whole-word matches, adds the pages that hold a search term
+// only inside a longer word (fork: search groups - bump -> bumping, speedbumper) and then the pages closest in
+// meaning (page-text embeddings). Each asset is listed once, in the first group that found it; the groups follow each
+// other, the first two in date order, the related pages by relevance. ('forms', words that start with a term, is the
+// earlier middle group; no search uses it since 2026-11-22.)
 import type { AssetResponseDto } from '@immich/sdk';
 import { groupByDay } from '$lib/utils/dated-results.svelte';
 
-export type ResultSection = 'word' | 'forms' | 'related';
+export type ResultSection = 'word' | 'forms' | 'partial' | 'related';
 
 /** Display order of the groups. */
-export const RESULT_SECTIONS: readonly ResultSection[] = ['word', 'forms', 'related'];
+export const RESULT_SECTIONS: readonly ResultSection[] = ['word', 'forms', 'partial', 'related'];
 
 /** How many related-by-meaning pages one load adds (the first batch loads on its own, later ones on request). */
 export const RELATED_PAGE_SIZE = 20;
@@ -18,6 +20,8 @@ export type SearchPage = { items: AssetResponseDto[]; nextPage: string | null };
 export type SectionFetchers = {
   word: (page: number) => Promise<SearchPage>;
   forms?: (page: number) => Promise<SearchPage>;
+  /** fork: search groups - terms inside longer words, whole-word matches left out (server: partialWords) */
+  partial?: (page: number) => Promise<SearchPage>;
   related?: (page: number) => Promise<SearchPage>;
 };
 

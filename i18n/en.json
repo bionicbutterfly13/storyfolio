@@ -2025,6 +2025,8 @@
   "search_rating": "Search by rating...",
   "search_section_forms": "Word forms",
   "search_section_forms_note": "longer words that start with your search",
+  "search_section_partial": "Contains the word",
+  "search_section_partial_note": "longer words that include your search",
   "search_section_related": "Related by meaning",
   "search_section_related_note": "pages close in meaning; they may not contain the word",
   "search_section_word": "Exact word",

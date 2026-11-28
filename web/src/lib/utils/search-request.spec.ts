@@ -36,17 +36,23 @@ describe('runSearch', () => {
   beforeEach(() => vi.clearAllMocks());
 
   // fork: search expand - the global all-text search adds related pages with the same filters; no word forms
-  // ("carol" never lists "Carolina")
-  it('expanded all-text: whole words, then related by meaning, same filters, no word forms', async () => {
+  // ("carol" never lists "Carolina" among the exact words); fork: search groups - the words that
+  // contain a term are a group of their own between them
+  it('expanded all-text: whole words, then words containing a term, then related by meaning, same filters', async () => {
     const fetchers = allTextFetchers(
       { allText: 'zest', city: 'Boston', withExif: true },
       { ...context, journal: JournalFilter.Only },
     );
     expect(fetchers.forms).toBeUndefined();
     await fetchers.word(1);
+    await fetchers.partial!(2);
     await fetchers.related!(1);
     const base = { visibility: 'timeline', city: 'Boston', withExif: true, query: 'zest', journal: JournalFilter.Only };
-    expect(calls().allText).toEqual([[{ allTextSearchDto: { ...base, order: 'asc', page: 1 } }]]);
+    expect(calls().allText).toEqual([
+      [{ allTextSearchDto: { ...base, order: 'asc', page: 1 } }],
+      [{ allTextSearchDto: { ...base, order: 'asc', page: 2, partialWords: true } }],
+    ]);
+    expect(calls().allText[0][0].allTextSearchDto).not.toHaveProperty('partialWords');
     expect(calls().pageText).toEqual([[{ descriptionSemanticSearchDto: { ...base, page: 1, size: 20 } }]]);
   });
 

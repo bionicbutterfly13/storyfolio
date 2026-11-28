@@ -83,8 +83,9 @@ export type SearchResult = Awaited<ReturnType<typeof runSearch>>;
 export type SearchPageOutcome = 'done' | 'failed' | 'stale';
 
 /**
- * fork: search expand - an all-text search as groups: whole words (the plain all-text search), words that start with
- * a term, then the pages closest in meaning (page-text embeddings), with the same filters.
+ * fork: search expand - an all-text search as groups: whole words (the plain all-text search), then (fork: search
+ * groups) the pages that hold a term only inside a longer word, then the pages closest in meaning (page-text
+ * embeddings), with the same filters.
  */
 export const allTextFetchers = (searchDto: SearchTerms, { order, journal }: SearchContext): SectionFetchers => {
   const { allText = '', ...otherFilters } = searchDto;
@@ -93,7 +94,7 @@ export const allTextFetchers = (searchDto: SearchTerms, { order, journal }: Sear
     const { assets } = await request;
     return { items: assets.items, nextPage: assets.nextPage };
   };
-  const allTextPage = (page: number, wordForms: boolean) =>
+  const allTextPage = (page: number, partialWords: boolean) =>
     pageOf(
       searchAllText({
         allTextSearchDto: {
@@ -102,14 +103,16 @@ export const allTextFetchers = (searchDto: SearchTerms, { order, journal }: Sear
           query: allText,
           order,
           page,
-          ...(wordForms && { wordForms: true }),
+          ...(partialWords && { partialWords: true }),
           ...journalFilter,
         },
       }),
     );
   return {
-    // fork: exact words - no word-forms group: "carol" never lists "Carolina"
+    // fork: exact words - whole words only: "carol" never lists "Carolina" here
     word: (page) => allTextPage(page, false),
+    // fork: search groups - "Carolina" for "carol", "speedbumper" for "bump": a group of its own
+    partial: (page) => allTextPage(page, true),
     related: (page) =>
       pageOf(
         searchDescriptionSemantic({

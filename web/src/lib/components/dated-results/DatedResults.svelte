@@ -7,7 +7,7 @@
   import { getAssetMediaUrl } from '$lib/utils';
   import { collectMentions, groupByDay, journalDay, MentionCursor } from '$lib/utils/dated-results.svelte';
   import { RESULT_SECTIONS, type ResultSection } from '$lib/utils/expanding-search'; // fork: search expand
-  import type { MentionTerm } from '$lib/utils/mentions'; // fork: search text
+  import type { MentionRange, MentionTerm } from '$lib/utils/mentions'; // fork: search text
   import { getNarrativeSummary, type SummaryLine } from '$lib/utils/narrative-summary';
   import { AssetMediaSize, type AssetResponseDto } from '@immich/sdk';
   import { Button } from '@immich/ui';
@@ -34,6 +34,10 @@
     wordForms?: boolean;
     /** fork: search expand - shows a "more related pages" button under the related group */
     onMoreRelated?: () => void;
+    /** fork: meaning highlight - the passage of a related page that carries the related meaning */
+    passageOf?: (asset: AssetResponseDto) => MentionRange | undefined;
+    /** fork: meaning highlight - a related page came into view (or near it): its passage is wanted */
+    onRelatedVisible?: (asset: AssetResponseDto) => void;
   }
 
   let {
@@ -48,6 +52,8 @@
     sectionOf,
     wordForms = false,
     onMoreRelated,
+    passageOf,
+    onRelatedVisible,
   }: Props = $props();
 
   // fork: search expand - one block per result group (a single unlabelled block without sectionOf)
@@ -71,7 +77,11 @@
   );
   const ordered = $derived(sections.flatMap(({ groups }) => groups.flatMap((group) => group.items)));
   const mentions = $derived(
-    collectMentions(ordered, (asset) => asset.exifInfo?.description ?? '', terms, { wordForms }),
+    collectMentions(ordered, (asset) => asset.exifInfo?.description ?? '', terms, {
+      wordForms,
+      // fork: search groups - the partial-words group counts and marks the terms inside longer words
+      optionsOf: (asset) => (sectionOf?.(asset) === 'partial' ? { partialWords: true } : {}),
+    }),
   );
   const byId = $derived(new Map(mentions.items.map((item) => [item.asset.id, item])));
 
@@ -118,6 +128,43 @@
     );
   };
 
+  // fork: meaning highlight - related pages ask for their passage when they come near the screen, so only the pages
+  // actually looked at are embedded; without IntersectionObserver (tests, old browsers) every related page asks at once
+  let relatedObserver: IntersectionObserver | undefined;
+  // not reactive on purpose: only the observer callback reads it
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  const relatedById = new Map<string, AssetResponseDto>();
+  const watchRelated = (asset: AssetResponseDto) => (element: HTMLElement) => {
+    if (!onRelatedVisible) {
+      return;
+    }
+    if (typeof IntersectionObserver === 'undefined') {
+      onRelatedVisible(asset);
+      return;
+    }
+    relatedObserver ??= new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const id = (entry.target as HTMLElement).dataset.assetId;
+          const visible = id && entry.isIntersecting ? relatedById.get(id) : undefined;
+          if (!visible) {
+            continue;
+          }
+          onRelatedVisible?.(visible);
+          relatedObserver?.unobserve(entry.target);
+        }
+      },
+      { rootMargin: '600px 0px' },
+    );
+    relatedById.set(asset.id, asset);
+    relatedObserver.observe(element);
+    return () => {
+      relatedObserver?.unobserve(element);
+      relatedById.delete(asset.id);
+    };
+  };
+  $effect(() => () => relatedObserver?.disconnect());
+
   let sentinel = $state<HTMLElement>();
   $effect(() => {
     // fork: search expand - re-observe after every load: observe() reports a sentinel that is still on screen, so a
@@ -135,6 +182,11 @@
     return () => observer.disconnect();
   });
 </script>
+
+<!-- fork: search groups - a bright blue 4px line between the result groups -->
+{#snippet divider(testId: string)}
+  <hr class="my-8 h-1 rounded-full border-0 bg-blue-500 dark:bg-blue-400" data-testid={testId} />
+{/snippet}
 
 <div class="mx-auto w-full max-w-6xl" data-testid="dated-results">
   {#if terms.length > 0}
@@ -184,11 +236,14 @@
     </div>
   {/if}
 
-  {#each sections as block (block.section ?? 'all')}
+  {#each sections as block, blockIndex (block.section ?? 'all')}
     <!-- fork: search expand - a labelled block per result group -->
     {#if block.section === 'related'}
       <!-- fork: search expand - related pages sit apart: they may not contain the word -->
-      <hr class="my-8 border-t-4 border-gray-300 dark:border-gray-600" data-testid="related-divider" />
+      {@render divider('related-divider')}
+    {:else if block.section === 'partial' && blockIndex > 0}
+      <!-- fork: search groups - words that only contain the term sit apart from the exact word -->
+      {@render divider('partial-divider')}
     {/if}
     {#if block.section}
       <h2
@@ -225,6 +280,7 @@
             class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
             data-testid="dated-result"
             data-asset-id={asset.id}
+            {@attach block.section === 'related' ? watchRelated(asset) : undefined}
           >
             <button
               type="button"
@@ -257,6 +313,7 @@
                   mentions={item.mentions}
                   firstMention={item.firstMention}
                   current={cursor.current}
+                  passage={block.section === 'related' ? passageOf?.(asset) : undefined}
                 />
               {:else}
                 <p class="text-sm text-gray-500 italic">{$t('no_page_text')}</p>
@@ -276,7 +333,7 @@
   {/each}
   {#if onMoreRelated && !sections.some((block) => block.section === 'related')}
     <!-- fork: search expand - related pages load only on request, below a divider -->
-    <hr class="my-8 border-t-4 border-gray-300 dark:border-gray-600" data-testid="related-divider" />
+    {@render divider('related-divider')}
     <div class="mb-6 flex flex-col items-center gap-2">
       <p class="text-sm text-gray-500 dark:text-gray-400">{$t('search_section_related_note')}</p>
       <Button size="small" variant="ghost" color="secondary" data-testid="show-related" onclick={onMoreRelated}>

@@ -3,12 +3,14 @@ import { toastManager } from '@immich/ui';
 import '@testing-library/jest-dom';
 import { fireEvent, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
+import { searchHighlightManager } from '$lib/managers/search-highlight-manager.svelte';
 import { renderWithTooltips } from '$tests/helpers';
 import { assetFactory } from '@test-data/factories/asset-factory';
+// fork: meaning highlight
 import DetailPanelDescription from './DetailPanelDescription.svelte';
 
 const url = vi.hoisted(() => ({ value: 'http://localhost/photos/x' }));
-const sdk = vi.hoisted(() => ({ updateAsset: vi.fn() }));
+const sdk = vi.hoisted(() => ({ updateAsset: vi.fn(), searchDescriptionPassages: vi.fn() }));
 
 vi.mock('$app/state', async (importOriginal) => {
   const original = await importOriginal<typeof import('$app/state')>();
@@ -23,6 +25,7 @@ vi.mock('$app/state', async (importOriginal) => {
 vi.mock('@immich/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@immich/sdk')>()),
   updateAsset: sdk.updateAsset,
+  searchDescriptionPassages: sdk.searchDescriptionPassages,
 }));
 
 const TEXT = 'Saw Rex. Then the X-rex. Rex again.';
@@ -209,5 +212,51 @@ describe('DetailPanelDescription mentions', () => {
     renderWithTooltips(DetailPanelDescription, { asset, isOwner: true });
     expect(screen.queryByTestId('description-mentions')).toBeNull();
     expect(screen.getByTestId('autogrow-textarea')).toBeInTheDocument();
+  });
+
+  // fork: search groups, meaning highlight - synthetic text only
+  describe('opened from the grouped all-text results', () => {
+    const searchUrl = (query: string) =>
+      'http://localhost/search/photos/asset-a?query=' + encodeURIComponent(JSON.stringify({ allText: query }));
+    afterEach(() => searchHighlightManager.begin(undefined));
+
+    it('a page of the contains group marks the term inside longer words', () => {
+      url.value = searchUrl('rex');
+      searchHighlightManager.begin('rex', () => 'partial');
+      renderWithTooltips(DetailPanelDescription, { asset, isOwner: false });
+      expect([...document.querySelectorAll('mark[data-mention]')].map((mark) => mark.textContent)).toEqual([
+        'Rex',
+        'rex', // inside "X-rex": the letters and digits around the term, not across the hyphen
+        'Rex',
+      ]);
+    });
+
+    it('a related page marks its passage closest in meaning, asking for it when not known yet', async () => {
+      url.value = searchUrl('rex');
+      const start = TEXT.indexOf('Then');
+      const end = TEXT.indexOf(' Rex again');
+      sdk.searchDescriptionPassages.mockResolvedValue({
+        items: [{ assetId: 'asset-a', start, end, text: TEXT.slice(start, end), score: 0.5 }],
+      });
+      searchHighlightManager.begin('rex', () => 'related');
+      renderWithTooltips(DetailPanelDescription, { asset, isOwner: false });
+      await waitFor(() => expect(document.querySelector('mark[data-passage]')).not.toBeNull());
+      expect(sdk.searchDescriptionPassages).toHaveBeenCalledWith({
+        descriptionPassagesDto: { query: 'rex', assetIds: ['asset-a'] },
+      });
+      expect([...document.querySelectorAll('mark[data-passage]')].map((mark) => mark.textContent).join('')).toBe(
+        'Then the X-rex.',
+      );
+      // whole-word mentions stay marked as before
+      expect(document.querySelectorAll('mark[data-mention]')).toHaveLength(2);
+    });
+
+    it('another search page shows no passage and whole words only', () => {
+      url.value = searchUrl('sun');
+      searchHighlightManager.begin('rex', () => 'partial');
+      renderWithTooltips(DetailPanelDescription, { asset, isOwner: false });
+      expect(document.querySelector('mark[data-passage]')).toBeNull();
+      expect(document.querySelectorAll('mark[data-mention]')).toHaveLength(0);
+    });
   });
 });

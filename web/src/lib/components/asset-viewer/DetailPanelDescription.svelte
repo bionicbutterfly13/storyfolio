@@ -3,6 +3,7 @@
   import { shortcut } from '$lib/actions/shortcut';
   import HighlightedText from '$lib/components/dated-results/HighlightedText.svelte'; // fork: search results view
   import MentionBar from '$lib/components/dated-results/MentionBar.svelte'; // fork: search results view
+  import { searchHighlightManager } from '$lib/managers/search-highlight-manager.svelte'; // fork: meaning highlight
   import { MentionCursor } from '$lib/utils/dated-results.svelte'; // fork: search results view
   import { handleError } from '$lib/utils/handle-error';
   import { findMentions, mentionTermsFromUrl } from '$lib/utils/mentions'; // fork: search results view
@@ -33,7 +34,22 @@
     savedHere = undefined;
   });
   const savedDescription = $derived(savedHere?.id === asset.id ? savedHere.text : (asset.exifInfo?.description ?? ''));
-  const mentions = $derived(findMentions(savedDescription, mentionTerms));
+  // fork: search groups, meaning highlight - opened from the all-text results: a page of the partial-words group marks
+  // the terms inside longer words, a related page marks its passage closest in meaning
+  const resultSection = $derived(
+    searchHighlightManager.isFor(page.url) ? searchHighlightManager.sectionOf(asset.id) : undefined,
+  );
+  const mentions = $derived(
+    findMentions(savedDescription, mentionTerms, resultSection === 'partial' ? { partialWords: true } : {}),
+  );
+  const passage = $derived(
+    resultSection === 'related' ? searchHighlightManager.passageFor(asset.id, savedDescription) : undefined,
+  );
+  $effect(() => {
+    if (resultSection === 'related') {
+      searchHighlightManager.request(asset.id);
+    }
+  });
   const cursor = new MentionCursor();
   let editing = $state(false);
   let mentionBox = $state<HTMLElement>();
@@ -190,6 +206,7 @@
         <HighlightedText
           text={savedDescription}
           {mentions}
+          {passage}
           current={cursor.current}
           class="w-full text-base text-black dark:text-white"
         />
@@ -199,6 +216,7 @@
         <HighlightedText
           text={savedDescription}
           {mentions}
+          {passage}
           current={cursor.current}
           class="w-full text-base text-black dark:text-white"
         />

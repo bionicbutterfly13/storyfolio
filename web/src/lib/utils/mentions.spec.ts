@@ -126,7 +126,51 @@ describe('query terms', () => {
   });
 });
 
+// fork: search groups - synthetic text only
+const foundPartial = (text: string, ...terms: string[]) =>
+  findMentions(text, terms, { partialWords: true }).map(({ start, end }) => text.slice(start, end));
+
+describe('findMentions with partial words (server partialWordPattern)', () => {
+  it('marks the whole word a term sits in, anywhere in the word', () => {
+    expect(foundPartial('Bumping hell, a speedbumper, bump.', 'bump')).toEqual(['Bumping', 'speedbumper', 'bump']);
+    expect(foundPartial('South Carolina, a carol', 'carol')).toEqual(['Carolina', 'carol']);
+    expect(found('South Carolina, a carol', 'carol')).toEqual(['carol']);
+  });
+
+  it('keeps short terms to whole words', () => {
+    expect(foundPartial('it was a bit of italian', 'it')).toEqual(['it']);
+  });
+
+  it('marks a phrase across its words and the words around it', () => {
+    expect(foundPartial('she returned only once', 'turned on')).toEqual(['returned only']);
+  });
+
+  it('skips transcription markers like the whole-word rule', () => {
+    expect(foundPartial('a bump[?]ing day [crossed out] speedbump', 'bump')).toEqual(['bump', 'speedbump']);
+  });
+});
+
 describe('splitByMentions', () => {
+  // fork: meaning highlight
+  it('cuts segments at the passage ends and marks the ones inside it', () => {
+    const text = 'Rex met Rex at noon.';
+    expect(splitByMentions(text, findMentions(text, ['rex']), { start: 4, end: 10 })).toEqual([
+      { text: 'Rex', mention: 0 },
+      { text: ' ' },
+      { text: 'met ', passage: true },
+      { text: 'Re', mention: 1, passage: true },
+      { text: 'x', mention: 1 },
+      { text: ' at noon.' },
+    ]);
+  });
+
+  it('ignores an empty or out-of-range passage', () => {
+    const text = 'Rex met Rex.';
+    const plain = splitByMentions(text, findMentions(text, ['rex']));
+    expect(splitByMentions(text, findMentions(text, ['rex']), { start: 5, end: 5 })).toEqual(plain);
+    expect(splitByMentions(text, [], { start: 0, end: 999 })).toEqual([{ text, passage: true }]);
+  });
+
   it('splits text into plain and numbered mention segments', () => {
     const text = 'Rex met Rex.';
     expect(splitByMentions(text, findMentions(text, ['rex']))).toEqual([

@@ -130,4 +130,106 @@ describe('DatedResults', () => {
     expect(screen.queryByTestId('mention-bar')).toBeNull();
     expect(screen.getAllByTestId('date-header')).toHaveLength(2);
   });
+
+  // fork: search groups, meaning highlight - synthetic text only
+  describe('result groups', () => {
+    const exact = page('w1', '2019-01-01T08:00:00.000Z', 'The carol forest was quiet.');
+    const partial = page('c1', '2018-06-01T08:00:00.000Z', 'Drove through Carolina and South Carolina.');
+    const related = page('r1', '2017-03-01T08:00:00.000Z', 'An untouched wood, nobody had walked there. The end.');
+    const sections: Record<string, 'word' | 'partial' | 'related'> = { w1: 'word', c1: 'partial', r1: 'related' };
+    const renderGroups = (props: Record<string, unknown> = {}) =>
+      renderWithTooltips(DatedResults, {
+        assets: [related, partial, exact],
+        terms: ['carol'],
+        queryKey: 'carol',
+        onOpen: vi.fn(),
+        sectionOf: (asset: { id: string }) => sections[asset.id],
+        ...props,
+      });
+    const rowOf = (id: string) =>
+      document.querySelector<HTMLElement>(`[data-testid="dated-result"][data-asset-id="${CSS.escape(id)}"]`)!;
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('lists exact word, then contains the word, then related by meaning, with a blue divider between each', () => {
+      renderGroups();
+      expect(screen.getAllByTestId('result-section-header').map((header) => header.dataset.section)).toEqual([
+        'word',
+        'partial',
+        'related',
+      ]);
+      const dividers = [screen.getByTestId('partial-divider'), screen.getByTestId('related-divider')];
+      for (const divider of dividers) {
+        expect(divider).toHaveClass('h-1', 'bg-blue-500');
+      }
+      // document order: word header, partial divider, partial header, related divider, related header
+      const order = [
+        ...document.querySelectorAll('[data-testid="result-section-header"], [data-testid$="-divider"]'),
+      ].map((element) => (element as HTMLElement).dataset.section ?? (element as HTMLElement).dataset.testid);
+      expect(order).toEqual(['word', 'partial-divider', 'partial', 'related-divider', 'related']);
+    });
+
+    it('has no divider above the contains group when it comes first', () => {
+      renderGroups({ assets: [partial] });
+      expect(screen.queryByTestId('partial-divider')).toBeNull();
+    });
+
+    it('marks the term inside longer words only in the contains group', () => {
+      renderGroups();
+      const marks = (id: string) =>
+        [...rowOf(id).querySelectorAll('mark[data-mention]')].map((mark) => mark.textContent);
+      expect(marks('w1')).toEqual(['carol']);
+      expect(marks('c1')).toEqual(['Carolina', 'Carolina']);
+      expect(marks('r1')).toEqual([]);
+    });
+
+    it('marks the passage of a related page that carries the meaning', () => {
+      const text = related.exifInfo!.description!;
+      const passageOf = vi.fn((asset: { id: string }) =>
+        asset.id === 'r1' ? { start: 0, end: text.indexOf(' The end.') } : { start: 0, end: 5 },
+      );
+      renderGroups({ passageOf });
+      const passage = rowOf('r1').querySelectorAll('mark[data-passage]');
+      expect([...passage].map((mark) => mark.textContent).join('')).toBe('An untouched wood, nobody had walked there.');
+      // only related pages show a passage
+      expect(rowOf('w1').querySelector('mark[data-passage]')).toBeNull();
+      expect(rowOf('c1').querySelector('mark[data-passage]')).toBeNull();
+    });
+
+    it('asks for the passage of each related page as it comes into view', () => {
+      const observed: Element[] = [];
+      let callback: IntersectionObserverCallback | undefined;
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          constructor(cb: IntersectionObserverCallback) {
+            callback = cb;
+          }
+          observe(element: Element) {
+            observed.push(element);
+          }
+          unobserve() {}
+          disconnect() {}
+        },
+      );
+      const onRelatedVisible = vi.fn();
+      renderGroups({ onRelatedVisible });
+      const relatedRows = observed.filter((element) => (element as HTMLElement).dataset.assetId === 'r1');
+      expect(relatedRows).toHaveLength(1);
+      expect(onRelatedVisible).not.toHaveBeenCalled();
+      callback?.(
+        [{ target: relatedRows[0], isIntersecting: true } as IntersectionObserverEntry],
+        {} as IntersectionObserver,
+      );
+      expect(onRelatedVisible).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
+      expect(onRelatedVisible).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks for every related passage at once without IntersectionObserver', () => {
+      vi.stubGlobal('IntersectionObserver', undefined);
+      const onRelatedVisible = vi.fn();
+      renderGroups({ onRelatedVisible });
+      expect(onRelatedVisible.mock.calls.map(([asset]) => asset.id)).toEqual(['r1']);
+    });
+  });
 });

@@ -110,4 +110,30 @@ describe(orderBySection.name, () => {
     const list = [asset('a', '1990-01-01'), asset('b', '2000-01-01'), asset('c', '1995-01-01')];
     expect(orderBySection(list, ({ id }) => sections[id]).map(({ id }) => id)).toEqual(['b', 'c', 'a']);
   });
+
+  // fork: search groups - exact words, then words containing a term (auto-loading, by date), then related on request
+  it('lists whole words, then the contains group, then related pages on request, each asset once', async () => {
+    const w1 = asset('w1', '1994-07-26');
+    const c1 = asset('c1', '1994-08-01');
+    const c2 = asset('c2', '1994-01-01');
+    const r1 = asset('r1', '1994-02-01');
+    const partial = pages({ items: [c1], nextPage: '2' }, { items: [w1, c2], nextPage: null });
+    const related = pages({ items: [c2, r1], nextPage: null });
+    const search = new ExpandingSearch({ word: pages({ items: [w1], nextPage: null }), partial, related });
+
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'c1']);
+    expect(search.stage).toBe('partial');
+    expect(search.canAutoLoad).toBe(true); // more contains pages come with the next scroll
+
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'c2', 'c1']);
+    expect(search.stage).toBe('related');
+    expect(search.canAutoLoad).toBe(false);
+    expect(related).not.toHaveBeenCalled();
+
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'c2', 'c1', 'r1']);
+    expect([search.count('word'), search.count('partial'), search.count('related')]).toEqual([1, 2, 1]);
+  });
 });

@@ -186,16 +186,46 @@ export const wordFormRegex = (term: string) => {
   return new RegExp(`${start}${escapeRegex(folded)}${end}`, 'gu');
 };
 
+/**
+ * fork: search groups - the server's PARTIAL_WORD_MIN_LENGTH: shorter terms (letters and digits) are matched as whole
+ * words only, even in the partial-words group.
+ */
+export const PARTIAL_WORD_MIN_LENGTH = 3;
+
+const allowsPartialWords = (term: string) =>
+  [...foldTerm(term)].filter((char) => isAlphanumeric(char)).length >= PARTIAL_WORD_MIN_LENGTH;
+
+/**
+ * fork: search groups - the server's partialWordPattern: the term anywhere, also inside a longer word ("bump" in
+ * "speedbumper"); the mention covers the whole word it sits in.
+ */
+export const partialWordRegex = (term: string) => {
+  const folded = foldTerm(term);
+  const chars = [...folded];
+  const start = isAlphanumeric(chars[0]) ? String.raw`[\p{L}\p{N}]*` : '';
+  const end = isAlphanumeric(chars.at(-1)) ? String.raw`[\p{L}\p{N}]*` : '';
+  const words = folded.split(/\s+/).map((word) => escapeRegex(word));
+  return new RegExp(`${start}${words.join(String.raw`\s+`)}${end}`, 'gu');
+};
+
+export type MentionOptions = {
+  /** fork: search expand - words that start with a term too */
+  wordForms?: boolean;
+  /** fork: search groups - a term inside a longer word too (terms of PARTIAL_WORD_MIN_LENGTH or more) */
+  partialWords?: boolean;
+};
+
 /** Mentions of any of `terms` in `text`, as ranges into the original text, in order, overlaps merged. */
 export const findMentions = (
   text: string | null | undefined,
   terms: MentionTerm[],
-  { wordForms = false }: { wordForms?: boolean } = {},
+  { wordForms = false, partialWords = false }: MentionOptions = {},
 ): MentionRange[] => {
   if (!text || terms.length === 0) {
     return [];
   }
-  const regex = wordForms ? wordFormRegex : wholeWordRegex;
+  const base = wordForms ? wordFormRegex : wholeWordRegex;
+  const regex = (term: string) => (partialWords && allowsPartialWords(term) ? partialWordRegex(term) : base(term));
   const ranges: MentionRange[] = [];
   const search = (source: { text: string; map: number[] }, words: string[]) => {
     if (words.length === 0) {
@@ -239,23 +269,44 @@ export const findMentions = (
   return merged;
 };
 
-export type TextSegment = { text: string; mention?: number };
+export type TextSegment = { text: string; mention?: number; passage?: boolean };
 
-/** Split text into plain and mention segments; `mention` is the 0-based index of the mention within this text. */
-export const splitByMentions = (text: string, ranges: MentionRange[]): TextSegment[] => {
-  const segments: TextSegment[] = [];
+/**
+ * Split text into plain and mention segments; `mention` is the 0-based index of the mention within this text.
+ * fork: meaning highlight - with a `passage` range, segments are also cut at its ends and those inside it are
+ * marked `passage` (a mention across an end becomes two segments with the same index).
+ */
+export const splitByMentions = (text: string, ranges: MentionRange[], passage?: MentionRange): TextSegment[] => {
+  const segments: Array<TextSegment & { start: number }> = [];
   let cursor = 0;
   for (const [index, range] of ranges.entries()) {
     if (range.start > cursor) {
-      segments.push({ text: text.slice(cursor, range.start) });
+      segments.push({ start: cursor, text: text.slice(cursor, range.start) });
     }
-    segments.push({ text: text.slice(range.start, range.end), mention: index });
+    segments.push({ start: range.start, text: text.slice(range.start, range.end), mention: index });
     cursor = range.end;
   }
   if (cursor < text.length) {
-    segments.push({ text: text.slice(cursor) });
+    segments.push({ start: cursor, text: text.slice(cursor) });
   }
-  return segments;
+  const strip = (segment: TextSegment & { start: number }): TextSegment => ({
+    text: segment.text,
+    ...(segment.mention !== undefined && { mention: segment.mention }),
+  });
+  const start = Math.max(0, passage?.start ?? 0);
+  const end = Math.min(text.length, passage?.end ?? 0);
+  if (!passage || start >= end) {
+    return segments.map((segment) => strip(segment));
+  }
+  return segments.flatMap((segment) => {
+    const segmentEnd = segment.start + segment.text.length;
+    const cuts = [segment.start, ...[start, end].filter((at) => at > segment.start && at < segmentEnd), segmentEnd];
+    return cuts.slice(0, -1).map((from, index) => ({
+      text: text.slice(from, cuts[index + 1]),
+      ...(segment.mention !== undefined && { mention: segment.mention }),
+      ...(from >= start && from < end && { passage: true }),
+    }));
+  });
 };
 
 /** Search filters whose value is literal text the results must contain. */
