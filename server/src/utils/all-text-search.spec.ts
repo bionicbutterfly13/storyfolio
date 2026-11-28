@@ -2,8 +2,8 @@
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { DB } from 'src/schema/index.js';
 import {
-  allowsPartialWords, // fork: search groups
   allTextTermPredicate, // fork: search text
+  allowsPartialWords, // fork: search groups
   countAllTextTerms,
   escapeLikePattern,
   escapeRegexPattern,
