@@ -51,10 +51,11 @@ const sentences = (list: Word[]): Array<[number, number]> => {
   const result: Array<[number, number]> = [];
   let from = 0;
   for (const [index, word] of list.entries()) {
-    if (word.endsSentence || index === list.length - 1) {
-      result.push([from, index + 1]);
-      from = index + 1;
+    if (!word.endsSentence && index < list.length - 1) {
+      continue;
     }
+    result.push([from, index + 1]);
+    from = index + 1;
   }
   return result;
 };
@@ -84,18 +85,15 @@ const windows = (spans: Array<[number, number]>): Array<[number, number]> => {
       current = undefined;
     }
     current = current ? [current[0], span[1]] : [span[0], span[1]];
-    if (current[1] - current[0] >= PASSAGE_MIN_WORDS) {
-      result.push(current);
-      current = undefined;
+    if (current[1] - current[0] < PASSAGE_MIN_WORDS) {
+      continue;
     }
+    result.push(current);
+    current = undefined;
   }
   if (current) {
     const previous = result.at(-1);
-    if (
-      previous &&
-      current[1] - current[0] < PASSAGE_TAIL_WORDS &&
-      current[1] - previous[0] <= PASSAGE_MERGE_LIMIT
-    ) {
+    if (previous && current[1] - current[0] < PASSAGE_TAIL_WORDS && current[1] - previous[0] <= PASSAGE_MERGE_LIMIT) {
       previous[1] = current[1];
     } else {
       result.push(current);

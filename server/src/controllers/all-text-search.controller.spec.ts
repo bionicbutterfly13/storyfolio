@@ -32,6 +32,9 @@ describe(AllTextSearchController.name, () => {
   // fork: search groups
   it('passes partialWords through', async () => {
     await request(ctx.getHttpServer()).post('/search/all-text').send({ query: 'bump', partialWords: true });
-    expect(service.search).toHaveBeenCalledWith(undefined, expect.objectContaining({ query: 'bump', partialWords: true }));
+    expect(service.search).toHaveBeenCalledWith(
+      undefined,
+      expect.objectContaining({ query: 'bump', partialWords: true }),
+    );
   });
 });

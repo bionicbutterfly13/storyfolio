@@ -15,6 +15,9 @@ import { ServiceMocks, newTestService } from 'test/utils.js';
 
 vitest.useFakeTimers();
 
+// fork: meaning highlight - two sentences of 30 words each: two passages per page
+const page = (a: string, b: string) => `${`${a} `.repeat(29)}${a}. ${`${b} `.repeat(29)}${b}.`;
+
 describe(SearchService.name, () => {
   let sut: SearchService;
   let mocks: ServiceMocks;
@@ -302,8 +305,6 @@ describe(SearchService.name, () => {
   describe('searchDescriptionPassages', () => {
     const query = 'quiet water';
     const [first, second, other] = [newUuid(), newUuid(), newUuid()];
-    // two sentences of 30 words each: two passages per page
-    const page = (a: string, b: string) => `${`${a} `.repeat(29)}${a}. ${`${b} `.repeat(29)}${b}.`;
     let model: { modelId: string; dimension: number; preprocessing?: string } | null;
     beforeEach(() => {
       const config = structuredClone(defaults);
@@ -337,8 +338,20 @@ describe(SearchService.name, () => {
       const { items } = await sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first, second] });
       const text = page('stone', 'river');
       expect(items).toEqual([
-        { assetId: first, start: text.indexOf('river'), end: text.length, text: text.slice(text.indexOf('river')), score: 1 },
-        { assetId: second, start: 0, end: text.indexOf(' river'), text: expect.stringMatching(/^river.*river\.$/), score: 1 },
+        {
+          assetId: first,
+          start: text.indexOf('river'),
+          end: text.length,
+          text: text.slice(text.indexOf('river')),
+          score: 1,
+        },
+        {
+          assetId: second,
+          start: 0,
+          end: text.indexOf(' river'),
+          text: expect.stringMatching(/^river.*river\.$/),
+          score: 1,
+        },
       ]);
       expect(mocks.textEmbedding.embed).toHaveBeenCalledWith('http://immich-text-embedding:80', query);
       expect(mocks.textEmbedding.embedMany).toHaveBeenCalledTimes(1);

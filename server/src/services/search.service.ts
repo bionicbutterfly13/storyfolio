@@ -32,8 +32,8 @@ import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
 import { journalFilterFor } from 'src/utils/journal-filter.js'; // fork: journal filter
-import { PAGE_PASSAGES_VERSION, type PagePassage, dot, splitPagePassages } from 'src/utils/page-passages.js'; // fork: meaning highlight
 import { isSmartSearchEnabled, isTextEmbeddingEnabled } from 'src/utils/misc.js'; // fork: page text
+import { PAGE_PASSAGES_VERSION, type PagePassage, dot, splitPagePassages } from 'src/utils/page-passages.js'; // fork: meaning highlight
 import { decodeSearchCursor, encodeSearchCursor } from 'src/utils/search-cursor.js';
 import { applyLockedVisibilityPolicy, collectFilterIds } from 'src/utils/search-filter.js';
 
@@ -44,7 +44,6 @@ export class SearchService extends BaseService {
   // per page, so 1000 pages is about 20 MB
   private passageCache = new LRUMap<string, { passages: PagePassage[]; vectors: Float32Array[] }>(1000);
   private static readonly PASSAGE_BATCH_SIZE = 32; // TEI's default max_client_batch_size
-  private static readonly PASSAGE_CONCURRENCY = 2;
 
   async searchPerson(auth: AuthDto, dto: SearchPeopleDto): Promise<PersonResponseDto[]> {
     const people = await this.personRepository.getByName(auth.user.id, dto.name, { withHidden: dto.withHidden });
@@ -248,7 +247,11 @@ export class SearchService extends BaseService {
   }
 
   // fork: page text - the query vector of a description-semantic search, cached per model and URL
-  private async getDescriptionQueryEmbedding(url: string, model: { modelId: string; dimension: number }, query: string) {
+  private async getDescriptionQueryEmbedding(
+    url: string,
+    model: { modelId: string; dimension: number },
+    query: string,
+  ) {
     const key = JSON.stringify(['description', model.modelId, model.dimension, url, query]);
     let embedding = this.embeddingCache.get(key);
     if (!embedding) {
@@ -303,10 +306,11 @@ export class SearchService extends BaseService {
       let bestScore = -Infinity;
       for (const [index, vector] of entry.vectors.entries()) {
         const score = dot(queryVector, vector);
-        if (score > bestScore) {
-          best = index;
-          bestScore = score;
+        if (score <= bestScore) {
+          continue;
         }
+        best = index;
+        bestScore = score;
       }
       const { start, end } = entry.passages[best];
       items.push({ assetId, start, end, text: description.slice(start, end), score: bestScore });
@@ -323,7 +327,15 @@ export class SearchService extends BaseService {
     const missing: Array<{ key: string; assetId: string; passages: PagePassage[] }> = [];
     for (const { assetId, description } of pages) {
       const hash = createHash('sha1').update(description).digest('hex');
-      const key = JSON.stringify([model.modelId, model.dimension, model.preprocessing, url, PAGE_PASSAGES_VERSION, assetId, hash]);
+      const key = JSON.stringify([
+        model.modelId,
+        model.dimension,
+        model.preprocessing,
+        url,
+        PAGE_PASSAGES_VERSION,
+        assetId,
+        hash,
+      ]);
       const cached = this.passageCache.get(key);
       if (cached) {
         result.set(assetId, cached);
@@ -337,20 +349,13 @@ export class SearchService extends BaseService {
     for (let index = 0; index < texts.length; index += SearchService.PASSAGE_BATCH_SIZE) {
       batches.push(texts.slice(index, index + SearchService.PASSAGE_BATCH_SIZE));
     }
-    const vectors: Float32Array[][] = Array.from({ length: batches.length });
-    let nextBatch = 0;
-    const worker = async () => {
-      while (nextBatch < batches.length) {
-        const batch = nextBatch++;
-        const embedded = await this.textEmbeddingRepository.embedMany(url, batches[batch]);
-        vectors[batch] = embedded.map((vector) => Float32Array.from(vector));
-      }
-    };
-    await Promise.all(
-      Array.from({ length: Math.min(SearchService.PASSAGE_CONCURRENCY, batches.length) }, () => worker()),
-    );
+    // one batch at a time, so parallel requests do not overload a CPU-only sidecar
+    const flat: Float32Array[] = [];
+    for (const batch of batches) {
+      const embedded = await this.textEmbeddingRepository.embedMany(url, batch);
+      flat.push(...embedded.map((vector) => Float32Array.from(vector)));
+    }
 
-    const flat = vectors.flat();
     let offset = 0;
     for (const { key, assetId, passages } of missing) {
       const entry = { passages, vectors: flat.slice(offset, offset + passages.length) };

@@ -28,8 +28,16 @@ describe(TextEmbeddingRepository.name, () => {
 
   // fork: meaning highlight
   it('embeds several texts in one request, one vector each', async () => {
-    fetchMock.mockResolvedValue(Response.json([[1, 0], [0, 1]]));
-    await expect(sut.embedMany(url, ['a', 'b'])).resolves.toEqual([[1, 0], [0, 1]]);
+    fetchMock.mockResolvedValue(
+      Response.json([
+        [1, 0],
+        [0, 1],
+      ]),
+    );
+    await expect(sut.embedMany(url, ['a', 'b'])).resolves.toEqual([
+      [1, 0],
+      [0, 1],
+    ]);
     expect(fetchMock).toHaveBeenCalledWith(`${url}/embed`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

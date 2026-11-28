@@ -26,8 +26,7 @@ describe('SearchRepository.searchAllText', () => {
         const rows = queries.length === 1 ? [{ terms: query.parameters[0] }] : [];
         return Promise.resolve({ rows: rows as R[] });
       },
-      // eslint-disable-next-line require-yield
-      async *streamQuery() {
+      streamQuery() {
         throw new Error('not used');
       },
     };
