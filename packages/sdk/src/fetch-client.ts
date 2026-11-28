@@ -2359,6 +2359,8 @@ export type AllTextSearchDto = {
     page?: number;
     /** Match only page text (description and OCR), with the same word rules. With albumIds and no visibility, results follow the album grid: timeline and archived assets. */
     pageTextOnly?: boolean;
+    /** Pages where a term appears inside a longer word of the page text (bump matches bumping, speedbumper), leaving out every asset the same search finds with whole words only. Terms of fewer than 3 letters or digits still match whole words only. */
+    partialWords?: boolean;
     /** Filter by person IDs */
     personIds?: string[];
     /** Words to find in the description, OCR text, file name, path, tags, people names, album names, place or camera fields. Every word must appear (AND); `a OR b` accepts either. Case/accent-insensitive; dots in abbreviations are ignored (UN matches U.N.). Words of 1-3 characters match whole words, longer ones substrings. Double quotes group a phrase. At most 20 terms (400 Bad Request otherwise). */
@@ -2485,6 +2487,28 @@ export type DescriptionSemanticSearchDto = {
     visibility?: AssetVisibility;
     /** Include EXIF data (the page text) in response */
     withExif?: boolean;
+};
+export type DescriptionPassagesDto = {
+    /** Assets whose closest passage is wanted (at most 50) */
+    assetIds: string[];
+    /** The search query whose meaning the passages are compared with */
+    query: string;
+};
+export type DescriptionPassageDto = {
+    /** Asset ID */
+    assetId: string;
+    /** End of the passage (exclusive) in the page text as written (UTF-16 code units) */
+    end: number;
+    /** Cosine similarity of the passage to the query */
+    score: number;
+    /** Start of the passage in the page text as written (UTF-16 code units) */
+    start: number;
+    /** The page text as written between start and end */
+    text: string;
+};
+export type DescriptionPassagesResponseDto = {
+    /** The closest passage of each readable asset with page text, in request order */
+    items: DescriptionPassageDto[];
 };
 export type EntryDateSearchDto = {
     /** Date (YYYY-MM-DD) */
@@ -6934,6 +6958,21 @@ export function searchDescriptionSemantic({ descriptionSemanticSearchDto }: {
         ...opts,
         method: "POST",
         body: descriptionSemanticSearchDto
+    })));
+}
+/**
+ * Find the passages closest in meaning
+ */
+export function searchDescriptionPassages({ descriptionPassagesDto }: {
+    descriptionPassagesDto: DescriptionPassagesDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: DescriptionPassagesResponseDto;
+    }>("/search/description-semantic/passages", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: descriptionPassagesDto
     })));
 }
 /**

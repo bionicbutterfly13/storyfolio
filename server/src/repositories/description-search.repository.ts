@@ -41,6 +41,29 @@ export class DescriptionSearchRepository {
       .execute();
   }
 
+  /**
+   * fork: meaning highlight - the page text (as written) of assets the caller already has read access to; trashed,
+   * vault-protected and (unless `withLocked`) locked assets are left out.
+   */
+  @GenerateSql({ params: [[DummyValue.UUID], { withLocked: false }] })
+  getPageTexts(assetIds: string[], { withLocked }: { withLocked: boolean }) {
+    if (assetIds.length === 0) {
+      return Promise.resolve([]);
+    }
+    return this.db
+      .selectFrom('asset')
+      .innerJoin('asset_exif', 'asset_exif.assetId', 'asset.id')
+      .select(['asset.id as assetId', 'asset_exif.description'])
+      .where('asset.id', 'in', assetIds)
+      .where('asset.deletedAt', 'is', null)
+      .$if(!withLocked, (qb) => qb.where('asset.visibility', '!=', AssetVisibility.Locked))
+      .$call(vaultAssetFilter('asset.id'))
+      .where('asset_exif.description', 'is not', null)
+      .where('asset_exif.description', '!=', '')
+      .$narrowType<{ description: string }>()
+      .execute();
+  }
+
   @GenerateSql({
     params: [
       { page: 1, size: 100 },

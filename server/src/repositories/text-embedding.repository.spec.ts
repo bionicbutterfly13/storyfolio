@@ -26,6 +26,24 @@ describe(TextEmbeddingRepository.name, () => {
     });
   });
 
+  // fork: meaning highlight
+  it('embeds several texts in one request, one vector each', async () => {
+    fetchMock.mockResolvedValue(Response.json([[1, 0], [0, 1]]));
+    await expect(sut.embedMany(url, ['a', 'b'])).resolves.toEqual([[1, 0], [0, 1]]);
+    expect(fetchMock).toHaveBeenCalledWith(`${url}/embed`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ inputs: ['a', 'b'], truncate: true, normalize: true }),
+    });
+  });
+
+  it('makes no request for no texts and rejects a response of the wrong length', async () => {
+    await expect(sut.embedMany(url, [])).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValue(Response.json([[1, 0]]));
+    await expect(sut.embedMany(url, ['a', 'b'])).rejects.toThrow('one nonempty numeric vector per input');
+  });
+
   it('discovers the model id and probes the vector dimension', async () => {
     fetchMock
       .mockResolvedValueOnce(Response.json({ model_id: 'my-model' }))

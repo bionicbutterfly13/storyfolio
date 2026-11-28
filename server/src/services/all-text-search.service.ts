@@ -60,6 +60,7 @@ export class AllTextSearchService extends BaseService {
               entryDateMinConfidence: ENTRY_DATE_MIN_CONFIDENCE, // fork: entry dates
               pageTextOnly: dto.pageTextOnly, // fork: album search
               wordForms: dto.wordForms, // fork: search expand
+              partialWords: dto.partialWords, // fork: search groups
               albumDefaultVisibility, // fork: album search
               query,
               userIds,

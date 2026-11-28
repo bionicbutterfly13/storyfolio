@@ -39,6 +39,15 @@ export const AllTextSearchSchema = BaseSearchSchema.omit({ trashedBefore: true, 
         'Also match words that start with each term (zest matches zestful, zesty, zestfulness). The word must start ' +
           'where the term starts, and a hyphenated word stays one word. Off: whole words only.',
       ),
+    // fork: search groups
+    partialWords: z
+      .boolean()
+      .optional()
+      .describe(
+        'Pages where a term appears inside a longer word of the page text (bump matches bumping, speedbumper), ' +
+          'leaving out every asset the same search finds with whole words only. Terms of fewer than 3 letters or ' +
+          'digits still match whole words only.',
+      ),
   })
   .meta({ id: 'AllTextSearchDto' });
 

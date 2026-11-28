@@ -5,6 +5,8 @@ import { Endpoint, HistoryBuilder } from 'src/decorators.js';
 import { AssetResponseDto } from 'src/dtos/asset-response.dto.js';
 import { PersonResponseDto } from 'src/dtos/person.dto.js';
 import {
+  DescriptionPassagesDto, // fork: meaning highlight
+  DescriptionPassagesResponseDto, // fork: meaning highlight
   DescriptionSemanticSearchDto, // fork: page text
   LargeAssetSearchDto,
   MetadataSearchDto,
@@ -107,6 +109,25 @@ export class SearchController {
     @Body() dto: DescriptionSemanticSearchDto,
   ): Promise<SearchResponseDto> {
     return this.service.searchDescriptionSemantic(auth, dto);
+  }
+
+  // fork: meaning highlight
+  @Post('description-semantic/passages')
+  @Authenticated({ permission: Permission.AssetRead })
+  @HttpCode(HttpStatus.OK)
+  @Endpoint({
+    summary: 'Find the passages closest in meaning',
+    description:
+      'For each asset, the passage of its page text (description) closest in meaning to the query, embedded with ' +
+      'the same text embedding model as the description-semantic search. Offsets are into the description as written.',
+    operationId: 'searchDescriptionPassages',
+    history: new HistoryBuilder().added('v3.3.5').alpha('v3.3.5'),
+  })
+  searchDescriptionPassages(
+    @Auth() auth: AuthDto,
+    @Body() dto: DescriptionPassagesDto,
+  ): Promise<DescriptionPassagesResponseDto> {
+    return this.service.searchDescriptionPassages(auth, dto);
   }
 
   @Get('explore')

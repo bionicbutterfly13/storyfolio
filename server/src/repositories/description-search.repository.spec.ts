@@ -74,6 +74,22 @@ describe(DescriptionSearchRepository.name, () => {
     expect(query.parameters).toContain('locked');
   });
 
+  // fork: meaning highlight
+  it.each([false, true])('reads page texts through the vault boundary (withLocked %s)', async (withLocked) => {
+    await inVaultContext(() => sut.getPageTexts([id], { withLocked }));
+    const query = queries[0];
+    expect(query.sql).toContain('inner join "asset_exif" on "asset_exif"."assetId" = "asset"."id"');
+    expect(query.sql).toContain('vp.id = "asset"."id"');
+    expect(query.sql).toContain('"asset"."deletedAt" is null');
+    expect(query.sql.includes('"asset"."visibility" !=')).toBe(!withLocked);
+    expect(query.parameters).toContain(id);
+  });
+
+  it('reads nothing for no assets', async () => {
+    await expect(sut.getPageTexts([], { withLocked: false })).resolves.toEqual([]);
+    expect(queries).toHaveLength(0);
+  });
+
   it('filters description reads through the vault boundary', async () => {
     await inVaultContext(() => assets.getForDescriptionEmbedding(id));
     expect(queries[0].sql).toContain('vp.id = "asset"."id"');

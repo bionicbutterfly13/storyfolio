@@ -41,6 +41,34 @@ export class TextEmbeddingRepository {
     return JSON.stringify(vector);
   }
 
+  /**
+   * fork: meaning highlight - several texts in one request (TEI accepts an array of inputs, at most its
+   * max_client_batch_size, 32 by default); one vector per text, in order.
+   */
+  async embedMany(url: string, texts: string[]): Promise<number[][]> {
+    if (texts.length === 0) {
+      return [];
+    }
+    const response = await this.request(url, 'embed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ inputs: texts, truncate: true, normalize: true }),
+    });
+    if (
+      !Array.isArray(response) ||
+      response.length !== texts.length ||
+      response.some(
+        (vector) =>
+          !Array.isArray(vector) ||
+          vector.length === 0 ||
+          vector.some((value) => typeof value !== 'number' || !Number.isFinite(value)),
+      )
+    ) {
+      throw new Error('Text embedding response must contain one nonempty numeric vector per input');
+    }
+    return response as number[][];
+  }
+
   async getInfo(url: string): Promise<{ modelId: string; dimension: number }> {
     const info = await this.request(url, 'info');
     if (

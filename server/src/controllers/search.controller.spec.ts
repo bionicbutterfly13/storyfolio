@@ -226,5 +226,31 @@ describe(SearchController.name, () => {
         );
       });
     });
+
+    // fork: meaning highlight
+    describe('POST /search/description-semantic/passages', () => {
+      const assetId = '4b33417b-c31b-4b5a-bae1-6d863443c24c';
+
+      it('passes the query and asset ids through', async () => {
+        await request(ctx.getHttpServer())
+          .post('/search/description-semantic/passages')
+          .send({ query: 'quiet water', assetIds: [assetId] });
+        expect(service.searchDescriptionPassages).toHaveBeenCalledWith(undefined, {
+          query: 'quiet water',
+          assetIds: [assetId],
+        });
+      });
+
+      it.each([
+        { query: '', assetIds: [assetId] },
+        { query: 'x', assetIds: [] },
+        { query: 'x', assetIds: ['not-a-uuid'] },
+        { query: 'x', assetIds: Array.from({ length: 51 }, () => assetId) },
+      ])('rejects an invalid body %#', async (body) => {
+        const { status } = await request(ctx.getHttpServer()).post('/search/description-semantic/passages').send(body);
+        expect(status).toBe(400);
+        expect(service.searchDescriptionPassages).not.toHaveBeenCalled();
+      });
+    });
   });
 });

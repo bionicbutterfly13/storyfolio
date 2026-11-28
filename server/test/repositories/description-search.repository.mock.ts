@@ -6,4 +6,5 @@ export const newDescriptionSearchRepositoryMock = (): Mocked<RepositoryInterface
   upsert: vitest.fn(),
   delete: vitest.fn(),
   search: vitest.fn(),
+  getPageTexts: vitest.fn(), // fork: meaning highlight
 });

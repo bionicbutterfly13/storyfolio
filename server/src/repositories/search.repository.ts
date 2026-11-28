@@ -742,6 +742,7 @@ export class SearchRepository {
       entryDateMinConfidence?: number; // fork: entry dates
       pageTextOnly?: boolean; // fork: album search - description and OCR only
       wordForms?: boolean; // fork: search expand - terms also match words that start with them
+      partialWords?: boolean; // fork: search groups - terms inside longer words, minus the whole-word matches
       albumDefaultVisibility?: boolean; // fork: album search - timeline + archive, as the album grid shows
     },
   ) {
@@ -753,6 +754,7 @@ export class SearchRepository {
       entryDateMinConfidence = 0.5,
       pageTextOnly,
       wordForms,
+      partialWords,
       albumDefaultVisibility,
       ...rest
     } = options;
@@ -788,17 +790,27 @@ export class SearchRepository {
       .$if(!!albumDefaultVisibility, withDefaultVisibility)
       // AND of OR-groups
       .where((eb) => {
-        const text = eb.and(
-          groups.map((group) =>
-            eb.or(
-              group.map((term) =>
-                allTextTermPredicate(term, { viewingUserId, mediaLocation, pageTextOnly, wordForms }),
+        const matches = (partial: boolean) => {
+          const text = eb.and(
+            groups.map((group) =>
+              eb.or(
+                group.map((term) =>
+                  allTextTermPredicate(term, {
+                    viewingUserId,
+                    mediaLocation,
+                    pageTextOnly,
+                    wordForms,
+                    partialWords: partial,
+                  }),
+                ),
               ),
             ),
-          ),
-        );
-        // fork: entry dates - a query that is a date also finds pages with that entry date
-        return entryDate ? eb.or([text, this.entryDateAssetIdsPredicate(entryDate, entryDateMinConfidence)]) : text;
+          );
+          // fork: entry dates - a query that is a date also finds pages with that entry date
+          return entryDate ? eb.or([text, this.entryDateAssetIdsPredicate(entryDate, entryDateMinConfidence)]) : text;
+        };
+        // fork: search groups - inside longer words, and not already a whole-word match (that group lists it)
+        return partialWords ? eb.and([matches(true), eb.not(matches(false))]) : matches(false);
       })
       .orderBy('asset.fileCreatedAt', orderDirection)
       .orderBy('asset.id', orderDirection)

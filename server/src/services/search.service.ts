@@ -1,10 +1,13 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { LRUMap } from 'mnemonist';
+import { createHash } from 'node:crypto'; // fork: meaning highlight
 import { AssetMapOptions, AssetResponseDto, MapAsset, mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
 import { PersonResponseDto, mapPerson } from 'src/dtos/person.dto.js';
 import {
+  DescriptionPassagesDto, // fork: meaning highlight
+  DescriptionPassagesResponseDto, // fork: meaning highlight
   DescriptionSemanticSearchDto, // fork: page text
   LargeAssetSearchDto,
   MetadataSearchDto,
@@ -29,6 +32,7 @@ import { BaseService } from 'src/services/base.service.js';
 import { requireElevatedPermission } from 'src/utils/access.js';
 import { getMyPartnerIds } from 'src/utils/asset.util.js';
 import { journalFilterFor } from 'src/utils/journal-filter.js'; // fork: journal filter
+import { PAGE_PASSAGES_VERSION, type PagePassage, dot, splitPagePassages } from 'src/utils/page-passages.js'; // fork: meaning highlight
 import { isSmartSearchEnabled, isTextEmbeddingEnabled } from 'src/utils/misc.js'; // fork: page text
 import { decodeSearchCursor, encodeSearchCursor } from 'src/utils/search-cursor.js';
 import { applyLockedVisibilityPolicy, collectFilterIds } from 'src/utils/search-filter.js';
@@ -36,6 +40,11 @@ import { applyLockedVisibilityPolicy, collectFilterIds } from 'src/utils/search-
 @Injectable()
 export class SearchService extends BaseService {
   private embeddingCache = new LRUMap<string, string>(100);
+  // fork: meaning highlight - passage vectors per (model, preprocessing, asset, page text); ~7 passages of 768 floats
+  // per page, so 1000 pages is about 20 MB
+  private passageCache = new LRUMap<string, { passages: PagePassage[]; vectors: Float32Array[] }>(1000);
+  private static readonly PASSAGE_BATCH_SIZE = 32; // TEI's default max_client_batch_size
+  private static readonly PASSAGE_CONCURRENCY = 2;
 
   async searchPerson(auth: AuthDto, dto: SearchPeopleDto): Promise<PersonResponseDto[]> {
     const people = await this.personRepository.getByName(auth.user.id, dto.name, { withHidden: dto.withHidden });
@@ -220,18 +229,7 @@ export class SearchService extends BaseService {
     }
 
     const userIds = await this.getUserIdsToSearch(auth, dto.visibility);
-    const key = JSON.stringify([
-      'description',
-      model.modelId,
-      model.dimension,
-      machineLearning.textEmbedding.url,
-      dto.query,
-    ]);
-    let embedding = this.embeddingCache.get(key);
-    if (!embedding) {
-      embedding = await this.textEmbeddingRepository.embed(machineLearning.textEmbedding.url, dto.query);
-      this.embeddingCache.set(key, embedding);
-    }
+    const embedding = await this.getDescriptionQueryEmbedding(machineLearning.textEmbedding.url, model, dto.query);
     const page = dto.page ?? 1;
     const size = dto.size;
     // Same pattern as searchSmart: no lock; a model swap in flight surfaces as a transient query error.
@@ -247,6 +245,120 @@ export class SearchService extends BaseService {
       },
     );
     return this.mapResponse(items, { auth }, { nextPage: hasNextPage ? (page + 1).toString() : null });
+  }
+
+  // fork: page text - the query vector of a description-semantic search, cached per model and URL
+  private async getDescriptionQueryEmbedding(url: string, model: { modelId: string; dimension: number }, query: string) {
+    const key = JSON.stringify(['description', model.modelId, model.dimension, url, query]);
+    let embedding = this.embeddingCache.get(key);
+    if (!embedding) {
+      embedding = await this.textEmbeddingRepository.embed(url, query);
+      this.embeddingCache.set(key, embedding);
+    }
+    return embedding;
+  }
+
+  /**
+   * fork: meaning highlight - for each asset, the passage of its page text closest in meaning to the query (pages
+   * have one embedding each, so the related-by-meaning results cannot say which part matched). Passages are embedded
+   * with the same model as the pages and cached per page text; assets the caller cannot read, or without page text,
+   * are left out.
+   */
+  async searchDescriptionPassages(auth: AuthDto, dto: DescriptionPassagesDto): Promise<DescriptionPassagesResponseDto> {
+    const { machineLearning } = await this.getConfig({ withCache: true });
+    if (!isTextEmbeddingEnabled(machineLearning)) {
+      throw new BadRequestException('Text embedding is not enabled');
+    }
+    const model = await this.systemMetadataRepository.get(SystemMetadataKey.DescriptionEmbeddingModel);
+    if (!model) {
+      throw new BadRequestException('Text embedding model is not initialized');
+    }
+
+    const requested = [...new Set(dto.assetIds)];
+    const allowed = await this.checkAccess({ auth, ids: requested, permission: Permission.AssetRead });
+    const pages = await this.descriptionSearchRepository.getPageTexts(
+      requested.filter((id) => allowed.has(id)),
+      { withLocked: !!auth.session?.hasElevatedPermission },
+    );
+    if (pages.length === 0) {
+      return { items: [] };
+    }
+
+    const { url } = machineLearning.textEmbedding;
+    const [queryEmbedding, passagesByAsset] = await Promise.all([
+      this.getDescriptionQueryEmbedding(url, model, dto.query),
+      this.getPagePassages(url, model, pages),
+    ]);
+    const queryVector = JSON.parse(queryEmbedding) as number[];
+
+    const textById = new Map(pages.map((page) => [page.assetId, page.description]));
+    const items: DescriptionPassagesResponseDto['items'] = [];
+    for (const assetId of requested) {
+      const entry = passagesByAsset.get(assetId);
+      const description = textById.get(assetId);
+      if (!entry || description === undefined || entry.passages.length === 0) {
+        continue;
+      }
+      let best = 0;
+      let bestScore = -Infinity;
+      for (const [index, vector] of entry.vectors.entries()) {
+        const score = dot(queryVector, vector);
+        if (score > bestScore) {
+          best = index;
+          bestScore = score;
+        }
+      }
+      const { start, end } = entry.passages[best];
+      items.push({ assetId, start, end, text: description.slice(start, end), score: bestScore });
+    }
+    return { items };
+  }
+
+  private async getPagePassages(
+    url: string,
+    model: { modelId: string; dimension: number; preprocessing?: string },
+    pages: Array<{ assetId: string; description: string }>,
+  ) {
+    const result = new Map<string, { passages: PagePassage[]; vectors: Float32Array[] }>();
+    const missing: Array<{ key: string; assetId: string; passages: PagePassage[] }> = [];
+    for (const { assetId, description } of pages) {
+      const hash = createHash('sha1').update(description).digest('hex');
+      const key = JSON.stringify([model.modelId, model.dimension, model.preprocessing, url, PAGE_PASSAGES_VERSION, assetId, hash]);
+      const cached = this.passageCache.get(key);
+      if (cached) {
+        result.set(assetId, cached);
+      } else {
+        missing.push({ key, assetId, passages: splitPagePassages(description) });
+      }
+    }
+
+    const texts = missing.flatMap(({ passages }) => passages.map(({ text }) => text));
+    const batches: string[][] = [];
+    for (let index = 0; index < texts.length; index += SearchService.PASSAGE_BATCH_SIZE) {
+      batches.push(texts.slice(index, index + SearchService.PASSAGE_BATCH_SIZE));
+    }
+    const vectors: Float32Array[][] = Array.from({ length: batches.length });
+    let nextBatch = 0;
+    const worker = async () => {
+      while (nextBatch < batches.length) {
+        const batch = nextBatch++;
+        const embedded = await this.textEmbeddingRepository.embedMany(url, batches[batch]);
+        vectors[batch] = embedded.map((vector) => Float32Array.from(vector));
+      }
+    };
+    await Promise.all(
+      Array.from({ length: Math.min(SearchService.PASSAGE_CONCURRENCY, batches.length) }, () => worker()),
+    );
+
+    const flat = vectors.flat();
+    let offset = 0;
+    for (const { key, assetId, passages } of missing) {
+      const entry = { passages, vectors: flat.slice(offset, offset + passages.length) };
+      offset += passages.length;
+      this.passageCache.set(key, entry);
+      result.set(assetId, entry);
+    }
+    return result;
   }
 
   async getAssetsByCity(auth: AuthDto): Promise<AssetResponseDto[]> {

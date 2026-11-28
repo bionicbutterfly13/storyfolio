@@ -2,6 +2,7 @@
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { DB } from 'src/schema/index.js';
 import {
+  allowsPartialWords, // fork: search groups
   allTextTermPredicate, // fork: search text
   countAllTextTerms,
   escapeLikePattern,
@@ -9,6 +10,7 @@ import {
   likePrefilter,
   normalizeAbbreviations,
   parseAllTextQuery,
+  partialWordPattern, // fork: search groups
   storageRootPattern,
   wholeWordPattern,
   wordFormPattern, // fork: search expand
@@ -199,6 +201,34 @@ describe('word-form terms', () => {
   });
 });
 
+// fork: search groups
+const matchesPartial = (term: string, text: string) =>
+  new RegExp(partialWordPattern(term).replaceAll('[[:space:]]', String.raw`\s`), 'i').test(text);
+
+describe('partial-word terms', () => {
+  it('matches the term anywhere, also inside longer words', () => {
+    expect(matchesPartial('bump', 'what the bump')).toBe(true);
+    expect(matchesPartial('bump', 'bumping hell')).toBe(true);
+    expect(matchesPartial('bump', 'a speedbumper')).toBe(true);
+    expect(matchesPartial('carol', 'driving to Carolina')).toBe(true);
+    expect(matchesWord('carol', 'driving to Carolina')).toBe(false);
+    expect(matchesPartial('bump', 'nothing here')).toBe(false);
+  });
+
+  it('keeps the words of a phrase in order across any whitespace', () => {
+    expect(matchesPartial('turned on', 'returned\nonly')).toBe(true);
+    expect(matchesPartial('turned on', 'on turned')).toBe(false);
+  });
+
+  it('allows partial matches only for terms of 3 or more letters or digits', () => {
+    expect(allowsPartialWords('a')).toBe(false);
+    expect(allowsPartialWords('it')).toBe(false);
+    expect(allowsPartialWords('#1')).toBe(false);
+    expect(allowsPartialWords('zest')).toBe(true);
+    expect(allowsPartialWords('a b c')).toBe(true);
+  });
+});
+
 describe('escaping', () => {
   it('escapes LIKE wildcards and the escape character', () => {
     expect(escapeLikePattern(String.raw`100%_a\b`)).toBe(String.raw`100\%\_a\\b`);
@@ -237,6 +267,29 @@ describe('allTextTermPredicate SQL', () => {
     expect(sql).toContain('(f_search_text("all_text_ocr"."text") ilike $');
     expect(sql).not.toContain('regexp_replace(f_unaccent');
     expect(parameters).toContain('%turned%on%');
+  });
+
+  // fork: search groups
+  it('adds a page-text-only partial match beside the whole-word match', () => {
+    const { sql, parameters } = db
+      .selectFrom('asset')
+      .select('asset.id')
+      .where(allTextTermPredicate('bump', { viewingUserId: 'user-id', mediaLocation: '/data', partialWords: true }))
+      .compile();
+    expect(sql).toContain('from "description_search_text" as "partial_description"');
+    expect(sql).toContain('(f_search_text("partial_ocr"."text") ilike $');
+    expect(sql).not.toContain('"partial_exif"');
+    expect(sql).toContain('"all_text_tag"."value"');
+    expect(parameters).toContain('bump');
+  });
+
+  it('never adds a partial match for short terms', () => {
+    const { sql } = db
+      .selectFrom('asset')
+      .select('asset.id')
+      .where(allTextTermPredicate('it', { viewingUserId: 'user-id', mediaLocation: '/data', partialWords: true }))
+      .compile();
+    expect(sql).not.toContain('partial_description');
   });
 
   it('keeps the other fields in normal mode only', () => {

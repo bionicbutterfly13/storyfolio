@@ -298,6 +298,94 @@ describe(SearchService.name, () => {
   });
 
   // fork: page text
+  // fork: meaning highlight
+  describe('searchDescriptionPassages', () => {
+    const query = 'quiet water';
+    const [first, second, other] = [newUuid(), newUuid(), newUuid()];
+    // two sentences of 30 words each: two passages per page
+    const page = (a: string, b: string) => `${`${a} `.repeat(29)}${a}. ${`${b} `.repeat(29)}${b}.`;
+    let model: { modelId: string; dimension: number; preprocessing?: string } | null;
+    beforeEach(() => {
+      const config = structuredClone(defaults);
+      config.machineLearning.textEmbedding.enabled = true;
+      vi.spyOn(sut, 'getConfig').mockResolvedValue(config);
+      model = { modelId: 'local-model', dimension: 2, preprocessing: 'markers-v1' };
+      mocks.systemMetadata.get.mockImplementation((key) =>
+        Promise.resolve(key === SystemMetadataKey.DescriptionEmbeddingModel ? model : null),
+      );
+      mocks.textEmbedding.embed.mockResolvedValue('[1,0]');
+      // a passage of "river" points the query's way, anything else away from it
+      mocks.textEmbedding.embedMany.mockImplementation((_url, texts) =>
+        Promise.resolve(texts.map((text) => (text.startsWith('river') ? [1, 0] : [0, 1]))),
+      );
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([first, second]));
+      mocks.descriptionSearch.getPageTexts.mockResolvedValue([
+        { assetId: first, description: page('stone', 'river') },
+        { assetId: second, description: page('river', 'stone') },
+      ]);
+    });
+
+    it('rejects requests when text embedding is disabled', async () => {
+      vi.mocked(sut.getConfig).mockResolvedValue(structuredClone(defaults));
+      await expect(sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first] })).rejects.toThrow(
+        'Text embedding is not enabled',
+      );
+      expect(mocks.textEmbedding.embedMany).not.toHaveBeenCalled();
+    });
+
+    it('returns the closest passage of each page with offsets into the text as written', async () => {
+      const { items } = await sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first, second] });
+      const text = page('stone', 'river');
+      expect(items).toEqual([
+        { assetId: first, start: text.indexOf('river'), end: text.length, text: text.slice(text.indexOf('river')), score: 1 },
+        { assetId: second, start: 0, end: text.indexOf(' river'), text: expect.stringMatching(/^river.*river\.$/), score: 1 },
+      ]);
+      expect(mocks.textEmbedding.embed).toHaveBeenCalledWith('http://immich-text-embedding:80', query);
+      expect(mocks.textEmbedding.embedMany).toHaveBeenCalledTimes(1);
+      expect(mocks.textEmbedding.embedMany.mock.calls[0][1]).toHaveLength(4);
+    });
+
+    it('only reads pages the caller may read, and locked ones only with elevated permission', async () => {
+      await sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first, other, first] });
+      expect(mocks.access.asset.checkOwnerAccess).toHaveBeenCalledWith(
+        authStub.user1.user.id,
+        new Set([first, other]),
+        authStub.user1.session?.hasElevatedPermission,
+      );
+      expect(mocks.descriptionSearch.getPageTexts).toHaveBeenCalledWith([first], { withLocked: false });
+    });
+
+    it('returns nothing without embedding when no page is readable', async () => {
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set());
+      mocks.descriptionSearch.getPageTexts.mockResolvedValue([]);
+      await expect(sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [other] })).resolves.toEqual({
+        items: [],
+      });
+      expect(mocks.textEmbedding.embedMany).not.toHaveBeenCalled();
+    });
+
+    it('caches passage vectors per page text and model', async () => {
+      await sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first, second] });
+      await sut.searchDescriptionPassages(authStub.user1, { query: 'another', assetIds: [first, second] });
+      expect(mocks.textEmbedding.embedMany).toHaveBeenCalledTimes(1);
+
+      mocks.descriptionSearch.getPageTexts.mockResolvedValue([{ assetId: first, description: page('river', 'mud') }]);
+      await sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first] });
+      expect(mocks.textEmbedding.embedMany).toHaveBeenCalledTimes(2);
+
+      model = { modelId: 'new-model', dimension: 2, preprocessing: 'markers-v1' };
+      await sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first] });
+      expect(mocks.textEmbedding.embedMany).toHaveBeenCalledTimes(3);
+    });
+
+    it('embeds in batches of 32', async () => {
+      const long = Array.from({ length: 40 }, (_, index) => `${'word '.repeat(29)}end${index}.`).join(' ');
+      mocks.descriptionSearch.getPageTexts.mockResolvedValue([{ assetId: first, description: long }]);
+      await sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first] });
+      expect(mocks.textEmbedding.embedMany.mock.calls.map(([, texts]) => texts.length)).toEqual([32, 8]);
+    });
+  });
+
   describe('searchDescriptionSemantic', () => {
     const dto = { size: 100, query: 'notebook thoughts' };
     let model: { modelId: string; dimension: number } | null;

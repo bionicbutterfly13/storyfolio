@@ -157,6 +157,21 @@ export const wordFormPattern = (term: string) => {
 };
 
 /**
+ * fork: search groups - a term matched anywhere, also inside a longer word: "bump" in "bumping" and "speedbumper",
+ * "carol" in "Carolina". A phrase keeps its words in order with any whitespace between them.
+ */
+export const partialWordPattern = (term: string) => phrasePattern(term);
+
+/**
+ * fork: search groups - terms shorter than this (letters and digits) are never matched inside longer words, or a
+ * term like "a" or "it" would match nearly every page.
+ */
+export const PARTIAL_WORD_MIN_LENGTH = 3;
+
+export const allowsPartialWords = (term: string) =>
+  [...term].filter((char) => isAlphanumeric(char)).length >= PARTIAL_WORD_MIN_LENGTH;
+
+/**
  * Regex matching the storage root of an upload/library original (`<media location>/upload/<user>/` or
  * `<media location>/library/<user or storage label>/`), so generic words like "upload" or a user's UUID do not
  * match every asset. Paths outside the media location (external libraries) are left whole.
@@ -164,6 +179,29 @@ export const wordFormPattern = (term: string) => {
 export const storageRootPattern = (mediaLocation: string) => {
   const media = mediaLocation.replace(/\/+$/, '');
   return `^(${escapeRegexPattern(media)})?/?(upload|library)/[^/]+/`;
+};
+
+/** fork: search groups - the term anywhere in the page text (stored search text of the description, or OCR). */
+const pageTextPartialPredicate = (normalizedTerm: string): Expression<SqlBool> => {
+  const eb = expressionBuilder<DB, 'asset'>();
+  const match = (text: Expression<string>) =>
+    sql<boolean>`(${text} ilike ${likePrefilter(normalizedTerm)} and ${text} ~* ${partialWordPattern(normalizedTerm)})`;
+  return eb.or([
+    eb.exists(
+      eb
+        .selectFrom('description_search_text as partial_description')
+        .select(sql.lit(1).as('exists'))
+        .whereRef('partial_description.assetId', '=', 'asset.id')
+        .where(match(sql.ref('partial_description.text'))),
+    ),
+    eb.exists(
+      eb
+        .selectFrom('ocr_search as partial_ocr')
+        .select(sql.lit(1).as('exists'))
+        .whereRef('partial_ocr.assetId', '=', 'asset.id')
+        .where(match(sql<string>`f_search_text(${sql.ref('partial_ocr.text')})`)),
+    ),
+  ]);
 };
 
 /**
@@ -184,6 +222,7 @@ export const allTextTermPredicate = (
     mediaLocation,
     pageTextOnly = false,
     wordForms = false,
+    partialWords = false,
   }: {
     viewingUserId: string;
     mediaLocation: string;
@@ -191,9 +230,20 @@ export const allTextTermPredicate = (
     pageTextOnly?: boolean;
     /** fork: search expand - a term also matches words that start with it (wordFormPattern) */
     wordForms?: boolean;
+    /**
+     * fork: search groups - a term also matches inside a longer word of the page text (description and OCR only;
+     * partialWordPattern), when it has at least PARTIAL_WORD_MIN_LENGTH letters/digits
+     */
+    partialWords?: boolean;
   },
 ): Expression<SqlBool> => {
   const eb = expressionBuilder<DB, 'asset'>();
+  if (partialWords && allowsPartialWords(term)) {
+    return eb.or([
+      allTextTermPredicate(term, { viewingUserId, mediaLocation, pageTextOnly, wordForms }),
+      pageTextPartialPredicate(normalizeAbbreviations(term)),
+    ]);
+  }
   const pattern = wordForms ? wordFormPattern : wholeWordPattern;
   // The cheap ILIKE rules out most rows before the word-boundary regex runs; it can never drop a regex match,
   // because a whole-word match contains the term.

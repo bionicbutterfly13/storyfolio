@@ -11856,6 +11856,62 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/search/description-semantic/passages": {
+      "post": {
+        "description": "For each asset, the passage of its page text (description) closest in meaning to the query, embedded with the same text embedding model as the description-semantic search. Offsets are into the description as written.",
+        "operationId": "searchDescriptionPassages",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescriptionPassagesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DescriptionPassagesResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Find the passages closest in meaning",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.5",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.5",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/search/entry-date": {
       "post": {
         "description": "Pages whose own date or a written entry date (an entry that starts mid-page) matches the date. month+day without year matches every year.",
@@ -21206,6 +21262,10 @@
             "description": "Match only page text (description and OCR), with the same word rules. With albumIds and no visibility, results follow the album grid: timeline and archived assets.",
             "type": "boolean"
           },
+          "partialWords": {
+            "description": "Pages where a term appears inside a longer word of the page text (bump matches bumping, speedbumper), leaving out every asset the same search finds with whole words only. Terms of fewer than 3 letters or digits still match whole words only.",
+            "type": "boolean"
+          },
           "personIds": {
             "deprecated": true,
             "description": "Filter by person IDs",
@@ -23778,6 +23838,86 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "DescriptionPassageDto": {
+        "properties": {
+          "assetId": {
+            "description": "Asset ID",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "end": {
+            "description": "End of the passage (exclusive) in the page text as written (UTF-16 code units)",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "score": {
+            "description": "Cosine similarity of the passage to the query",
+            "format": "double",
+            "type": "number"
+          },
+          "start": {
+            "description": "Start of the passage in the page text as written (UTF-16 code units)",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "text": {
+            "description": "The page text as written between start and end",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetId",
+          "end",
+          "score",
+          "start",
+          "text"
+        ],
+        "type": "object"
+      },
+      "DescriptionPassagesDto": {
+        "properties": {
+          "assetIds": {
+            "description": "Assets whose closest passage is wanted (at most 50)",
+            "items": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          },
+          "query": {
+            "description": "The search query whose meaning the passages are compared with",
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "assetIds",
+          "query"
+        ],
+        "type": "object"
+      },
+      "DescriptionPassagesResponseDto": {
+        "properties": {
+          "items": {
+            "description": "The closest passage of each readable asset with page text, in request order",
+            "items": {
+              "$ref": "#/components/schemas/DescriptionPassageDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
         "type": "object"
       },
       "DescriptionSemanticSearchDto": {

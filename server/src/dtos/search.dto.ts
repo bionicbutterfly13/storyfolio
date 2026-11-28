@@ -414,6 +414,40 @@ export const DescriptionSemanticSearchSchema = BaseSearchSchema.extend({
   withExif: z.boolean().optional().describe('Include EXIF data (the page text) in response'), // fork: search expand
 }).meta({ id: 'DescriptionSemanticSearchDto' });
 export class DescriptionSemanticSearchDto extends createZodDto(DescriptionSemanticSearchSchema) {}
+
+// fork: meaning highlight
+export const DESCRIPTION_PASSAGES_MAX_ASSETS = 50;
+export const DescriptionPassagesSchema = z
+  .object({
+    // not trimmed: the same string as the description-semantic search, so its query vector is reused
+    query: z.string().min(1).max(1000).describe('The search query whose meaning the passages are compared with'),
+    assetIds: z
+      .array(z.uuidv4())
+      .min(1)
+      .max(DESCRIPTION_PASSAGES_MAX_ASSETS)
+      .describe(`Assets whose closest passage is wanted (at most ${DESCRIPTION_PASSAGES_MAX_ASSETS})`),
+  })
+  .meta({ id: 'DescriptionPassagesDto' });
+export class DescriptionPassagesDto extends createZodDto(DescriptionPassagesSchema) {}
+
+const DescriptionPassageSchema = z
+  .object({
+    assetId: z.uuidv4().describe('Asset ID'),
+    start: z.int().min(0).describe('Start of the passage in the page text as written (UTF-16 code units)'),
+    end: z.int().min(0).describe('End of the passage (exclusive) in the page text as written (UTF-16 code units)'),
+    text: z.string().describe('The page text as written between start and end'),
+    score: z.number().meta({ format: 'double' }).describe('Cosine similarity of the passage to the query'),
+  })
+  .meta({ id: 'DescriptionPassageDto' });
+
+export const DescriptionPassagesResponseSchema = z
+  .object({
+    items: z
+      .array(DescriptionPassageSchema)
+      .describe('The closest passage of each readable asset with page text, in request order'),
+  })
+  .meta({ id: 'DescriptionPassagesResponseDto' });
+export class DescriptionPassagesResponseDto extends createZodDto(DescriptionPassagesResponseSchema) {}
 export class SearchPlacesDto extends createZodDto(SearchPlacesSchema) {}
 export class SearchPeopleDto extends createZodDto(SearchPeopleSchema) {}
 export class PlacesResponseDto extends createZodDto(PlacesResponseSchema) {}
