@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Loader for the exported journal pages (JSONL: id, date, visibility, text).
+"""Loader for the exported journal pages (JSONL: id, date, visibility, text, clean).
 
 Standard library only. Page text is private: this module prints numbers only.
 """
@@ -9,7 +9,7 @@ import math
 import statistics
 import sys
 
-KEYS = ('id', 'date', 'visibility', 'text')
+KEYS = ('id', 'date', 'visibility', 'text', 'clean')
 
 
 @dataclasses.dataclass(frozen=True)
@@ -18,6 +18,7 @@ class Page:
     date: str
     visibility: str
     text: str
+    clean: str
 
 
 def parse_page(obj, where='record'):
@@ -29,7 +30,10 @@ def parse_page(obj, where='record'):
     text = obj['text']
     if not isinstance(text, str) or not text.strip():
         raise ValueError('%s: empty or non-string text' % where)
-    return Page(id=str(obj['id']), date=obj['date'], visibility=obj['visibility'], text=text)
+    clean = obj['clean']
+    if not isinstance(clean, str):
+        raise ValueError('%s: non-string clean' % where)
+    return Page(id=str(obj['id']), date=obj['date'], visibility=obj['visibility'], text=text, clean=clean)
 
 
 def load_pages(path):

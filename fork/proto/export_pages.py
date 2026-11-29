@@ -15,12 +15,13 @@ SQL = """select row_to_json(t) from (
   select a.id,
          to_char((a."localDateTime" at time zone 'UTC')::date, 'YYYY-MM-DD') as date,
          a.visibility,
-         e.description as text
+         e.description as text,
+         f_strip_page_markers(e.description, true) as clean
   from asset a join asset_exif e on e."assetId" = a.id
   where a."deletedAt" is null and coalesce(e.description, '') <> ''
   order by a.id
 ) t"""
-KEYS = ('id', 'date', 'visibility', 'text')
+KEYS = ('id', 'date', 'visibility', 'text', 'clean')
 
 
 # ---------- guards ----------

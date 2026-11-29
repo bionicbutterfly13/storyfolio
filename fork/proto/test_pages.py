@@ -10,8 +10,9 @@ import export_pages as ep
 import pages as pg
 
 
-def rec(i, text='alpha beta gamma', date='2020-01-02', vis='timeline'):
-    return {'id': i, 'date': date, 'visibility': vis, 'text': text}
+def rec(i, text='alpha beta gamma', date='2020-01-02', vis='timeline', clean=None):
+    return {'id': i, 'date': date, 'visibility': vis, 'text': text,
+            'clean': text if clean is None else clean}
 
 
 def write_jsonl(path, rows):
@@ -30,7 +31,7 @@ class Load(unittest.TestCase):
         write_jsonl(self.path, [rec('c'), rec('a', 'one two'), rec('b')])
         got = pg.load_pages(self.path)
         self.assertEqual([p.id for p in got], ['a', 'b', 'c'])
-        self.assertEqual(got[0], pg.Page('a', '2020-01-02', 'timeline', 'one two'))
+        self.assertEqual(got[0], pg.Page('a', '2020-01-02', 'timeline', 'one two', 'one two'))
 
     def test_duplicate_id(self):
         write_jsonl(self.path, [rec('a'), rec('a')])
@@ -43,6 +44,20 @@ class Load(unittest.TestCase):
         write_jsonl(self.path, [r])
         with self.assertRaises(ValueError):
             pg.load_pages(self.path)
+
+    def test_clean_required_string_may_be_empty(self):
+        r = rec('a')
+        del r['clean']
+        write_jsonl(self.path, [r])
+        with self.assertRaises(ValueError):
+            pg.load_pages(self.path)
+        r = rec('a')
+        r['clean'] = None
+        write_jsonl(self.path, [r])
+        with self.assertRaises(ValueError):
+            pg.load_pages(self.path)
+        write_jsonl(self.path, [rec('a', 'x [illegible]', clean='')])
+        self.assertEqual(pg.load_pages(self.path)[0].clean, '')
 
     def test_empty_text(self):
         for bad in ('', '  \n\t ', None):
@@ -133,7 +148,7 @@ class Export(unittest.TestCase):
         self.assertFalse(os.path.exists(self.out))
 
     def test_malformed_line(self):
-        for bad in ('not json', json.dumps({'id': 'a', 'date': 'd', 'visibility': 'v'})):
+        for bad in ('not json', json.dumps({'id': 'a', 'date': 'd', 'visibility': 'v', 'text': 't'})):
             stdout = json.dumps(rec('a')) + '\n' + bad + '\n'
             with self.assertRaises(SystemExit):
                 self.run_main(cp(0, stdout))
