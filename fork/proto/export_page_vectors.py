@@ -10,7 +10,6 @@ import subprocess
 
 import vectors
 import export_pages
-from export_pages import refuse_in_git_worktree
 
 SQL = """select ds."assetId" || '|' || ds.embedding::text
 from description_search ds join asset a on a.id = ds."assetId"
@@ -26,7 +25,8 @@ def psql(container, db, user, sql):
     except OSError as e:
         raise SystemExit('could not run docker: %s' % e)
     if r.returncode != 0:
-        raise SystemExit('psql failed (exit %d, %d bytes of stderr not shown)' % (r.returncode, len(r.stderr or '')))
+        raise SystemExit('psql failed (exit %d, %d characters of stderr not shown)'
+                         % (r.returncode, len(r.stderr or '')))
     return r.stdout
 
 
@@ -64,7 +64,7 @@ def main(argv=None):
     ap.add_argument('--db', default='immich')
     ap.add_argument('--user', default='postgres')
     args = ap.parse_args(argv)
-    refuse_in_git_worktree(args.out)
+    vectors.refuse_store_outputs(args.out)
     stdout = psql(args.container, args.db, args.user, SQL)
     model_id = psql(args.container, args.db, args.user, MODEL_SQL).strip()
     if not model_id:

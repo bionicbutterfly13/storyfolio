@@ -1,8 +1,10 @@
 import contextlib
+import fcntl
 import hashlib
 import io
 import builtins
 import json
+import math
 import os
 import stat
 import subprocess
@@ -21,7 +23,14 @@ DIM = 4
 
 def vec(text):
     h = hashlib.sha256(text.encode()).digest()
-    return [h[i] / 255.0 for i in range(DIM)]
+    v = [(h[i] + 1) / 256.0 for i in range(DIM)]
+    n = math.sqrt(sum(x * x for x in v))
+    return [x / n for x in v]
+
+
+def unit(*xs):
+    n = math.sqrt(sum(x * x for x in xs))
+    return [x / n for x in xs]
 
 
 def done(cmd, out='', code=0):
@@ -111,8 +120,25 @@ class Store(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.prefix = os.path.join(self.tmp.name, 's')
 
+    def drop_digest(self):
+        with open(self.prefix + '.json') as f:
+            meta = json.load(f)
+        del meta['data_sha256']
+        with open(self.prefix + '.json', 'w') as f:
+            json.dump(meta, f)
+
+    def write_raw(self, values, dim, digest=True):
+        """A store whose .f32 holds these raw float32 values, with a matching data_sha256 when digest."""
+        data = vectors.array.array('f', values)
+        raw = vectors.to_le_bytes(data)
+        count = len(values) // dim
+        vectors.write_atomic(self.prefix + '.f32', raw)
+        vectors.write_meta(self.prefix, vectors.make_meta(
+            ['r%d' % i for i in range(count)], dim, 'm', 's', None,
+            hashlib.sha256(raw).hexdigest() if digest else None))
+
     def test_round_trip(self):
-        rows = [[0.1, -2.5, 3.25], [1e-3, 7.0, 0.0]]
+        rows = [[0.1, -0.7, 0.5 ** 0.5], [1e-3, 0.6, 0.8]]
         vectors.write_store(self.prefix, ['a', 'b'], rows, 'm', 'sha', {'k': 1})
         meta, data = vectors.load_store(self.prefix)
         self.assertEqual((meta['count'], meta['dim'], meta['ids'], meta['extra']), (2, 3, ['a', 'b'], {'k': 1}))
@@ -125,12 +151,12 @@ class Store(unittest.TestCase):
             self.assertEqual(f.read(4), b'\xcd\xcc\xcc=')  # 0.1f little-endian
 
     def test_meta_records_data_sha256(self):
-        vectors.write_store(self.prefix, ['a'], [[1.0, 2.0]], 'm', 's')
+        vectors.write_store(self.prefix, ['a'], [[0.6, 0.8]], 'm', 's')
         with open(self.prefix + '.json') as f:
             self.assertEqual(json.load(f)['data_sha256'], vectors.sha256_file(self.prefix + '.f32'))
 
     def test_unsealed_or_mismatched_store_is_rejected(self):
-        vectors.write_store(self.prefix, ['a'], [[1.0, 2.0]], 'm', 's')
+        vectors.write_store(self.prefix, ['a'], [[0.6, 0.8]], 'm', 's')
         with open(self.prefix + '.json') as f:
             meta = json.load(f)
         del meta['data_sha256']
@@ -139,15 +165,15 @@ class Store(unittest.TestCase):
         with self.assertRaises(ValueError) as cm:
             vectors.load_store(self.prefix)
         self.assertIn('vectors.py seal', str(cm.exception))
-        vectors.write_store(self.prefix, ['a'], [[1.0, 2.0]], 'm', 's')
+        vectors.write_store(self.prefix, ['a'], [[0.6, 0.8]], 'm', 's')
         with open(self.prefix + '.f32', 'wb') as f:  # same size, other bytes
-            f.write(vectors.to_le_bytes(vectors.pack([[3.0, 4.0]])))
+            f.write(vectors.to_le_bytes(vectors.pack([[0.8, 0.6]])))
         with self.assertRaises(ValueError) as cm:
             vectors.load_store(self.prefix)
         self.assertIn('inconsistent', str(cm.exception))
 
     def test_seal_cli(self):
-        vectors.write_store(self.prefix, ['a', 'b'], [[1.0, 2.0], [3.0, 4.0]], 'm', 's')
+        vectors.write_store(self.prefix, ['a', 'b'], [[0.6, 0.8], [0.8, 0.6]], 'm', 's')
         with open(self.prefix + '.json') as f:
             meta = json.load(f)
         del meta['data_sha256']
@@ -158,6 +184,7 @@ class Store(unittest.TestCase):
         loaded, _ = vectors.load_store(self.prefix)
         self.assertEqual(loaded['ids'], ['a', 'b'])
         self.assertEqual(stat.S_IMODE(os.stat(self.prefix + '.json').st_mode), 0o600)
+        self.drop_digest()
         with open(self.prefix + '.f32', 'ab') as f:
             f.write(b'\0')
         with self.assertRaises(SystemExit) as cm:
@@ -165,6 +192,69 @@ class Store(unittest.TestCase):
         self.assertIn('size', str(cm.exception))
         with self.assertRaises(SystemExit):
             vectors.main(['vectors.py', 'bogus', self.prefix])
+
+    def test_seal_refuses_a_store_that_has_a_digest(self):
+        vectors.write_store(self.prefix, ['a'], [[0.6, 0.8]], 'm', 's')
+        with open(self.prefix + '.f32', 'wb') as f:  # same size, other bytes: a mismatched store
+            f.write(vectors.to_le_bytes(vectors.pack([[0.8, 0.6]])))
+        with self.assertRaises(SystemExit) as cm:
+            vectors.main(['vectors.py', 'seal', self.prefix])
+        self.assertIn('legacy', str(cm.exception))
+        with self.assertRaises(ValueError):
+            vectors.load_store(self.prefix)
+
+    def test_seal_refuses_non_finite_values(self):
+        for bad in (float('nan'), float('inf')):
+            self.write_raw([0.6, bad], 2, digest=False)
+            with self.assertRaises(SystemExit) as cm:
+                vectors.main(['vectors.py', 'seal', self.prefix])
+            self.assertIn('non-finite', str(cm.exception))
+            with open(self.prefix + '.json') as f:
+                self.assertNotIn('data_sha256', json.load(f))
+
+    def test_mismatch_says_rebuild_and_only_a_missing_digest_suggests_seal(self):
+        vectors.write_store(self.prefix, ['a'], [[0.6, 0.8]], 'm', 's')
+        with open(self.prefix + '.f32', 'wb') as f:
+            f.write(vectors.to_le_bytes(vectors.pack([[0.8, 0.6]])))
+        with self.assertRaises(ValueError) as cm:
+            vectors.load_store(self.prefix)
+        self.assertIn('rebuild', str(cm.exception))
+        self.assertNotIn('seal', str(cm.exception))
+        self.drop_digest()
+        with self.assertRaises(ValueError) as cm:
+            vectors.load_store(self.prefix)
+        self.assertIn('vectors.py seal', str(cm.exception))
+
+    def test_load_rejects_non_finite_values(self):
+        for bad in (float('nan'), float('inf'), float('-inf')):
+            self.write_raw([0.6, 0.8, 1.0, bad, 0.0, 1.0], 2)
+            with self.assertRaises(ValueError) as cm:
+                vectors.load_store(self.prefix)
+            self.assertIn('non-finite', str(cm.exception))
+
+    def test_load_rejects_rows_that_are_not_unit_length(self):
+        rows = [[0.6, 0.8], [1.0, 0.0], [0.0, 1.0]]
+        for i, bad in ((0, [0.6, 0.9]), (1, [2.0, 0.0]), (2, [0.0, 0.99])):
+            values = [x for r in rows[:i] + [bad] + rows[i + 1:] for x in r]
+            self.write_raw(values, 2)
+            with self.assertRaises(ValueError) as cm:
+                vectors.load_store(self.prefix)
+            self.assertIn('row %d' % i, str(cm.exception))
+        self.write_raw([0.6, 0.8, 1.0, 0.0, 0.0, 1.0005], 2)  # within 1e-3
+        self.assertEqual(vectors.load_store(self.prefix)[0]['count'], 3)
+
+    def test_symlinked_store_file_is_refused(self):
+        target = os.path.join(self.tmp.name, 'target.json')
+        with open(target, 'w') as f:
+            f.write('keep')
+        os.symlink(target, self.prefix + '.json')
+        with self.assertRaises(SystemExit) as cm:
+            vectors.write_store(self.prefix, ['a'], [[0.6, 0.8]], 'm', 's')
+        self.assertIn('symbolic link', str(cm.exception))
+        self.assertFalse(os.path.exists(self.prefix + '.f32'))
+        self.assertTrue(os.path.islink(self.prefix + '.json'))
+        with open(target) as f:
+            self.assertEqual(f.read(), 'keep')
 
     def test_non_finite_float32_rejected(self):
         for bad in (1e300, 10 ** 400, float('inf'), float('nan'), True):
@@ -304,6 +394,92 @@ class Embed(unittest.TestCase):
         self.assertIn('symbolic link', str(cm.exception))
         self.assertEqual(os.path.getsize(target), 0)
 
+    def test_every_output_path_is_guarded_against_symlinks(self):
+        self.passages(3)
+        target = os.path.join(self.tmp.name, 'target')
+        for suffix in ('.f32', '.json', '.f32.part', '.part.json', '.lock'):
+            with open(target, 'w') as f:
+                f.write('keep')
+            os.symlink(target, self.out + suffix)
+            fake = FakeTei()
+            with self.assertRaises(SystemExit) as cm:
+                self.go(fake)
+            self.assertIn('symbolic link', str(cm.exception))
+            self.assertEqual(fake.sent, [])
+            with open(target) as f:
+                self.assertEqual(f.read(), 'keep')
+            os.unlink(self.out + suffix)
+
+    def test_resume_does_not_truncate_through_a_symlink(self):
+        part_json = self.out + '.part.json'
+        with open(part_json, 'w') as f:
+            json.dump({'source_sha256': 'x', 'dim': DIM, 'model_id': 'm', 'prefix': '', 'kind': 'passages'}, f)
+        target = os.path.join(self.tmp.name, 'target')
+        with open(target, 'wb') as f:
+            f.write(b'\0' * (DIM * 4 + 2))  # one row and a partial one
+        os.symlink(target, self.out + '.f32.part')
+        with self.assertRaises(ValueError) as cm:
+            et.resume_rows(self.out + '.f32.part', part_json, 'x', 'm', '', 'passages', 5)
+        self.assertIn('symbolic link', str(cm.exception))
+        self.assertEqual(os.path.getsize(target), DIM * 4 + 2)
+
+    def test_lock_held_by_another_run_is_refused(self):
+        self.passages(3)
+        fd = os.open(self.out + '.lock', os.O_WRONLY | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, fd)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fake = FakeTei()
+        with self.assertRaises(SystemExit) as cm:
+            self.go(fake)
+        self.assertIn('another embed_texts.py run', str(cm.exception))
+        self.assertEqual(fake.sent, [])
+        self.assertFalse(os.path.exists(self.out + '.f32.part'))
+        self.assertFalse(os.path.exists(self.out + '.json'))
+
+    def test_lock_file_mode_and_lifetime(self):
+        self.passages(5)
+        seen = []
+        real = et.embed
+
+        def spy(args):
+            seen.append(stat.S_IMODE(os.stat(self.out + '.lock').st_mode))
+            with self.assertRaises(BlockingIOError):  # held for the whole run
+                fd = os.open(self.out + '.lock', os.O_WRONLY)
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                finally:
+                    os.close(fd)
+            return real(args)
+        with mock.patch.object(et, 'embed', spy):
+            with self.assertRaises(SystemExit):
+                self.go(FakeTei(interrupt_at=2), '--batch', '2')
+            self.assertTrue(os.path.exists(self.out + '.lock'))  # kept after a failed run
+            self.go(FakeTei(), '--batch', '2')
+        self.assertEqual(seen, [0o600, 0o600])
+        self.assertTrue(os.path.exists(self.out + '.lock'))  # never deleted, so a lock is always on the visible file
+        fd = os.open(self.out + '.lock', os.O_WRONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)  # and it is free again after the run
+        finally:
+            os.close(fd)
+        self.go(FakeTei())  # an up-to-date run works with the lock file present
+
+    def test_non_finite_part_file_is_deleted_not_published(self):
+        self.passages(5)
+        with self.assertRaises(SystemExit):
+            self.go(FakeTei(interrupt_at=2), '--batch', '2')
+        with open(self.out + '.f32.part', 'r+b') as f:  # a finished row turns into nan
+            f.write(vectors.to_le_bytes(vectors.array.array('f', [float('nan')])))
+        with self.assertRaises(SystemExit) as cm:
+            self.go(FakeTei(), '--batch', '2')
+        self.assertIn('run again', str(cm.exception))
+        for suffix in ('.f32.part', '.part.json', '.f32', '.json'):
+            self.assertFalse(os.path.exists(self.out + suffix), suffix)
+        fake = FakeTei()
+        self.go(fake, '--batch', '2')  # the rerun embeds everything again
+        self.assertEqual(sum(len(b) for b in fake.sent), 5)
+        self.assertEqual(vectors.load_store(self.out)[0]['count'], 5)
+
     def test_queries_mode_filter(self):
         with open(self.input, 'w') as f:
             json.dump({'queries': [{'id': 'q1', 'query': SECRET + ' a', 'mode': 'related'},
@@ -405,7 +581,7 @@ class ExportPageVectors(unittest.TestCase):
         with mock.patch('subprocess.run', return_value=res), self.assertRaises(SystemExit) as cm:
             epv.psql('c', 'd', 'u', 'select 1')
         self.assertNotIn('secret', str(cm.exception))
-        self.assertIn('12 bytes', str(cm.exception))
+        self.assertIn('12 characters', str(cm.exception))
 
     def test_dimension_mismatch_and_bad_values(self):
         for text in ('a|[1,2]\nb|[1,2,3]\n', 'a|[1,nan]\n', 'a|[1,x]\n', 'a [1]\n', '', 'a|[1,1e300]\n'):
@@ -415,7 +591,7 @@ class ExportPageVectors(unittest.TestCase):
     def test_main_writes_loadable_store(self):
         def fake(cmd, **kw):
             sql = cmd[-1]
-            out = 'a|[1,2,3]\nb|[4,5,6]\n' if 'description_search' in sql else 'some-model\n'
+            out = 'a|[0.6,0.8,0]\nb|[0,0,1]\n' if 'description_search' in sql else 'some-model\n'
             return done(cmd, out)
         buf = io.StringIO()
         with mock.patch('subprocess.run', fake), contextlib.redirect_stdout(buf):
@@ -423,8 +599,18 @@ class ExportPageVectors(unittest.TestCase):
         self.assertEqual(buf.getvalue(), 'rows: 2\ndim: 3\n')
         meta, data = vectors.load_store(self.out)
         self.assertEqual((meta['ids'], meta['model_id']), (['a', 'b'], 'some-model'))
-        self.assertEqual(list(vectors.row(data, 3, 1)), [4.0, 5.0, 6.0])
-        self.assertEqual(meta['source_sha256'], hashlib.sha256(b'a|[1,2,3]\nb|[4,5,6]\n').hexdigest())
+        self.assertEqual(list(vectors.row(data, 3, 1)), [0.0, 0.0, 1.0])
+        self.assertEqual(meta['source_sha256'], hashlib.sha256(b'a|[0.6,0.8,0]\nb|[0,0,1]\n').hexdigest())
+
+    def test_main_refuses_a_symlinked_output_before_any_query(self):
+        target = os.path.join(self.tmp.name, 'target')
+        open(target, 'w').close()
+        os.symlink(target, self.out + '.f32')
+        with mock.patch('subprocess.run') as run, self.assertRaises(SystemExit) as cm:
+            epv.main(['--out', self.out])
+        self.assertIn('symbolic link', str(cm.exception))
+        run.assert_not_called()
+        self.assertEqual(os.path.getsize(target), 0)
 
     def test_main_dimension_mismatch(self):
         def fake(cmd, **kw):

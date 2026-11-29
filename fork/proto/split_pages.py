@@ -64,7 +64,7 @@ def main(argv=None):
     ap.add_argument('--min-words', type=int, default=25)
     ap.add_argument('--max-words', type=int, default=40)
     args = ap.parse_args(argv)
-    export_pages.refuse_in_git_worktree(args.out)
+    export_pages.refuse_unsafe_outputs([args.out])
     try:
         config = ps.config_for(args.min_words, args.max_words)
         pages = pg.load_pages(args.pages)

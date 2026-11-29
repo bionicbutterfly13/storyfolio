@@ -106,6 +106,26 @@ class Guard(unittest.TestCase):
                     ep.write_atomic(out, ['{}'])
             self.assertFalse(ep.inside_git_worktree(os.path.join(d, 'safe', 'plain.jsonl')))
 
+    def test_refuse_unsafe_outputs_checks_each_concrete_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            target = os.path.join(d, 'target.jsonl')
+            with open(target, 'w') as f:
+                f.write('keep\n')
+            link = os.path.join(d, 'out.jsonl')
+            os.symlink(target, link)
+            ep.refuse_unsafe_outputs([os.path.join(d, 'a'), os.path.join(d, 'b')])
+            with self.assertRaises(SystemExit) as cm:
+                ep.refuse_unsafe_outputs([os.path.join(d, 'a'), link])
+            self.assertIn('symbolic link', str(cm.exception))
+            with self.assertRaises(SystemExit):
+                ep.write_atomic(link, ['{}'])
+            with self.assertRaises(SystemExit), mock.patch('export_pages.subprocess.run') as run:
+                ep.main(['--out', link])
+            run.assert_not_called()
+            self.assertTrue(os.path.islink(link))
+            with open(target) as f:
+                self.assertEqual(f.read(), 'keep\n')
+
 
 class Write(unittest.TestCase):
     def test_atomic_write_and_mode(self):
@@ -169,7 +189,10 @@ class Export(unittest.TestCase):
             self.run_main(cp(3, '', 'ERROR: secret-words-here'))
         self.assertNotIn('secret', str(cm.exception))
         self.assertIn('exit 3', str(cm.exception))
-        self.assertIn('%d bytes' % len('ERROR: secret-words-here'), str(cm.exception))
+        self.assertIn('%d characters' % len('ERROR: secret-words-here'), str(cm.exception))
+        with self.assertRaises(SystemExit) as cm:
+            self.run_main(cp(3, '', 'é' * 5))  # 5 characters, 10 bytes
+        self.assertIn('5 characters', str(cm.exception))
 
     def test_unicode_line_separators_inside_json_do_not_split_rows(self):
         text = 'one\u2028two\u0085three\u2029four'

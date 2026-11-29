@@ -12,7 +12,9 @@ import struct
 import sys
 import tempfile
 
-from export_pages import refuse_in_git_worktree
+from export_pages import refuse_unsafe_outputs
+
+NORM_TOLERANCE = 1e-3
 
 
 def f32_finite(x):
@@ -49,8 +51,37 @@ def from_le_bytes(raw):
     return data
 
 
-UNSEALED = ('store %s is unsealed or inconsistent (data_sha256 missing or not matching); '
-            'rebuild it, or run `python3 vectors.py seal <prefix>`')
+UNSEALED = ('store %s has no data_sha256 (it was made before checksums); '
+            'run `python3 vectors.py seal <prefix>` once')
+MISMATCH = ('store %s is inconsistent: its data does not match data_sha256 '
+            '(an interrupted publish or a changed file); rebuild the store')
+
+
+def store_paths(prefix):
+    return [prefix + '.f32', prefix + '.json']
+
+
+def refuse_store_outputs(prefix):
+    refuse_unsafe_outputs(store_paths(prefix))
+
+
+def data_finite(data):
+    """True when every value is finite (one exact sum: nan, inf or overflow make it fail)."""
+    try:
+        return math.isfinite(math.fsum(data))
+    except (ValueError, OverflowError):
+        return False
+
+
+def check_values(data, count, dim, prefix):
+    """Refuse non-finite data, and rows that are not unit length (ranking uses dot products as cosine)."""
+    if not data_finite(data):
+        raise ValueError('store %s has non-finite values; rebuild the store' % prefix)
+    for i in (sorted({0, count // 2, count - 1}) if count else ()):
+        norm = math.sqrt(math.fsum(x * x for x in row(data, dim, i)))
+        if abs(norm - 1) > NORM_TOLERANCE:
+            raise ValueError('store %s row %d has L2 norm %.6f, not 1; vectors must be normalized'
+                             % (prefix, i, norm))
 
 
 def write_atomic(path, raw):
@@ -82,7 +113,7 @@ def write_meta(prefix, meta):
 
 
 def write_store(prefix, ids, rows, model_id, source_sha256, extra=None):
-    refuse_in_git_worktree(prefix)
+    refuse_store_outputs(prefix)
     if not rows or len(rows) != len(ids):
         raise ValueError('ids and rows must be the same non-zero length')
     dim = len(rows[0])
@@ -104,9 +135,14 @@ def load_store(prefix):
         raw = f.read()
     if len(raw) != count * dim * 4:
         raise ValueError('vector file size %d does not match count %d x dim %d' % (len(raw), count, dim))
-    if meta.get('data_sha256') != hashlib.sha256(raw).hexdigest():
+    digest = meta.get('data_sha256')
+    if digest is None:
         raise ValueError(UNSEALED % prefix)
-    return meta, from_le_bytes(raw)
+    if digest != hashlib.sha256(raw).hexdigest():
+        raise ValueError(MISMATCH % prefix)
+    data = from_le_bytes(raw)
+    check_values(data, count, dim, prefix)
+    return meta, data
 
 
 def row(data, dim, i):
@@ -122,15 +158,21 @@ def sha256_file(path):
 
 
 def seal(prefix):
-    """Record data_sha256 of an existing store's .f32 in its meta (after checking the size)."""
-    refuse_in_git_worktree(prefix)
+    """Record data_sha256 in the meta of a legacy store made before checksums (size and values checked)."""
+    refuse_store_outputs(prefix)
     with open(prefix + '.json', encoding='utf-8') as f:
         meta = json.load(f)
-    size = os.path.getsize(prefix + '.f32')
-    if size != meta['count'] * meta['dim'] * 4:
+    if 'data_sha256' in meta:
+        raise ValueError('store %s already has data_sha256; seal is only for legacy stores without one '
+                         '(a store that fails its check must be rebuilt)' % prefix)
+    with open(prefix + '.f32', 'rb') as f:
+        raw = f.read()
+    if len(raw) != meta['count'] * meta['dim'] * 4:
         raise ValueError('vector file size %d does not match count %d x dim %d'
-                         % (size, meta['count'], meta['dim']))
-    meta['data_sha256'] = sha256_file(prefix + '.f32')
+                         % (len(raw), meta['count'], meta['dim']))
+    if not data_finite(from_le_bytes(raw)):
+        raise ValueError('store %s has non-finite values; rebuild the store' % prefix)
+    meta['data_sha256'] = hashlib.sha256(raw).hexdigest()
     write_meta(prefix, meta)
 
 

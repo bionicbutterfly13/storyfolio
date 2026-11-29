@@ -28,6 +28,13 @@ class Tokenize(unittest.TestCase):
         self.assertEqual(lexical.tokenize('日本語 日 本 Привет МИР'), ['日本語', '日', '本', 'привет', 'мир'])
         self.assertEqual(lexical.tokenize('x 7 ab'), ['ab'])
 
+    def test_vowel_signs_and_viramas_stay_inside_words(self):
+        self.assertEqual(lexical.tokenize('हिन्दी भाषा'), ['हिन्दी', 'भाषा'])
+        self.assertEqual(lexical.tokenize('ที่นี่'), ['ที่นี่'])
+        self.assertEqual(lexical.tokenize('café x_y'), ['cafe'])
+        got = lexical.Bm25([('d', 'हिन्दी भाषा'), ('e', 'other words')]).scores('हिन्दी')
+        self.assertEqual(set(got), {'d'})
+
     def test_casefold_matches_sharp_s(self):
         self.assertEqual(lexical.tokenize('Straße'), lexical.tokenize('STRASSE'))
         self.assertEqual(lexical.tokenize('Straße'), ['strasse'])

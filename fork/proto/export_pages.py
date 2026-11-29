@@ -42,6 +42,14 @@ def refuse_in_git_worktree(path):
         raise SystemExit('refusing to write %s: it is inside a git work tree (journal content is private)' % path)
 
 
+def refuse_unsafe_outputs(paths):
+    """Refuse when any path a command will write is a symbolic link or resolves inside a git work tree."""
+    for path in paths:
+        if os.path.islink(path):
+            raise SystemExit('refusing to write %s: it is a symbolic link' % path)
+        refuse_in_git_worktree(path)
+
+
 # ---------- export ----------
 def run_query(container, db, user):
     cmd = ['docker', 'exec', container, 'psql', '-U', user, '-d', db, '-At', '-c', SQL]
@@ -50,7 +58,8 @@ def run_query(container, db, user):
     except OSError as e:
         raise SystemExit('could not run docker: %s' % e)
     if r.returncode != 0:
-        raise SystemExit('psql failed (exit %d, %d bytes of stderr not shown)' % (r.returncode, len(r.stderr or '')))
+        raise SystemExit('psql failed (exit %d, %d characters of stderr not shown)'
+                         % (r.returncode, len(r.stderr or '')))
     return r.stdout
 
 
@@ -79,7 +88,7 @@ def parse_rows(stdout):
 
 
 def write_atomic(out, lines):
-    refuse_in_git_worktree(out)
+    refuse_unsafe_outputs([out])
     directory = os.path.dirname(os.path.abspath(out))
     fd, tmp = tempfile.mkstemp(dir=directory, prefix='.pages-', suffix='.tmp')
     try:
@@ -100,7 +109,7 @@ def main(argv=None):
     ap.add_argument('--db', default='immich')
     ap.add_argument('--user', default='postgres')
     args = ap.parse_args(argv)
-    refuse_in_git_worktree(args.out)
+    refuse_unsafe_outputs([args.out])
     lines, words = parse_rows(run_query(args.container, args.db, args.user))
     write_atomic(args.out, lines)
     print('pages: %d' % len(lines))

@@ -34,7 +34,8 @@ def store(rows, model='m1', sha='sha-x'):
     data = array.array('f')
     for _, v in rows:
         data.extend(v)
-    meta = {'count': len(ids), 'dim': 4, 'model_id': model, 'ids': ids, 'source_sha256': sha, 'extra': {}}
+    meta = {'count': len(ids), 'dim': 4, 'model_id': model, 'ids': ids, 'source_sha256': sha, 'extra': {},
+            'data_sha256': 'data-' + sha}
     return meta, data
 
 
@@ -154,8 +155,9 @@ class Cli(unittest.TestCase):
         self.assertEqual(res['server'], {'image_tag': 'offline:page', 'version': None, 'embedding_model': 'm1'})
         self.assertEqual(res['cap'], 100)
         self.assertEqual(res['offline']['method'], 'page')
-        self.assertEqual(res['offline']['stores'], {'query': {'count': 4, 'source_sha256': self.sha},
-                                                    'page': {'count': 3, 'source_sha256': 'sha-pages'}})
+        self.assertEqual(res['offline']['stores'], {
+            'query': {'count': 4, 'source_sha256': self.sha, 'data_sha256': 'data-sha-q', 'extra': {}},
+            'page': {'count': 3, 'source_sha256': 'sha-pages', 'data_sha256': 'data-sha-pages', 'extra': {}}})
         r1, r2, r3 = res['queries']
         self.assertEqual(r1['returned'], ['p-a', 'p-b', 'p-c'])
         self.assertEqual(r1['scores'], [1.0, 0.6, 0.0])
@@ -176,7 +178,8 @@ class Cli(unittest.TestCase):
         self.assertIsNone(r3['first_relevant_rank'])
         self.assertEqual(res['aggregate']['overall']['queries'], 3)
         extra = res['offline']['extra_aggregate']
-        self.assertEqual(extra['overall'], {'queries': 3, 'recall_at_100': 0.75,
+        self.assertEqual(extra['overall'], {'queries': 3, 'judged': 2, 'recall_at_100': 0.75,
+                                            'recall_at_100_queries': 2,
                                             'first_relevant_le_10': 2, 'first_relevant_none': 0})
         self.assertEqual(extra['by_category']['no-answer']['recall_at_100'], None)
         self.assertEqual(extra['by_category']['cat-x']['queries'], 2)
@@ -298,12 +301,148 @@ class Cli(unittest.TestCase):
         self.assertIn('git work tree', str(cm.exception))
         self.assertFalse(os.path.exists(os.path.join(repo, 'sub', 'out')))
 
+    def test_result_file_that_is_a_symlink_is_refused(self):
+        out = os.path.join(self.dir, 'out')
+        os.makedirs(out)
+        target = os.path.join(self.dir, 'target.json')
+        with open(target, 'w') as f:
+            f.write('keep')
+        os.symlink(target, os.path.join(out, 'run-x.json'))
+        with self.assertRaises(SystemExit) as cm:
+            run_offline.write_result(out, 'run-x.json', {'a': 1})
+        self.assertIn('symbolic link', str(cm.exception))
+        with open(target) as f:
+            self.assertEqual(f.read(), 'keep')
+
     def test_pool_file_lone_carriage_return_is_not_a_line_break(self):
         pool = os.path.join(self.dir, 'pool.jsonl')
         with open(pool, 'w', newline='') as f:
             f.write('{"id": "p-b"}\r{"id": "p-c"}\n')
         with self.assertRaises(SystemExit):
             run_offline.load_pool(pool)
+
+    def test_queries_file_is_hashed_around_the_harness_read(self):
+        path = self.write_queries()
+        with open(path) as f:
+            changed = f.read().replace('cat-x', 'cat-y')
+        self.stores['Q'][0]['source_sha256'] = hashlib.sha256(changed.encode()).hexdigest()
+        real = run_offline.ev.load_queries
+
+        def read_then_change(p):
+            out = real(p)
+            with open(p, 'w') as f:
+                f.write(changed)
+            return out
+        with mock.patch.object(run_offline.ev, 'load_queries', read_then_change), \
+                self.assertRaises(SystemExit) as cm:
+            self.run_cli('--method', 'page', '--page-store', 'P', queries=path)
+        self.assertIn('changed while it was read', str(cm.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'out')))
+
+    def test_queries_sha256_is_recorded(self):
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P')
+        self.assertEqual(res['offline']['queries_sha256'], self.sha)
+
+    def test_recall_at_100_needs_a_cap_of_100_or_a_complete_ranking(self):
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P', '--cap', '2')
+        r1, r2, _ = res['queries']
+        self.assertTrue(r1['capped'])
+        self.assertNotIn('recall_at_100', r1)
+        self.assertNotIn('recall_at_100', r2)
+        extra = res['offline']['extra_aggregate']['overall']
+        self.assertEqual((extra['judged'], extra['recall_at_100_queries'], extra['recall_at_100']), (2, 0, None))
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P', '--cap', '50')  # all 3 returned
+        self.assertEqual([r.get('recall_at_100') for r in res['queries']], [1.0, 0.5, None])
+        self.assertEqual(res['offline']['extra_aggregate']['overall']['recall_at_100_queries'], 2)
+        queries = self.write_queries([{'id': 'r4', 'query': SECRET, 'mode': 'related', 'cap': 1,
+                                       'relevant': ['p-a']}])
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P', queries=queries)
+        self.assertNotIn('recall_at_100', res['queries'][3])
+        self.assertIn('recall_at_100', res['queries'][0])
+        self.assertEqual(res['offline']['extra_aggregate']['overall']['recall_at_100_queries'], 2)
+
+    def test_non_finite_score_is_refused_and_nothing_written(self):
+        self.stores['P'] = store([('p-a', [float('nan'), 0, 0, 0]), ('p-b', [1, 0, 0, 0])], 'm1', 'sha-pages')
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cli('--method', 'page', '--page-store', 'P')
+        self.assertIn('non-finite', str(cm.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'out')))
+
+    def two_page_passages(self):
+        """A passage store that covers p-a and p-b only."""
+        g2 = store([('p-a#0', [1, 0, 0, 0]), ('p-a#1', [0, 1, 0, 0]), ('p-b#0', [0, 1, 0, 0])], 'm1', 'sha-g2')
+        g2[0]['extra'] = {'kind': 'passages', 'prefix': ''}
+        self.stores['G2'] = g2
+
+    def test_common_pool_restricts_candidates_to_every_source(self):
+        self.two_page_passages()
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P', '--common-pool', '--also-store', 'G2')
+        self.assertEqual(res['queries'][0]['returned'], ['p-a', 'p-b'])
+        off = res['offline']
+        self.assertTrue(off['common_pool'])
+        self.assertEqual(off['candidate_count'], 2)
+        self.assertEqual(off['stores']['also-1'], {'count': 3, 'source_sha256': 'sha-g2',
+                                                   'data_sha256': 'data-sha-g2',
+                                                   'extra': {'kind': 'passages', 'prefix': ''}})
+        self.assertEqual(res['queries'][0]['relevant_ranks'], {'p-b': 2})
+        _, passage, _ = self.run_cli('--method', 'passage', '--passage-store', 'G2', '--common-pool',
+                                     '--also-store', 'P')
+        self.assertEqual(passage['offline']['candidates_sha256'], off['candidates_sha256'])
+        _, uncommon, _ = self.run_cli('--method', 'page', '--page-store', 'P')
+        self.assertEqual(uncommon['offline']['candidate_count'], 3)
+        self.assertFalse(uncommon['offline']['common_pool'])
+
+    def test_common_pool_with_also_pages_and_pool(self):
+        pages_path = os.path.join(self.dir, 'pages.jsonl')
+        with open(pages_path, 'w') as f:
+            for pid in ('p-b', 'p-c'):
+                f.write(json.dumps({'id': pid, 'date': 'd', 'visibility': 'v', 'text': 'tx', 'clean': 'tx'}) + '\n')
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P', '--common-pool', '--also-pages', pages_path)
+        self.assertEqual(res['queries'][0]['returned'], ['p-b', 'p-c'])
+        pool = os.path.join(self.dir, 'pool.jsonl')
+        with open(pool, 'w') as f:
+            f.write('{"id": "p-a"}\n{"id": "p-b"}\n')
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P', '--common-pool', '--also-pages', pages_path,
+                                 '--pool', pool)
+        self.assertEqual(res['queries'][0]['returned'], ['p-b'])
+        self.assertEqual((res['offline']['candidate_count'], res['offline']['pool_size']), (1, 2))
+
+    def test_also_options_need_common_pool_and_a_non_query_store(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            self.run_cli('--method', 'page', '--page-store', 'P', '--also-store', 'G')
+        self.assertIn('--common-pool', err.getvalue())
+        self.stores['Q'][0]['extra'] = {'kind': 'queries', 'prefix': ''}
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cli('--method', 'page', '--page-store', 'P', '--common-pool', '--also-store', 'Q')
+        self.assertIn('query store', str(cm.exception))
+
+    def test_run_identity_is_recorded(self):
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P')
+        off = res['offline']
+        self.assertEqual(off['candidate_count'], 3)
+        self.assertEqual(off['candidates_sha256'], hashlib.sha256(b'p-a\np-b\np-c').hexdigest())
+        rows = [['r1', ['p-b'], []], ['r2', ['p-a', 'p-zz'], []], ['r3', [], []]]
+        self.assertEqual(off['judgments_sha256'],
+                         hashlib.sha256(json.dumps(rows, separators=(',', ':')).encode()).hexdigest())
+        self.assertEqual(off['missing_relevant'], 1)
+        self.assertEqual([r['relevant_not_candidates'] for r in res['queries']], [0, 1, 0])
+        self.assertNotIn('passage_counts', res['queries'][0])
+
+    def test_judgments_sha256_ignores_order_and_duplicates_only(self):
+        q = {'id': 'a', 'relevant': ['y', 'x', 'x'], 'irrelevant': ['z']}
+        same = {'id': 'a', 'relevant': ['x', 'y'], 'irrelevant': ['z', 'z']}
+        other = {'id': 'a', 'relevant': ['x', 'y'], 'irrelevant': []}
+        b = {'id': 'b', 'relevant': [], 'irrelevant': []}
+        self.assertEqual(run_offline.judgments_sha256([q, b]), run_offline.judgments_sha256([b, same]))
+        self.assertNotEqual(run_offline.judgments_sha256([q, b]), run_offline.judgments_sha256([other, b]))
+
+    def test_passage_counts_for_passage_methods(self):
+        _, res, _ = self.run_cli('--method', 'passage', '--passage-store', 'G')
+        r1 = res['queries'][0]
+        self.assertEqual(r1['returned'], ['p-a', 'p-b', 'p-c'])
+        self.assertEqual(r1['passage_counts'], [3, 1, 2])
+        _, res, _ = self.run_cli('--method', 'blend', '--page-store', 'P', '--passage-store', 'G')
+        self.assertEqual(res['queries'][0]['passage_counts'], [3, 1, 2])
 
     def test_compare_accepts_outputs(self):
         _, a, pa = self.run_cli('--method', 'page', '--page-store', 'P')
@@ -334,6 +473,15 @@ class Rrf(unittest.TestCase):
         got = rank.rrf([['a'], ['z', 'a']])
         self.assertEqual(set(got), {'a', 'z'})
         self.assertAlmostEqual(got['z'], 1 / 61)
+
+    def test_extreme_weights_and_k_rejected(self):
+        for bad in (1e-7, 1e6 * 1.01):
+            with self.assertRaises(ValueError):
+                rank.rrf([['a'], ['b']], weights=[1, bad])
+        with self.assertRaises(ValueError):
+            rank.rrf([['a']], k=1e6 + 1)
+        got = rank.rrf([['a'], ['b']], k=1e6, weights=[1e-6, 1e6])
+        self.assertAlmostEqual(got['b'], 1e6 / (1e6 + 1))
 
     def test_zero_or_non_finite_weights_and_k_rejected(self):
         for bad in (0, -1, float('inf'), float('nan')):
@@ -558,6 +706,31 @@ class LexicalCli(unittest.TestCase):
                                                   '--page-store', 'P', '--pages', self.pages, '--weights', bad))
         self.assertIn('--depth', self.fails('--method', 'rrf', '--parts', 'page,lexical',
                                             '--page-store', 'P', '--pages', self.pages, '--depth', '0'))
+
+    def test_extreme_weights_and_rrf_k_rejected(self):
+        for bad in ('1e-7,1', '1,1e7'):
+            self.assertIn('--weights', self.fails('--method', 'rrf', '--parts', 'page,lexical',
+                                                  '--page-store', 'P', '--pages', self.pages, '--weights', bad))
+        for bad in ('-1', '1000001'):
+            self.assertIn('--rrf-k', self.fails('--method', 'rrf', '--parts', 'page,lexical',
+                                                '--page-store', 'P', '--pages', self.pages, '--rrf-k', bad))
+        _, res, _ = self.run_cli('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P',
+                                 '--pages', self.pages, '--weights', '1e-6,1e6', '--rrf-k', '1000000')
+        self.assertEqual(res['offline']['weights'], [1e-6, 1e6])
+
+    def test_lexical_sources_and_passage_counts(self):
+        _, res, _ = self.run_cli('--method', 'lexical', '--lexical-unit', 'passage',
+                                 '--passages', self.passages, vectors_arg=False)
+        r1 = res['queries'][0]
+        self.assertEqual((r1['returned'], r1['passage_counts']), (['p-b', 'p-a'], [2, 2]))
+        self.assertEqual(res['offline']['candidate_count'], 3)
+        self.assertIsNotNone(res['offline']['queries_sha256'])
+        only = self.write_jsonl('only.jsonl', [
+            {'id': 'p-a', 'date': 'd', 'visibility': 'v', 'text': 't', 'clean': 't'}])
+        _, res, _ = self.run_cli('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P',
+                                 '--pages', self.pages, '--common-pool', '--also-pages', only)
+        self.assertEqual(res['queries'][0]['returned'], ['p-a'])
+        self.assertNotIn('passage_counts', res['queries'][0])
 
     def test_output_has_no_query_or_page_text(self):
         for extra in (('--method', 'lexical', '--pages', self.pages),

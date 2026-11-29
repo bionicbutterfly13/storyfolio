@@ -3,9 +3,11 @@
 
 Standard library only. Texts are private: only counts and numbers are printed.
 Progress goes to stderr every 20 batches; --out must be outside any git work tree.
+One run at a time per --out: the run holds an exclusive lock on <out>.lock.
 """
 import argparse
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -14,7 +16,7 @@ import time
 
 import tei
 import vectors
-from export_pages import refuse_in_git_worktree
+from export_pages import refuse_unsafe_outputs
 
 
 # ---------- input ----------
@@ -108,20 +110,55 @@ def resume_rows(part_data, part_json, sha, model_id, prefix, kind, total):
     if done > total:
         return 0, None
     if size != done * dim * 4:
-        os.truncate(part_data, done * dim * 4)
+        truncate_nofollow(part_data, done * dim * 4)
     return done, dim
 
 
-def open_append(path, truncate):
-    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | (os.O_TRUNC if truncate else os.O_APPEND)
+def open_nofollow(path, flags):
+    """os.open with O_NOFOLLOW, mode 600 when created; a symbolic link is refused."""
     try:
-        fd = os.open(path, flags, 0o600)
+        fd = os.open(path, flags | os.O_NOFOLLOW, 0o600)
     except OSError as e:
         if e.errno == errno.ELOOP:
             raise ValueError('refusing to write %s: it is a symbolic link' % path) from None
         raise
+    return fd
+
+
+def truncate_nofollow(path, size):
+    fd = open_nofollow(path, os.O_WRONLY)
+    try:
+        os.ftruncate(fd, size)
+    finally:
+        os.close(fd)
+
+
+def open_append(path, truncate):
+    fd = open_nofollow(path, os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if truncate else os.O_APPEND))
     os.fchmod(fd, 0o600)
     return os.fdopen(fd, 'ab')
+
+
+def output_paths(out):
+    return vectors.store_paths(out) + [out + '.f32.part', out + '.part.json', out + '.lock']
+
+
+def take_lock(path):
+    """Exclusive non-blocking lock on path, held until the returned descriptor is closed."""
+    fd = open_nofollow(path, os.O_WRONLY | os.O_CREAT)
+    try:
+        os.fchmod(fd, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        raise ValueError('another embed_texts.py run holds %s; wait for it to finish' % path) from None
+    return fd
+
+
+def remove_parts(*paths):
+    for path in paths:
+        if os.path.lexists(path):
+            os.unlink(path)
 
 
 def progress(done, total, started_rows, started):
@@ -133,7 +170,21 @@ def progress(done, total, started_rows, started):
 
 # ---------- run ----------
 def run(args):
-    refuse_in_git_worktree(args.out)
+    """Guard every output path, then embed while holding <out>.lock.
+
+    The lock file is never deleted: deleting it would let a run that had already opened it
+    hold a lock on a file nobody else can see.
+    """
+    refuse_unsafe_outputs(output_paths(args.out))
+    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+    lock = take_lock(args.out + '.lock')
+    try:
+        embed(args)
+    finally:
+        os.close(lock)
+
+
+def embed(args):
     with open(args.input, 'rb') as f:
         raw = f.read()
     ids, texts = (parse_passages if args.kind == 'passages' else parse_queries)(raw)
@@ -146,7 +197,6 @@ def run(args):
     if is_up_to_date(args.out, total, sha, model_id, args.prefix, args.kind):
         print('up to date: %d rows' % total)
         return
-    os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
     part_data, part_json = args.out + '.f32.part', args.out + '.part.json'
     done, dim = resume_rows(part_data, part_json, sha, model_id, args.prefix, args.kind, total)
     start_rows, started, n_batches = done, time.monotonic(), 0
@@ -169,9 +219,14 @@ def run(args):
             if n_batches % 20 == 0:
                 progress(done, total, start_rows, started)
     progress(done, total, start_rows, started)
+    with open(part_data, 'rb') as f:
+        raw = f.read()
+    if not vectors.data_finite(vectors.from_le_bytes(raw)):
+        remove_parts(part_data, part_json)
+        raise RuntimeError('the part file has non-finite values; part files deleted, run again')
     # Meta first, then the data: a crash in between leaves a sha mismatch that load_store refuses,
     # and the finished part file is still there, so a rerun publishes without embedding again.
-    data_sha = vectors.sha256_file(part_data)
+    data_sha = hashlib.sha256(raw).hexdigest()
     vectors.write_meta(args.out, vectors.make_meta(
         ids, dim, model_id, sha, {'prefix': args.prefix, 'kind': args.kind}, data_sha))
     os.replace(part_data, args.out + '.f32')

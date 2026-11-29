@@ -5,6 +5,7 @@ Standard library only. Writes a result file the eval harness's compare command a
 Query and page text are private: this prints ids, ranks, counts and scores only.
 """
 import argparse
+import collections
 import datetime
 import hashlib
 import json
@@ -20,6 +21,7 @@ sys.path.insert(0, os.path.join(HERE, '..', 'eval'))
 import export_pages  # noqa: E402
 import search_eval as ev  # noqa: E402
 import lexical  # noqa: E402
+import pages  # noqa: E402
 import rank  # noqa: E402
 import vectors  # noqa: E402
 
@@ -48,6 +50,10 @@ def parse_args(argv):
     p.add_argument('--weights')
     p.add_argument('--depth', type=int, default=200)
     p.add_argument('--pool')
+    p.add_argument('--common-pool', action='store_true',
+                   help='candidates: page ids in every source of the run and every --also-store/--also-pages')
+    p.add_argument('--also-store', action='append', default=[], metavar='PREFIX')
+    p.add_argument('--also-pages', action='append', default=[], metavar='PAGES.jsonl')
     p.add_argument('--cap', type=int, default=100)
     args = p.parse_args(argv)
     args.parts = parse_parts(p, args)
@@ -77,8 +83,8 @@ def parse_weights(p, args):
         weights = [float(x) for x in args.weights.split(',')]
     except ValueError:
         p.error('--weights must be comma-separated numbers')
-    if not all(math.isfinite(w) and w > 0 for w in weights):
-        p.error('--weights must be finite and greater than 0')
+    if not all(rank.weight_ok(w) for w in weights):
+        p.error('--weights must each be from %g to %g' % (rank.WEIGHT_MIN, rank.WEIGHT_MAX))
     if len(weights) != len(args.parts):
         p.error('--weights needs one number per part (%d)' % len(args.parts))
     return weights
@@ -106,8 +112,12 @@ def check_options(p, args):
         p.error('--method %s needs --passages for --lexical-unit passage' % args.method)
     if set(parts) & set(VECTOR_PARTS) and not args.query_vectors:
         p.error('--method %s needs --query-vectors' % args.method)
-    if args.method == 'rrf' and (args.depth < 1 or args.rrf_k < 0 or not math.isfinite(args.rrf_k)):
-        p.error('--depth must be at least 1 and --rrf-k at least 0')
+    if args.method == 'rrf' and args.depth < 1:
+        p.error('--depth must be at least 1')
+    if args.method == 'rrf' and not rank.k_ok(args.rrf_k):
+        p.error('--rrf-k must be from 0 to %g' % rank.K_MAX)
+    if (args.also_store or args.also_pages) and not args.common_pool:
+        p.error('--also-store and --also-pages need --common-pool')
 
 
 def load_pool(path):
@@ -138,6 +148,79 @@ def load_stores(args):
     return stores
 
 
+def store_info(meta):
+    return {'count': meta['count'], 'source_sha256': meta['source_sha256'],
+            'data_sha256': meta.get('data_sha256'), 'extra': meta.get('extra', {})}
+
+
+def page_of(sid):
+    page, _, i = sid.rpartition('#')
+    if not page or not i.isdigit():
+        raise ValueError('bad passage id %r' % sid)
+    return page
+
+
+def load_docs(args):
+    """The lexical documents, loaded once: (doc id, text) pairs, or None when no part is lexical."""
+    if 'lexical' not in parts_of(args):
+        return None
+    if args.lexical_unit == 'page':
+        return lexical.load_page_docs(args.pages)
+    return lexical.load_passage_docs(args.passages)
+
+
+def source_ids(args, stores, docs):
+    """Page ids of each loaded source of the run (the query store is not a source)."""
+    out = []
+    if 'page' in stores:
+        out.append(set(stores['page'][0]['ids']))
+    if 'passage' in stores:
+        out.append(set(stores['passage'].pages))
+    if docs is not None:
+        out.append({page_of(d) if args.lexical_unit == 'passage' else d for d, _ in docs})
+    return out
+
+
+def also_ids(args):
+    """Page ids of each --also-store / --also-pages source, and the stores' info."""
+    out, info = [], {}
+    for n, prefix in enumerate(args.also_store, 1):
+        meta, _ = vectors.load_store(prefix)
+        kind = meta.get('extra', {}).get('kind')
+        if kind == 'queries':
+            raise SystemExit('--also-store %d is a query store, not a page or passage store' % n)
+        out.append({page_of(i) for i in meta['ids']} if kind == 'passages' else set(meta['ids']))
+        info['also-%d' % n] = store_info(meta)
+    for path in args.also_pages:
+        out.append({p.id for p in pages.load_pages(path)})
+    return out, info
+
+
+def candidate_ids(args, sources, also, pool):
+    """Union of the run's sources, or with --common-pool the ids in all of them and in every --also-*;
+    then intersected with --pool."""
+    found = set.intersection(*sources, *also) if args.common_pool else set().union(*sources)
+    return found & pool if pool is not None else found
+
+
+def passage_counts(args, stores, docs):
+    if 'passage' in stores:
+        return collections.Counter(stores['passage'].pages)
+    if docs is not None and args.lexical_unit == 'passage':
+        return collections.Counter(page_of(d) for d, _ in docs)
+    return None
+
+
+def sha256_text(text):
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()
+
+
+def judgments_sha256(queries):
+    rows = sorted(([str(q['id']), sorted({str(r) for r in q['relevant']}),
+                    sorted({str(r) for r in q['irrelevant']})] for q in queries), key=lambda r: r[0])
+    return sha256_text(json.dumps(rows, separators=(',', ':')))
+
+
 def page_part(store):
     return lambda q, vec: (rank.page_scores(vec, store), None)
 
@@ -149,11 +232,10 @@ def passage_part(store, agg):
     return part
 
 
-def lexical_part(args):
+def lexical_part(args, docs):
+    index = lexical.Bm25(docs)
     if args.lexical_unit == 'page':
-        index = lexical.Bm25(lexical.load_page_docs(args.pages))
         return lambda q, vec: (index.scores(q['query']), None)
-    index = lexical.Bm25(lexical.load_passage_docs(args.passages))
 
     def part(q, vec):
         best = lexical.page_scores_from_passages(index.scores(q['query']))
@@ -184,7 +266,7 @@ def rrf_part(parts, args, pool):
     return part
 
 
-def build_scorer(args, stores, pool):
+def build_scorer(args, stores, pool, docs):
     """One function per run: (query, vector) -> (scores by page id, best passage by page id or None)."""
     parts = {}
     if 'page' in parts_of(args):
@@ -192,7 +274,7 @@ def build_scorer(args, stores, pool):
     if 'passage' in parts_of(args):
         parts['passage'] = passage_part(rank.prepare_passages(stores['passage']), args.agg)
     if 'lexical' in parts_of(args):
-        parts['lexical'] = lexical_part(args)
+        parts['lexical'] = lexical_part(args, docs)
     if args.method == 'blend':
         return blend_part(parts['page'], parts['passage'], args.alpha)
     if args.method == 'rrf':
@@ -200,11 +282,13 @@ def build_scorer(args, stores, pool):
     return parts[args.method]
 
 
-def run_one(q, vec, cap, scorer, pool):
+def run_one(q, vec, cap, scorer, cands, counts=None):
+    """Rank one query over the candidate page ids (a set) and score it."""
     t = time.perf_counter()
     scores, best = scorer(q, vec)
-    top = rank.ranked(scores, pool, cap)
+    top = rank.ranked(scores, cands, cap)
     ms = round((time.perf_counter() - t) * 1000, 1)
+    complete = len(top) == sum(1 for pid in scores if pid in cands)
     ids = [pid for pid, _ in top]
     ranks = {r: (ids.index(r) + 1 if r in ids else None) for r in q['relevant']}
     rec = {'id': q['id'], 'mode': q['mode'], 'category': q['category'], 'returned': ids,
@@ -213,21 +297,31 @@ def run_one(q, vec, cap, scorer, pool):
     rec['relevant_ranks'] = ranks
     rec['scores'] = [round(s, 4) for _, s in top]
     relevant = set(q['relevant'])
-    if relevant:
+    if relevant and (cap >= RECALL_DEPTH or complete):  # a smaller cap would cut recall at 100
         rec['recall_at_100'] = len(relevant & set(ids[:RECALL_DEPTH])) / len(relevant)
     found = [r for r in ranks.values() if r is not None]
     rec['first_relevant_rank'] = min(found) if found else None
+    rec['relevant_not_candidates'] = len(relevant - cands)
     if best is not None:
         rec['best_passages'] = [best.get(pid) for pid in ids]
+    if counts is not None:
+        rec['passage_counts'] = [counts[pid] for pid in ids]
     return rec
+
+
+def check_finite_scores(records):
+    for r in records:
+        if not all(math.isfinite(s) for s in r['scores']):
+            raise SystemExit('query %s has a non-finite score; nothing written' % r['id'])
 
 
 def extra_aggregate(records):
     def agg(rs):
-        recalls = [r['recall_at_100'] for r in rs if 'recall_at_100' in r]
-        judged = [r for r in rs if 'recall_at_100' in r]
-        return {'queries': len(rs),
+        judged = [r for r in rs if r['relevant_ranks']]
+        recalls = [r['recall_at_100'] for r in judged if 'recall_at_100' in r]
+        return {'queries': len(rs), 'judged': len(judged),
                 'recall_at_100': round(sum(recalls) / len(recalls), 4) if recalls else None,
+                'recall_at_100_queries': len(recalls),
                 'first_relevant_le_10': sum(1 for r in judged if (r['first_relevant_rank'] or 11) <= 10),
                 'first_relevant_none': sum(1 for r in judged if r['first_relevant_rank'] is None)}
     cats = sorted({r['category'] for r in records})
@@ -247,7 +341,7 @@ def image_tag(args):
     return tag
 
 
-def offline_block(args, pool, info, extra, query_prefix=None):
+def offline_block(args, pool, info, extra, query_prefix=None, identity=None):
     parts = parts_of(args)
     return {'method': args.method,
             'agg': args.agg if 'passage' in parts else None,
@@ -256,12 +350,13 @@ def offline_block(args, pool, info, extra, query_prefix=None):
             'weights': args.weights, 'depth': args.depth if args.method == 'rrf' else None,
             'lexical_unit': args.lexical_unit if 'lexical' in parts else None,
             'pool_size': len(pool) if pool is not None else None,
-            'stores': info, 'query_prefix': query_prefix, 'extra_aggregate': extra}
+            'common_pool': args.common_pool,
+            'stores': info, 'query_prefix': query_prefix, **(identity or {}), 'extra_aggregate': extra}
 
 
 def write_result(out_dir, name, result):
     path = os.path.join(out_dir, name)
-    export_pages.refuse_in_git_worktree(path)
+    export_pages.refuse_unsafe_outputs([path])
     os.makedirs(out_dir, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=out_dir, prefix='.run-', suffix='.tmp')
     try:
@@ -295,10 +390,17 @@ def effective_cap(q, default):
     return cap
 
 
-def check_query_store(qmeta, queries_path, queries):
+def load_related(path):
+    """Related queries and the file's sha256; the harness reads the file itself, so hash it before and after."""
+    before = vectors.sha256_file(path)
+    queries = [q for q in ev.load_queries(path) if q['mode'] == 'related']
+    if vectors.sha256_file(path) != before:
+        raise SystemExit('the --queries file changed while it was read; run again')
+    return queries, before
+
+
+def check_query_store(qmeta, sha, queries):
     """The query vectors must come from this queries file and cover every related query."""
-    with open(queries_path, 'rb') as f:
-        sha = hashlib.sha256(f.read()).hexdigest()
     if qmeta.get('source_sha256') != sha:
         raise SystemExit('the query store was not made from this --queries file; re-embed the queries')
     have = set(qmeta['ids'])
@@ -307,23 +409,37 @@ def check_query_store(qmeta, queries_path, queries):
         raise SystemExit('query %s has no vector in the query store; re-embed the queries' % missing[0])
 
 
+def identity(queries_sha, queries, cands):
+    return {'queries_sha256': queries_sha, 'judgments_sha256': judgments_sha256(queries),
+            'candidate_count': len(cands), 'candidates_sha256': sha256_text('\n'.join(sorted(cands))),
+            'missing_relevant': sum(len(set(q['relevant']) - cands) for q in queries)}
+
+
 def main(argv=None):
     args = parse_args(argv)
-    queries = [q for q in ev.load_queries(args.queries) if q['mode'] == 'related']
+    queries, queries_sha = load_related(args.queries)
     stores = load_stores(args)
     qmeta, qdata = stores['query'] if stores else (None, None)
     qrow = {qid: i for i, qid in enumerate(qmeta['ids'])} if qmeta else {}
     if qmeta:
-        check_query_store(qmeta, args.queries, queries)
+        check_query_store(qmeta, queries_sha, queries)
     caps = {q['id']: effective_cap(q, args.cap) for q in queries}
-    info = {n: {'count': m['count'], 'source_sha256': m['source_sha256']} for n, (m, _) in stores.items()}
+    info = {n: store_info(m) for n, (m, _) in stores.items()}
+    if 'passage' in stores:
+        stores['passage'] = rank.prepare_passages(stores['passage'])
+    docs = load_docs(args)
+    also, also_info = also_ids(args)
+    info.update(also_info)
     pool = load_pool(args.pool) if args.pool else None
-    scorer = build_scorer(args, stores, pool)
+    cands = candidate_ids(args, source_ids(args, stores, docs), also, pool)
+    scorer = build_scorer(args, stores, cands, docs)
+    counts = passage_counts(args, stores, docs)
     records = []
     for q in queries:
         i = qrow.get(q['id'])
         vec = qdata[i * qmeta['dim']:(i + 1) * qmeta['dim']] if qmeta else None
-        records.append(run_one(q, vec, caps[q['id']], scorer, pool))
+        records.append(run_one(q, vec, caps[q['id']], scorer, cands, counts))
+    check_finite_scores(records)
     now = datetime.datetime.now().astimezone()
     extra = extra_aggregate(records)
     model = qmeta['model_id'] if qmeta else None
@@ -331,7 +447,8 @@ def main(argv=None):
               'server': {'image_tag': image_tag(args), 'version': None, 'embedding_model': model},
               'cap': args.cap, 'queries': records, 'aggregate': ev.aggregate(records),
               'latency': ev.latency_summary(records),
-              'offline': offline_block(args, pool, info, extra, (qmeta or {}).get('extra', {}).get('prefix'))}
+              'offline': offline_block(args, pool, info, extra, (qmeta or {}).get('extra', {}).get('prefix'),
+                                       identity(queries_sha, queries, cands))}
     name = now.strftime('run-%Y%m%d-%H%M%S') + '-' + args.label + '.json'
     path = write_result(args.out_dir, name, result)
     print(head_text(result))

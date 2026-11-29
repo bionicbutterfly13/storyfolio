@@ -8,6 +8,16 @@ import heapq
 import math
 
 AGGS = {'max': 1, 'top2': 2, 'top3': 3}
+WEIGHT_MIN, WEIGHT_MAX = 1e-6, 1e6
+K_MAX = 1e6
+
+
+def weight_ok(w):
+    return isinstance(w, (int, float)) and WEIGHT_MIN <= w <= WEIGHT_MAX  # also false for nan
+
+
+def k_ok(k):
+    return isinstance(k, (int, float)) and 0 <= k <= K_MAX
 
 
 def dot(a, b):
@@ -90,10 +100,10 @@ def rrf(rankings, k=60, weights=None):
     weights = [1.0] * len(rankings) if weights is None else weights
     if len(weights) != len(rankings):
         raise ValueError('need one weight per ranking')
-    if not all(math.isfinite(w) and w > 0 for w in weights):
-        raise ValueError('weights must be finite and greater than 0')
-    if not (math.isfinite(k) and k >= 0):
-        raise ValueError('k must be finite and at least 0')
+    if not all(weight_ok(w) for w in weights):
+        raise ValueError('weights must be from %g to %g' % (WEIGHT_MIN, WEIGHT_MAX))
+    if not k_ok(k):
+        raise ValueError('k must be from 0 to %g' % K_MAX)
     out = {}
     for ids, weight in zip(rankings, weights):
         for rank_, pid in enumerate(ids, 1):

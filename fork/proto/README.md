@@ -30,6 +30,10 @@ Embed passages and the eval's related queries with the local embedding server (r
     python3 embed_texts.py --kind queries --input <queries.json> --out <data dir>/queries-raw
     python3 embed_texts.py --kind passages --input <data dir>/passages-25-40.jsonl --out <data dir>/passages-25-40
 
+One run per `--out` at a time: a run holds an exclusive lock on `<prefix>.lock` and stops with an error if
+another run holds it. The lock file itself stays in place between runs (harmless).
+Every command refuses an output path that is a symbolic link or resolves inside a git work tree.
+
 Baseline, the stored one-vector-per-page embeddings (read-only SELECT):
 
     python3 export_page_vectors.py --out <data dir>/page-vectors
@@ -58,10 +62,31 @@ to every part before fusion, and `--depth` is how many top results of each part 
         --passage-store <data dir>/passages-25-40 --pages <data dir>/pages.jsonl \
         [--rrf-k 60] [--weights 1,1,1] [--depth 200] --out-dir <runs dir> --label rrf-all
 
-Stores carry a `data_sha256` of their `.f32` and `load_store` refuses a store without it or with a
-mismatch (an interrupted publish). To seal a store made before this check, once:
+Same candidates for two methods: `--common-pool` limits candidates to page ids present in every source of
+the run and in every `--also-store <prefix>` / `--also-pages <pages.jsonl>` (repeatable); it combines with
+`--pool` by intersection. The result's `offline` block records `candidates_sha256`, `judgments_sha256`,
+`queries_sha256` and each store's `data_sha256`, so two runs can be checked for parity:
 
-    python3 vectors.py seal <data dir>/passages-25-40
+    python3 run_offline.py ... --method page --page-store <data dir>/page-vectors \
+        --common-pool --also-store <data dir>/passages-25-40 --label page-common
+    python3 run_offline.py ... --method passage --passage-store <data dir>/passages-25-40 \
+        --common-pool --also-store <data dir>/page-vectors --label passage-common
+
+`recall_at_100` is only recorded for a query whose cap is at least 100 or whose ranking was not cut.
+
+Paired comparison of two run files (`run_offline.py` or the harness's `run`; related queries only).
+It first checks the query ids, caps, judgments and candidates, and stops on a mismatch unless
+`--allow-mismatch`; then per-metric means, B better/same/worse counts, a 95% bootstrap interval and a sign
+test, first relevant ranks for known-item, late-page and multi-entry queries, and `novel_at_10` (pages in one
+run's top 10 that the other never returned; unjudged pages count as not relevant):
+
+    python3 compare_runs.py <runs dir>/<run A>.json <runs dir>/<run B>.json [--allow-mismatch]
+
+Stores carry a `data_sha256` of their `.f32`; `load_store` refuses a store without it, with a mismatch
+(rebuild it), with non-finite values, or with rows that are not unit length. `seal` is only for a legacy store
+made before checksums (no `data_sha256`); it refuses a store that already has one:
+
+    python3 vectors.py seal <data dir>/<legacy store>
 
 `run_offline.py` also refuses a query store whose `source_sha256` is not the `--queries` file's, or that
 lacks a related query: re-embed the queries.

@@ -4,15 +4,14 @@
 Standard library only. Page text is private: this module returns ids and scores only.
 """
 import collections
+import itertools
 import json
 import math
-import re
 import unicodedata
 
 import pages
 
 BARRIER = '\x02'
-_TOKEN = re.compile(r'[^\W_]+')
 
 STOPWORDS = frozenset((
     'a about above after again all also am an and any are as at be because been before being below '
@@ -25,10 +24,17 @@ STOPWORDS = frozenset((
 ).split())
 
 
+def word_char(c):
+    """Letters, digits and marks (vowel signs in scripts such as Devanagari stay inside the word)."""
+    return unicodedata.category(c)[0] in 'LNM'
+
+
 def tokenize(text):
+    """casefold, NFKD, drop the Latin combining diacritics U+0300-U+036F, then runs of word characters."""
     text = unicodedata.normalize('NFKD', text.replace(BARRIER, ' ').casefold())
-    text = ''.join(c for c in text if not unicodedata.combining(c))
-    return [t for t in _TOKEN.findall(text) if len(t) > 1 or not t.isascii()]
+    text = ''.join(c for c in text if not '\u0300' <= c <= '\u036f')
+    tokens = [''.join(g) for keep, g in itertools.groupby(text, word_char) if keep]
+    return [t for t in tokens if len(t) > 1 or not t.isascii()]
 
 
 class Bm25:
