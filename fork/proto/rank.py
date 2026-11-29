@@ -62,6 +62,8 @@ def passage_page_scores(query_vec, passage_store, agg='max'):
 
 
 def blend(passage_scores, page_scores, alpha):
+    if not (isinstance(alpha, (int, float)) and 0 <= alpha <= 1):  # also false for nan
+        raise ValueError('alpha must be a finite number from 0 to 1, got %r' % (alpha,))
     out = {}
     for pid in passage_scores.keys() | page_scores.keys():
         p = passage_scores.get(pid)
@@ -88,6 +90,10 @@ def rrf(rankings, k=60, weights=None):
     weights = [1.0] * len(rankings) if weights is None else weights
     if len(weights) != len(rankings):
         raise ValueError('need one weight per ranking')
+    if not all(math.isfinite(w) and w > 0 for w in weights):
+        raise ValueError('weights must be finite and greater than 0')
+    if not (math.isfinite(k) and k >= 0):
+        raise ValueError('k must be finite and at least 0')
     out = {}
     for ids, weight in zip(rankings, weights):
         for rank_, pid in enumerate(ids, 1):

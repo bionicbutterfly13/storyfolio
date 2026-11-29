@@ -41,7 +41,7 @@ def split_all(pages, config):
 
 
 def report(pages, rows, per_page, config):
-    lengths = sorted(len(r['text'].split()) for r in rows) if rows else [0]
+    lengths = sorted(len(words_of(r['text'])) for r in rows) if rows else [0]
     return [
         ('pages', len(pages)),
         ('passages', len(rows)),

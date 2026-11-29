@@ -1,6 +1,7 @@
 import contextlib
 import hashlib
 import io
+import builtins
 import json
 import os
 import stat
@@ -81,6 +82,12 @@ class Tei(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self.run_with([done([], body)], sleep=lambda s: None, retries=1)
 
+    def test_float32_overflow_is_invalid_and_retried(self):
+        for bad in ('[[1e300, 1.0], [1.0, 1.0]]', '[[1.0, 1' + '0' * 400 + '], [1.0, 1.0]]'):
+            sleeps = []
+            calls, out = self.run_with([done([], bad), self.ok()], sleep=sleeps.append)
+            self.assertEqual((len(calls), sleeps, len(out)), (2, [2], 2))
+
     def test_retry_then_success(self):
         sleeps = []
         calls, out = self.run_with([done([], SECRET, 22), self.ok()], sleep=sleeps.append)
@@ -116,6 +123,56 @@ class Store(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(os.stat(self.prefix + ext).st_mode), 0o600)
         with open(self.prefix + '.f32', 'rb') as f:
             self.assertEqual(f.read(4), b'\xcd\xcc\xcc=')  # 0.1f little-endian
+
+    def test_meta_records_data_sha256(self):
+        vectors.write_store(self.prefix, ['a'], [[1.0, 2.0]], 'm', 's')
+        with open(self.prefix + '.json') as f:
+            self.assertEqual(json.load(f)['data_sha256'], vectors.sha256_file(self.prefix + '.f32'))
+
+    def test_unsealed_or_mismatched_store_is_rejected(self):
+        vectors.write_store(self.prefix, ['a'], [[1.0, 2.0]], 'm', 's')
+        with open(self.prefix + '.json') as f:
+            meta = json.load(f)
+        del meta['data_sha256']
+        with open(self.prefix + '.json', 'w') as f:
+            json.dump(meta, f)
+        with self.assertRaises(ValueError) as cm:
+            vectors.load_store(self.prefix)
+        self.assertIn('vectors.py seal', str(cm.exception))
+        vectors.write_store(self.prefix, ['a'], [[1.0, 2.0]], 'm', 's')
+        with open(self.prefix + '.f32', 'wb') as f:  # same size, other bytes
+            f.write(vectors.to_le_bytes(vectors.pack([[3.0, 4.0]])))
+        with self.assertRaises(ValueError) as cm:
+            vectors.load_store(self.prefix)
+        self.assertIn('inconsistent', str(cm.exception))
+
+    def test_seal_cli(self):
+        vectors.write_store(self.prefix, ['a', 'b'], [[1.0, 2.0], [3.0, 4.0]], 'm', 's')
+        with open(self.prefix + '.json') as f:
+            meta = json.load(f)
+        del meta['data_sha256']
+        with open(self.prefix + '.json', 'w') as f:
+            json.dump(meta, f)
+        with contextlib.redirect_stdout(io.StringIO()):
+            vectors.main(['vectors.py', 'seal', self.prefix])
+        loaded, _ = vectors.load_store(self.prefix)
+        self.assertEqual(loaded['ids'], ['a', 'b'])
+        self.assertEqual(stat.S_IMODE(os.stat(self.prefix + '.json').st_mode), 0o600)
+        with open(self.prefix + '.f32', 'ab') as f:
+            f.write(b'\0')
+        with self.assertRaises(SystemExit) as cm:
+            vectors.main(['vectors.py', 'seal', self.prefix])
+        self.assertIn('size', str(cm.exception))
+        with self.assertRaises(SystemExit):
+            vectors.main(['vectors.py', 'bogus', self.prefix])
+
+    def test_non_finite_float32_rejected(self):
+        for bad in (1e300, 10 ** 400, float('inf'), float('nan'), True):
+            with self.assertRaises(ValueError):
+                vectors.pack([[1.0, bad]])
+        with self.assertRaises(ValueError):
+            vectors.write_store(self.prefix, ['a'], [[1.0, 1e300]], 'm', 's')
+        self.assertFalse(os.path.exists(self.prefix + '.f32'))
 
     def test_size_mismatch(self):
         vectors.write_store(self.prefix, ['a'], [[1.0, 2.0]], 'm', 's')
@@ -187,6 +244,65 @@ class Embed(unittest.TestCase):
                          list(vectors.pack([vec('PFX: %s text 0 ' % SECRET)])))
         self.assertFalse(os.path.exists(self.out + '.f32.part'))
         self.assertFalse(os.path.exists(self.out + '.part.json'))
+
+    def test_store_is_sealed_with_data_sha256(self):
+        self.passages(3)
+        self.go(FakeTei())
+        meta, _ = vectors.load_store(self.out)
+        self.assertEqual(meta['data_sha256'], vectors.sha256_file(self.out + '.f32'))
+
+    def test_crash_between_publishing_data_and_meta_is_detected(self):
+        self.passages(3)
+        self.go(FakeTei())
+        self.passages(3, tag='changed')  # same shape, new vectors
+        real = os.replace
+
+        def crash_on_data(src, dst):
+            if dst == self.out + '.f32':
+                raise RuntimeError('crash')
+            return real(src, dst)
+        with mock.patch.object(et.os, 'replace', crash_on_data):
+            with self.assertRaises(SystemExit):
+                self.go(FakeTei())
+        with self.assertRaises(ValueError):  # new meta, old vectors
+            vectors.load_store(self.out)
+        fake = FakeTei()
+        self.go(fake)  # a rerun publishes the finished part file without embedding again
+        self.assertEqual(fake.sent, [])
+        meta, _ = vectors.load_store(self.out)
+        self.assertEqual(meta['count'], 3)
+        self.assertEqual(meta['data_sha256'], vectors.sha256_file(self.out + '.f32'))
+
+    def test_input_is_read_once(self):
+        self.passages(3)
+        opened = []
+        real = builtins.open
+
+        def counting(path, *a, **kw):
+            if path == self.input:
+                opened.append(path)
+            return real(path, *a, **kw)
+        with mock.patch('builtins.open', counting):
+            self.go(FakeTei())
+        self.assertEqual(len(opened), 1)
+
+    def test_input_with_unicode_separators_and_carriage_returns(self):
+        rec = {'page_id': 'p', 'i': 0, 'text': 'x\u2028y\u0085z'}
+        ids, texts = et.parse_passages((json.dumps(rec, ensure_ascii=False) + '\r\n').encode())
+        self.assertEqual((ids, texts), (['p#0'], ['x\u2028y\u0085z']))
+        two = (json.dumps(rec) + '\r' + json.dumps(rec) + '\n').encode()
+        with self.assertRaises(ValueError):
+            et.parse_passages(two)
+
+    def test_symlinked_part_file_is_refused(self):
+        self.passages(3)
+        target = os.path.join(self.tmp.name, 'target')
+        open(target, 'w').close()
+        os.symlink(target, self.out + '.f32.part')
+        with self.assertRaises(SystemExit) as cm:
+            self.go(FakeTei())
+        self.assertIn('symbolic link', str(cm.exception))
+        self.assertEqual(os.path.getsize(target), 0)
 
     def test_queries_mode_filter(self):
         with open(self.input, 'w') as f:
@@ -280,8 +396,19 @@ class ExportPageVectors(unittest.TestCase):
         self.assertEqual(ids, ['a', 'b'])
         self.assertEqual(rows[0], [1.0, 2.5, -3.0])
 
+    def test_unicode_separators_do_not_split_rows(self):
+        ids, rows = epv.parse_rows('a\u2028b|[1,2]\r\nc\u0085d|[3,4]\n')
+        self.assertEqual(ids, ['a\u2028b', 'c\u0085d'])
+
+    def test_psql_failure_never_shows_stderr(self):
+        res = subprocess.CompletedProcess([], 2, stdout='', stderr='secret-words')
+        with mock.patch('subprocess.run', return_value=res), self.assertRaises(SystemExit) as cm:
+            epv.psql('c', 'd', 'u', 'select 1')
+        self.assertNotIn('secret', str(cm.exception))
+        self.assertIn('12 bytes', str(cm.exception))
+
     def test_dimension_mismatch_and_bad_values(self):
-        for text in ('a|[1,2]\nb|[1,2,3]\n', 'a|[1,nan]\n', 'a|[1,x]\n', 'a [1]\n', ''):
+        for text in ('a|[1,2]\nb|[1,2,3]\n', 'a|[1,nan]\n', 'a|[1,x]\n', 'a [1]\n', '', 'a|[1,1e300]\n'):
             with self.assertRaises(ValueError):
                 epv.parse_rows(text)
 

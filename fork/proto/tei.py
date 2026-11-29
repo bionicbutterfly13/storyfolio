@@ -4,9 +4,10 @@
 Standard library only. Texts are private: errors carry counts and exit codes, never text.
 """
 import json
-import math
 import subprocess
 import time
+
+import vectors
 
 CONTAINER = 'text-embeddings'
 PORT = 80
@@ -38,7 +39,7 @@ def info(container=CONTAINER, port=PORT):
 
 
 def _valid(obj, n):
-    """Return the vectors if obj is n same-length, non-empty, finite float lists; else None."""
+    """Return the vectors if obj is n same-length, non-empty lists of finite float32 values; else None."""
     if not isinstance(obj, list) or len(obj) != n:
         return None
     dim = None
@@ -49,9 +50,8 @@ def _valid(obj, n):
             dim = len(v)
         if len(v) != dim:
             return None
-        for x in v:
-            if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x):
-                return None
+        if not all(vectors.f32_finite(x) for x in v):
+            return None
     return obj
 
 

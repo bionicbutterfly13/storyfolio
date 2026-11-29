@@ -12,7 +12,7 @@ import unicodedata
 import pages
 
 BARRIER = '\x02'
-_TOKEN = re.compile('[a-z0-9]+')
+_TOKEN = re.compile(r'[^\W_]+')
 
 STOPWORDS = frozenset((
     'a about above after again all also am an and any are as at be because been before being below '
@@ -26,9 +26,9 @@ STOPWORDS = frozenset((
 
 
 def tokenize(text):
-    text = unicodedata.normalize('NFKD', text.replace(BARRIER, ' ').lower())
+    text = unicodedata.normalize('NFKD', text.replace(BARRIER, ' ').casefold())
     text = ''.join(c for c in text if not unicodedata.combining(c))
-    return [t for t in _TOKEN.findall(text) if len(t) > 1]
+    return [t for t in _TOKEN.findall(text) if len(t) > 1 or not t.isascii()]
 
 
 class Bm25:
@@ -79,7 +79,7 @@ def load_page_docs(pages_path):
 
 def load_passage_docs(passages_path):
     docs = []
-    with open(passages_path, encoding='utf-8') as f:
+    with open(passages_path, encoding='utf-8', newline='\n') as f:
         for n, line in enumerate(f, 1):
             if not line.strip():
                 continue

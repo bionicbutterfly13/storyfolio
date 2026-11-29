@@ -35,7 +35,9 @@ Baseline, the stored one-vector-per-page embeddings (read-only SELECT):
     python3 export_page_vectors.py --out <data dir>/page-vectors
 
 Rank offline and score with the eval harness (`fork/eval`); the output is a run file its `compare` reads.
-`--method page` on the stored page vectors reproduces the live related search exactly:
+`--method page` ranks the stored page vectors the way the live related search does (`compare_runs.py
+--expect-identical` compares two runs' ordered lists); it applies no per-user scope, visibility or per-query
+option filters:
 
     python3 run_offline.py --queries <queries.json> --query-vectors <data dir>/queries-raw \
         --method page --page-store <data dir>/page-vectors --out-dir <runs dir> --label offline-page
@@ -55,6 +57,14 @@ to every part before fusion, and `--depth` is how many top results of each part 
         --method rrf --parts page,passage,lexical --page-store <data dir>/page-vectors \
         --passage-store <data dir>/passages-25-40 --pages <data dir>/pages.jsonl \
         [--rrf-k 60] [--weights 1,1,1] [--depth 200] --out-dir <runs dir> --label rrf-all
+
+Stores carry a `data_sha256` of their `.f32` and `load_store` refuses a store without it or with a
+mismatch (an interrupted publish). To seal a store made before this check, once:
+
+    python3 vectors.py seal <data dir>/passages-25-40
+
+`run_offline.py` also refuses a query store whose `source_sha256` is not the `--queries` file's, or that
+lacks a related query: re-embed the queries.
 
 Tests (synthetic text only):
 

@@ -26,7 +26,7 @@ KEYS = ('id', 'date', 'visibility', 'text', 'clean')
 
 # ---------- guards ----------
 def inside_git_worktree(path):
-    p = os.path.abspath(path)
+    p = os.path.realpath(path)  # resolves symlinks, also in the existing part of a new path
     d = p if os.path.isdir(p) else os.path.dirname(p)
     while True:
         if os.path.exists(os.path.join(d, '.git')):
@@ -50,15 +50,19 @@ def run_query(container, db, user):
     except OSError as e:
         raise SystemExit('could not run docker: %s' % e)
     if r.returncode != 0:
-        # stderr from psql carries no page text; still cap it.
-        raise SystemExit('psql failed (exit %d): %s' % (r.returncode, (r.stderr or '').strip()[:300]))
+        raise SystemExit('psql failed (exit %d, %d bytes of stderr not shown)' % (r.returncode, len(r.stderr or '')))
     return r.stdout
+
+
+def split_lines(text):
+    """Lines split on '\\n' only (a trailing '\\r' is dropped), never on U+2028 or U+0085."""
+    return [line[:-1] if line.endswith('\r') else line for line in text.split('\n')]
 
 
 def parse_rows(stdout):
     """Return (validated JSONL lines, total word count). Never echoes line contents."""
     lines, words = [], 0
-    for n, line in enumerate(stdout.splitlines(), 1):
+    for n, line in enumerate(split_lines(stdout), 1):
         if not line.strip():
             continue
         try:

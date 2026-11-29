@@ -6,7 +6,9 @@ Query and page text are private: this prints ids, ranks, counts and scores only.
 """
 import argparse
 import datetime
+import hashlib
 import json
+import math
 import os
 import sys
 import tempfile
@@ -15,6 +17,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'eval'))
 
+import export_pages  # noqa: E402
 import search_eval as ev  # noqa: E402
 import lexical  # noqa: E402
 import rank  # noqa: E402
@@ -74,6 +77,8 @@ def parse_weights(p, args):
         weights = [float(x) for x in args.weights.split(',')]
     except ValueError:
         p.error('--weights must be comma-separated numbers')
+    if not all(math.isfinite(w) and w > 0 for w in weights):
+        p.error('--weights must be finite and greater than 0')
     if len(weights) != len(args.parts):
         p.error('--weights needs one number per part (%d)' % len(args.parts))
     return weights
@@ -86,6 +91,10 @@ def parts_of(args):
 
 
 def check_options(p, args):
+    if args.cap < 1:
+        p.error('--cap must be at least 1')
+    if not (math.isfinite(args.alpha) and 0 <= args.alpha <= 1):
+        p.error('--alpha must be a finite number from 0 to 1')
     parts = parts_of(args)
     if 'page' in parts and not args.page_store:
         p.error('--method %s needs --page-store' % args.method)
@@ -97,13 +106,13 @@ def check_options(p, args):
         p.error('--method %s needs --passages for --lexical-unit passage' % args.method)
     if set(parts) & set(VECTOR_PARTS) and not args.query_vectors:
         p.error('--method %s needs --query-vectors' % args.method)
-    if args.method == 'rrf' and (args.depth < 1 or args.rrf_k < 0):
+    if args.method == 'rrf' and (args.depth < 1 or args.rrf_k < 0 or not math.isfinite(args.rrf_k)):
         p.error('--depth must be at least 1 and --rrf-k at least 0')
 
 
 def load_pool(path):
     pool = set()
-    with open(path, encoding='utf-8') as f:
+    with open(path, encoding='utf-8', newline='\n') as f:
         for n, line in enumerate(f, 1):
             if not line.strip():
                 continue
@@ -199,12 +208,13 @@ def run_one(q, vec, cap, scorer, pool):
     ids = [pid for pid, _ in top]
     ranks = {r: (ids.index(r) + 1 if r in ids else None) for r in q['relevant']}
     rec = {'id': q['id'], 'mode': q['mode'], 'category': q['category'], 'returned': ids,
-           'cold_ms': ms, 'warm_ms': ms, 'capped': len(ids) >= cap}
+           'cold_ms': ms, 'warm_ms': ms, 'capped': len(ids) >= cap, 'cap': cap}
     rec.update(ev.compute_metrics(q, ids))
     rec['relevant_ranks'] = ranks
     rec['scores'] = [round(s, 4) for _, s in top]
-    if q['relevant']:
-        rec['recall_at_100'] = len(set(q['relevant']) & set(ids[:RECALL_DEPTH])) / len(q['relevant'])
+    relevant = set(q['relevant'])
+    if relevant:
+        rec['recall_at_100'] = len(relevant & set(ids[:RECALL_DEPTH])) / len(relevant)
     found = [r for r in ranks.values() if r is not None]
     rec['first_relevant_rank'] = min(found) if found else None
     if best is not None:
@@ -237,7 +247,7 @@ def image_tag(args):
     return tag
 
 
-def offline_block(args, pool, info, extra):
+def offline_block(args, pool, info, extra, query_prefix=None):
     parts = parts_of(args)
     return {'method': args.method,
             'agg': args.agg if 'passage' in parts else None,
@@ -246,12 +256,12 @@ def offline_block(args, pool, info, extra):
             'weights': args.weights, 'depth': args.depth if args.method == 'rrf' else None,
             'lexical_unit': args.lexical_unit if 'lexical' in parts else None,
             'pool_size': len(pool) if pool is not None else None,
-            'stores': info, 'extra_aggregate': extra}
+            'stores': info, 'query_prefix': query_prefix, 'extra_aggregate': extra}
 
 
 def write_result(out_dir, name, result):
     path = os.path.join(out_dir, name)
-    ev.refuse_in_git_worktree(path)
+    export_pages.refuse_in_git_worktree(path)
     os.makedirs(out_dir, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=out_dir, prefix='.run-', suffix='.tmp')
     try:
@@ -276,15 +286,36 @@ def head_text(result):
     return '\n'.join(lines)
 
 
+def effective_cap(q, default):
+    cap = q.get('cap')
+    if cap is None:
+        return default
+    if isinstance(cap, bool) or not isinstance(cap, int) or cap < 1:
+        raise SystemExit('query %s: cap must be an integer of at least 1' % q['id'])
+    return cap
+
+
+def check_query_store(qmeta, queries_path, queries):
+    """The query vectors must come from this queries file and cover every related query."""
+    with open(queries_path, 'rb') as f:
+        sha = hashlib.sha256(f.read()).hexdigest()
+    if qmeta.get('source_sha256') != sha:
+        raise SystemExit('the query store was not made from this --queries file; re-embed the queries')
+    have = set(qmeta['ids'])
+    missing = [q['id'] for q in queries if q['id'] not in have]
+    if missing:
+        raise SystemExit('query %s has no vector in the query store; re-embed the queries' % missing[0])
+
+
 def main(argv=None):
     args = parse_args(argv)
     queries = [q for q in ev.load_queries(args.queries) if q['mode'] == 'related']
     stores = load_stores(args)
     qmeta, qdata = stores['query'] if stores else (None, None)
     qrow = {qid: i for i, qid in enumerate(qmeta['ids'])} if qmeta else {}
-    for q in queries:
-        if qmeta and q['id'] not in qrow:
-            raise SystemExit('query %s has no vector in the query store' % q['id'])
+    if qmeta:
+        check_query_store(qmeta, args.queries, queries)
+    caps = {q['id']: effective_cap(q, args.cap) for q in queries}
     info = {n: {'count': m['count'], 'source_sha256': m['source_sha256']} for n, (m, _) in stores.items()}
     pool = load_pool(args.pool) if args.pool else None
     scorer = build_scorer(args, stores, pool)
@@ -292,7 +323,7 @@ def main(argv=None):
     for q in queries:
         i = qrow.get(q['id'])
         vec = qdata[i * qmeta['dim']:(i + 1) * qmeta['dim']] if qmeta else None
-        records.append(run_one(q, vec, q.get('cap') or args.cap, scorer, pool))
+        records.append(run_one(q, vec, caps[q['id']], scorer, pool))
     now = datetime.datetime.now().astimezone()
     extra = extra_aggregate(records)
     model = qmeta['model_id'] if qmeta else None
@@ -300,7 +331,7 @@ def main(argv=None):
               'server': {'image_tag': image_tag(args), 'version': None, 'embedding_model': model},
               'cap': args.cap, 'queries': records, 'aggregate': ev.aggregate(records),
               'latency': ev.latency_summary(records),
-              'offline': offline_block(args, pool, info, extra)}
+              'offline': offline_block(args, pool, info, extra, (qmeta or {}).get('extra', {}).get('prefix'))}
     name = now.strftime('run-%Y%m%d-%H%M%S') + '-' + args.label + '.json'
     path = write_result(args.out_dir, name, result)
     print(head_text(result))

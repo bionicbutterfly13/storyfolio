@@ -39,7 +39,7 @@ def parse_page(obj, where='record'):
 def load_pages(path):
     pages = []
     seen = set()
-    with open(path, encoding='utf-8') as f:
+    with open(path, encoding='utf-8', newline='\n') as f:
         for n, line in enumerate(f, 1):
             if not line.strip():
                 continue

@@ -24,6 +24,14 @@ class Tokenize(unittest.TestCase):
         self.assertEqual(lexical.tokenize('...  ,;! \n'), [])
         self.assertEqual(lexical.tokenize(''), [])
 
+    def test_non_latin_text_is_kept(self):
+        self.assertEqual(lexical.tokenize('日本語 日 本 Привет МИР'), ['日本語', '日', '本', 'привет', 'мир'])
+        self.assertEqual(lexical.tokenize('x 7 ab'), ['ab'])
+
+    def test_casefold_matches_sharp_s(self):
+        self.assertEqual(lexical.tokenize('Straße'), lexical.tokenize('STRASSE'))
+        self.assertEqual(lexical.tokenize('Straße'), ['strasse'])
+
     def test_stopwords(self):
         self.assertIn('the', lexical.STOPWORDS)
         self.assertIn('what', lexical.STOPWORDS)
@@ -119,6 +127,14 @@ class Loaders(unittest.TestCase):
         rows = [{'page_id': 'a#x', 'i': 0, 'text': 't0'}, '', {'page_id': 'a#x', 'i': 1, 'text': 't1'}]
         self.assertEqual(lexical.load_passage_docs(self.write('g.jsonl', rows)),
                          [('a#x#0', 't0'), ('a#x#1', 't1')])
+
+    def test_lone_carriage_return_is_not_a_line_break(self):
+        path = os.path.join(self.tmp.name, 'cr.jsonl')
+        row = json.dumps({'page_id': 'a', 'i': 0, 'text': 't'})
+        with open(path, 'w', newline='') as f:
+            f.write(row + '\r' + row + '\n')
+        with self.assertRaises(ValueError):
+            lexical.load_passage_docs(path)
 
     def test_passage_docs_bad_line(self):
         with self.assertRaises(ValueError) as cm:

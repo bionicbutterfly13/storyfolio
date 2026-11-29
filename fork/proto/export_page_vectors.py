@@ -6,10 +6,10 @@ Prints counts only; --out must be outside any git work tree.
 """
 import argparse
 import hashlib
-import math
 import subprocess
 
 import vectors
+import export_pages
 from export_pages import refuse_in_git_worktree
 
 SQL = """select ds."assetId" || '|' || ds.embedding::text
@@ -26,14 +26,14 @@ def psql(container, db, user, sql):
     except OSError as e:
         raise SystemExit('could not run docker: %s' % e)
     if r.returncode != 0:
-        raise SystemExit('psql failed (exit %d)' % r.returncode)
+        raise SystemExit('psql failed (exit %d, %d bytes of stderr not shown)' % (r.returncode, len(r.stderr or '')))
     return r.stdout
 
 
 def parse_rows(stdout):
     """Return (ids, rows). Errors name the line number only."""
     ids, rows, dim = [], [], None
-    for n, line in enumerate(stdout.splitlines(), 1):
+    for n, line in enumerate(export_pages.split_lines(stdout), 1):
         if not line.strip():
             continue
         asset_id, sep, vec = line.partition('|')
@@ -44,7 +44,7 @@ def parse_rows(stdout):
             values = [float(x) for x in vec[1:-1].split(',')]
         except ValueError:
             raise ValueError('line %d: non-numeric vector value' % n) from None
-        if not all(math.isfinite(x) for x in values):
+        if not all(vectors.f32_finite(x) for x in values):
             raise ValueError('line %d: non-finite vector value' % n)
         if dim is None:
             dim = len(values)

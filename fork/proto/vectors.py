@@ -6,16 +6,30 @@ Standard library only. Files are mode 600 and never written inside a git work tr
 import array
 import hashlib
 import json
+import math
 import os
+import struct
 import sys
 import tempfile
 
 from export_pages import refuse_in_git_worktree
 
 
+def f32_finite(x):
+    """True when x is a number whose float32 value is finite (rejects 1e300, huge ints, inf, nan)."""
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        return False
+    try:
+        return math.isfinite(struct.unpack('<f', struct.pack('<f', x))[0])
+    except (OverflowError, struct.error):
+        return False
+
+
 def pack(rows):
     data = array.array('f')
     for r in rows:
+        if not all(f32_finite(x) for x in r):
+            raise ValueError('vector value is not a finite float32')
         data.extend(r)
     return data
 
@@ -35,6 +49,10 @@ def from_le_bytes(raw):
     return data
 
 
+UNSEALED = ('store %s is unsealed or inconsistent (data_sha256 missing or not matching); '
+            'rebuild it, or run `python3 vectors.py seal <prefix>`')
+
+
 def write_atomic(path, raw):
     directory = os.path.dirname(os.path.abspath(path))
     fd, tmp = tempfile.mkstemp(dir=directory, prefix='.vec-', suffix='.tmp')
@@ -51,9 +69,12 @@ def write_atomic(path, raw):
         raise
 
 
-def make_meta(ids, dim, model_id, source_sha256, extra=None):
-    return {'count': len(ids), 'dim': dim, 'model_id': model_id, 'ids': list(ids),
+def make_meta(ids, dim, model_id, source_sha256, extra=None, data_sha256=None):
+    meta = {'count': len(ids), 'dim': dim, 'model_id': model_id, 'ids': list(ids),
             'source_sha256': source_sha256, 'extra': dict(extra or {})}
+    if data_sha256 is not None:
+        meta['data_sha256'] = data_sha256
+    return meta
 
 
 def write_meta(prefix, meta):
@@ -68,8 +89,9 @@ def write_store(prefix, ids, rows, model_id, source_sha256, extra=None):
     if dim == 0 or any(len(r) != dim for r in rows):
         raise ValueError('rows must all have the same non-zero dimension')
     os.makedirs(os.path.dirname(os.path.abspath(prefix)), exist_ok=True)
-    write_atomic(prefix + '.f32', to_le_bytes(pack(rows)))
-    write_meta(prefix, make_meta(ids, dim, model_id, source_sha256, extra))
+    raw = to_le_bytes(pack(rows))
+    write_atomic(prefix + '.f32', raw)
+    write_meta(prefix, make_meta(ids, dim, model_id, source_sha256, extra, hashlib.sha256(raw).hexdigest()))
 
 
 def load_store(prefix):
@@ -78,11 +100,13 @@ def load_store(prefix):
     count, dim = meta['count'], meta['dim']
     if len(meta['ids']) != count:
         raise ValueError('meta ids length does not match count')
-    size = os.path.getsize(prefix + '.f32')
-    if size != count * dim * 4:
-        raise ValueError('vector file size %d does not match count %d x dim %d' % (size, count, dim))
     with open(prefix + '.f32', 'rb') as f:
-        return meta, from_le_bytes(f.read())
+        raw = f.read()
+    if len(raw) != count * dim * 4:
+        raise ValueError('vector file size %d does not match count %d x dim %d' % (len(raw), count, dim))
+    if meta.get('data_sha256') != hashlib.sha256(raw).hexdigest():
+        raise ValueError(UNSEALED % prefix)
+    return meta, from_le_bytes(raw)
 
 
 def row(data, dim, i):
@@ -95,3 +119,30 @@ def sha256_file(path):
         for chunk in iter(lambda: f.read(1 << 20), b''):
             h.update(chunk)
     return h.hexdigest()
+
+
+def seal(prefix):
+    """Record data_sha256 of an existing store's .f32 in its meta (after checking the size)."""
+    refuse_in_git_worktree(prefix)
+    with open(prefix + '.json', encoding='utf-8') as f:
+        meta = json.load(f)
+    size = os.path.getsize(prefix + '.f32')
+    if size != meta['count'] * meta['dim'] * 4:
+        raise ValueError('vector file size %d does not match count %d x dim %d'
+                         % (size, meta['count'], meta['dim']))
+    meta['data_sha256'] = sha256_file(prefix + '.f32')
+    write_meta(prefix, meta)
+
+
+def main(argv):
+    if len(argv) != 3 or argv[1] != 'seal':
+        raise SystemExit('usage: vectors.py seal PREFIX')
+    try:
+        seal(argv[2])
+    except (OSError, ValueError, KeyError, json.JSONDecodeError) as e:
+        raise SystemExit('error: %s' % (e if isinstance(e, ValueError) else type(e).__name__))
+    print('sealed: %s' % argv[2])
+
+
+if __name__ == '__main__':
+    main(sys.argv)

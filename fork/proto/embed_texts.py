@@ -5,6 +5,8 @@ Standard library only. Texts are private: only counts and numbers are printed.
 Progress goes to stderr every 20 batches; --out must be outside any git work tree.
 """
 import argparse
+import errno
+import hashlib
 import json
 import os
 import sys
@@ -16,27 +18,30 @@ from export_pages import refuse_in_git_worktree
 
 
 # ---------- input ----------
-def load_passages(path):
+def parse_passages(raw):
+    """Passage ids and texts from the bytes of a JSONL file (lines end at '\\n' only)."""
     ids, texts = [], []
-    with open(path, encoding='utf-8') as f:
-        for n, line in enumerate(f, 1):
-            if not line.strip():
-                continue
-            try:
-                obj = json.loads(line)
-                ids.append('%s#%s' % (obj['page_id'], obj['i']))
-                texts.append(obj['text'])
-            except (json.JSONDecodeError, KeyError, TypeError):
-                raise ValueError('line %d: not a passage record' % n) from None
+    try:
+        lines = raw.decode('utf-8').split('\n')
+    except UnicodeDecodeError:
+        raise ValueError('input is not valid UTF-8') from None
+    for n, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            obj = json.loads(line)
+            ids.append('%s#%s' % (obj['page_id'], obj['i']))
+            texts.append(obj['text'])
+        except (json.JSONDecodeError, KeyError, TypeError):
+            raise ValueError('line %d: not a passage record' % n) from None
     return ids, texts
 
 
-def load_queries(path):
-    with open(path, encoding='utf-8') as f:
-        try:
-            obj = json.load(f)
-        except json.JSONDecodeError:
-            raise ValueError('queries file is not valid JSON') from None
+def parse_queries(raw):
+    try:
+        obj = json.loads(raw.decode('utf-8'))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise ValueError('queries file is not valid JSON') from None
     items = obj.get('queries') if isinstance(obj, dict) else obj
     if not isinstance(items, list):
         raise ValueError('queries file has no list of queries')
@@ -108,7 +113,13 @@ def resume_rows(part_data, part_json, sha, model_id, prefix, kind, total):
 
 
 def open_append(path, truncate):
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | (os.O_TRUNC if truncate else os.O_APPEND), 0o600)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | (os.O_TRUNC if truncate else os.O_APPEND)
+    try:
+        fd = os.open(path, flags, 0o600)
+    except OSError as e:
+        if e.errno == errno.ELOOP:
+            raise ValueError('refusing to write %s: it is a symbolic link' % path) from None
+        raise
     os.fchmod(fd, 0o600)
     return os.fdopen(fd, 'ab')
 
@@ -123,11 +134,12 @@ def progress(done, total, started_rows, started):
 # ---------- run ----------
 def run(args):
     refuse_in_git_worktree(args.out)
-    loader = load_passages if args.kind == 'passages' else load_queries
-    ids, texts = loader(args.input)
+    with open(args.input, 'rb') as f:
+        raw = f.read()
+    ids, texts = (parse_passages if args.kind == 'passages' else parse_queries)(raw)
     check_rows(ids, texts)
     total = len(ids)
-    sha = vectors.sha256_file(args.input)
+    sha = hashlib.sha256(raw).hexdigest()
     server = tei.info(args.container)
     model_id = server.get('model_id')
     batch = max(1, min(args.batch, int(server.get('max_client_batch_size') or args.batch)))
@@ -157,9 +169,12 @@ def run(args):
             if n_batches % 20 == 0:
                 progress(done, total, start_rows, started)
     progress(done, total, start_rows, started)
-    os.replace(part_data, args.out + '.f32')
+    # Meta first, then the data: a crash in between leaves a sha mismatch that load_store refuses,
+    # and the finished part file is still there, so a rerun publishes without embedding again.
+    data_sha = vectors.sha256_file(part_data)
     vectors.write_meta(args.out, vectors.make_meta(
-        ids, dim, model_id, sha, {'prefix': args.prefix, 'kind': args.kind}))
+        ids, dim, model_id, sha, {'prefix': args.prefix, 'kind': args.kind}, data_sha))
+    os.replace(part_data, args.out + '.f32')
     os.unlink(part_json)
     print('rows: %d' % total)
     print('dim: %d' % dim)

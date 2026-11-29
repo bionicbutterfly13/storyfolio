@@ -3,14 +3,17 @@ import io
 import json
 import os
 import random
+import re
 import stat
 import tempfile
 import unittest
+from unittest import mock
 
 import passages as ps
 import split_pages as sp
 
 WS = ps.JS_WS
+BLOCKS = '\n'.join([' '.join(['one'] * 14)] * 3) + '\n\n' + '\n'.join([' '.join(['two'] * 14)] * 3)
 
 
 def sentence(word, count):
@@ -49,12 +52,17 @@ class Split(unittest.TestCase):
         self.assertEqual(sum(wc(p.text) for p in found), 100)
 
     def test_blank_line_ends_sentence_single_break_does_not(self):
-        text = 'one two three four five six seven\n' * 4 + '\n' + 'eight nine ten eleven twelve\n' * 6
+        # two blocks of three 14-word lines: a block is one 42-word sentence, cut into 21 + 21
+        text = BLOCKS
         found = ps.split_passages(text)
-        self.assertEqual(len(found), 2)
-        self.assertNotIn('eight', found[0].text)
-        self.assertTrue(found[1].text.startswith('eight'))
-        self.assertNotIn('\n', found[0].text)
+        self.assertEqual([wc(p.text) for p in found], [21, 21, 21, 21])
+        self.assertEqual([p.text.split()[0] for p in found], ['one', 'one', 'two', 'two'])
+        self.assertNotIn('\n', found[1].text)
+
+    def test_fixture_fails_if_every_single_newline_ended_a_sentence(self):
+        for wrong in ('\n', 'x^'):  # every newline ends a sentence; no line rule at all
+            with mock.patch.object(ps, '_BLANK_LINE', re.compile(wrong)):
+                self.assertNotEqual([wc(p.text) for p in ps.split_passages(BLOCKS)], [21, 21, 21, 21])
 
     def test_blank_line_with_spaces_and_js_whitespace(self):
         text = 'a ' * 25 + '\n   \n' + 'b ' * 25
@@ -188,6 +196,11 @@ class Cli(unittest.TestCase):
         self.assertNotIn(secret, printed)
         self.assertNotIn('short', printed)
         self.assertEqual(os.listdir(self.tmp.name).count('passages.jsonl'), 1)
+
+    def test_report_counts_words_the_javascript_way(self):
+        rows = [{'text': 'a\x1fb c'}]  # U+001F is not whitespace in JavaScript: 2 words, not 3
+        got = dict(sp.report([], rows, [1], ps.SplitConfig()))
+        self.assertEqual((got['passage_words_min'], got['passage_words_max']), (2, 2))
 
     def test_options(self):
         self.write_pages([sentence('a', 100)])

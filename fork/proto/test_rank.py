@@ -1,5 +1,6 @@
 import array
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -47,6 +48,14 @@ def passage_store(model='m1'):
 
 def query_store(model='m1'):
     return store([('r1', Q), ('r2', [0, 1, 0, 0]), ('r3', [0, 0, 1, 0]), ('r4', [1, 0, 0, 0])], model, 'sha-q')
+
+
+def seal_queries(stores, path):
+    """Make the query store look embedded from this queries file; returns the file's sha256."""
+    with open(path, 'rb') as f:
+        sha = hashlib.sha256(f.read()).hexdigest()
+    stores['Q'][0]['source_sha256'] = sha
+    return sha
 
 
 class Primitives(unittest.TestCase):
@@ -122,11 +131,12 @@ class Cli(unittest.TestCase):
         path = os.path.join(self.dir, 'queries.json')
         with open(path, 'w') as f:
             json.dump({'queries': items}, f)
+        self.sha = seal_queries(self.stores, path)
         return path
 
-    def run_cli(self, *extra, queries=None):
+    def run_cli(self, *extra, queries=None, out_dir=None):
         argv = ['--queries', queries or self.write_queries(), '--query-vectors', 'Q',
-                '--out-dir', os.path.join(self.dir, 'out'), '--label', 'lab'] + list(extra)
+                '--out-dir', out_dir or os.path.join(self.dir, 'out'), '--label', 'lab'] + list(extra)
         out = io.StringIO()
         with mock.patch.object(run_offline.vectors, 'load_store', lambda prefix: self.stores[prefix]), \
                 contextlib.redirect_stdout(out):
@@ -144,7 +154,7 @@ class Cli(unittest.TestCase):
         self.assertEqual(res['server'], {'image_tag': 'offline:page', 'version': None, 'embedding_model': 'm1'})
         self.assertEqual(res['cap'], 100)
         self.assertEqual(res['offline']['method'], 'page')
-        self.assertEqual(res['offline']['stores'], {'query': {'count': 4, 'source_sha256': 'sha-q'},
+        self.assertEqual(res['offline']['stores'], {'query': {'count': 4, 'source_sha256': self.sha},
                                                     'page': {'count': 3, 'source_sha256': 'sha-pages'}})
         r1, r2, r3 = res['queries']
         self.assertEqual(r1['returned'], ['p-a', 'p-b', 'p-c'])
@@ -224,6 +234,7 @@ class Cli(unittest.TestCase):
             self.run_cli('--method', 'page', '--page-store', 'P',
                          queries=self.write_queries([{'id': 'r9', 'query': 'q', 'mode': 'related'}]))
         self.assertIn('r9', str(cm.exception))
+        self.assertIn('re-embed', str(cm.exception))
         self.stores['P'] = page_store('other-model')
         with self.assertRaises(SystemExit) as cm:
             self.run_cli('--method', 'page', '--page-store', 'P')
@@ -231,12 +242,68 @@ class Cli(unittest.TestCase):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             self.run_cli('--method', 'blend', '--page-store', 'P')
 
+    def test_stale_query_store_is_refused(self):
+        path = self.write_queries()
+        with open(path, 'a') as f:
+            f.write(' ')  # the file changed after the queries were embedded
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cli('--method', 'page', '--page-store', 'P', queries=path)
+        self.assertIn('re-embed', str(cm.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'out')))
+
+    def test_query_prefix_is_recorded(self):
+        self.stores['Q'][0]['extra'] = {'prefix': 'Q: ', 'kind': 'queries'}
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P')
+        self.assertEqual(res['offline']['query_prefix'], 'Q: ')
+
+    def test_cap_must_be_at_least_one_and_is_recorded(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.run_cli('--method', 'page', '--page-store', 'P', '--cap', '0')
+        for bad in (0, -1, 1.5, True):
+            queries = self.write_queries([{'id': 'r4', 'query': SECRET, 'mode': 'related', 'cap': bad}])
+            with self.assertRaises(SystemExit) as cm:
+                self.run_cli('--method', 'page', '--page-store', 'P', queries=queries)
+            self.assertIn('r4', str(cm.exception))
+        queries = self.write_queries([{'id': 'r4', 'query': SECRET, 'mode': 'related', 'cap': 1}])
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P', '--cap', '2', queries=queries)
+        self.assertEqual([r['cap'] for r in res['queries']], [2, 2, 2, 1])
+
+    def test_recall_counts_duplicate_relevant_ids_once(self):
+        queries = self.write_queries([{'id': 'r4', 'query': SECRET, 'mode': 'related',
+                                       'relevant': ['p-a', 'p-a']}])
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P', queries=queries)
+        self.assertEqual(res['queries'][3]['recall_at_100'], 1.0)
+
+    def test_alpha_must_be_finite_and_in_unit_range(self):
+        for bad in ('1.5', '-0.1', 'nan', 'inf'):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                self.run_cli('--method', 'blend', '--page-store', 'P', '--passage-store', 'G', '--alpha', bad)
+        for ok in ('0', '1'):
+            self.run_cli('--method', 'blend', '--page-store', 'P', '--passage-store', 'G', '--alpha', ok)
+
     def test_refuses_inside_git_worktree(self):
         os.mkdir(os.path.join(self.dir, '.git'))
         with self.assertRaises(SystemExit) as cm:
             self.run_cli('--method', 'page', '--page-store', 'P')
         self.assertIn('git work tree', str(cm.exception))
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'out')))
+
+    def test_refuses_through_a_symlink_into_a_git_worktree(self):
+        repo = os.path.join(self.dir, 'repo')
+        os.makedirs(os.path.join(repo, '.git'))
+        os.makedirs(os.path.join(repo, 'sub'))
+        os.symlink(os.path.join(repo, 'sub'), os.path.join(self.dir, 'link'))
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cli('--method', 'page', '--page-store', 'P', out_dir=os.path.join(self.dir, 'link', 'out'))
+        self.assertIn('git work tree', str(cm.exception))
+        self.assertFalse(os.path.exists(os.path.join(repo, 'sub', 'out')))
+
+    def test_pool_file_lone_carriage_return_is_not_a_line_break(self):
+        pool = os.path.join(self.dir, 'pool.jsonl')
+        with open(pool, 'w', newline='') as f:
+            f.write('{"id": "p-b"}\r{"id": "p-c"}\n')
+        with self.assertRaises(SystemExit):
+            run_offline.load_pool(pool)
 
     def test_compare_accepts_outputs(self):
         _, a, pa = self.run_cli('--method', 'page', '--page-store', 'P')
@@ -267,6 +334,20 @@ class Rrf(unittest.TestCase):
         got = rank.rrf([['a'], ['z', 'a']])
         self.assertEqual(set(got), {'a', 'z'})
         self.assertAlmostEqual(got['z'], 1 / 61)
+
+    def test_zero_or_non_finite_weights_and_k_rejected(self):
+        for bad in (0, -1, float('inf'), float('nan')):
+            with self.assertRaises(ValueError):
+                rank.rrf([['a'], ['b']], weights=[1, bad])
+        for bad in (-1, float('inf'), float('nan')):
+            with self.assertRaises(ValueError):
+                rank.rrf([['a']], k=bad)
+
+    def test_blend_alpha_range(self):
+        for bad in (-0.1, 1.1, float('nan'), float('inf')):
+            with self.assertRaises(ValueError):
+                rank.blend({'a': 1.0}, {'a': 1.0}, bad)
+        self.assertEqual(rank.blend({'a': 1.0}, {'a': 0.0}, 1), {'a': 1.0})
 
     def test_empty_and_bad_weights(self):
         self.assertEqual(rank.rrf([]), {})
@@ -309,6 +390,7 @@ class LexicalCli(unittest.TestCase):
         path = os.path.join(self.dir, 'queries.json')
         with open(path, 'w') as f:
             json.dump({'queries': items}, f)
+        self.sha = seal_queries(self.stores, path)
         return path
 
     def run_cli(self, *extra, vectors_arg=True):
@@ -471,6 +553,9 @@ class LexicalCli(unittest.TestCase):
                                               '--page-store', 'P', '--pages', self.pages, '--weights', '1'))
         self.assertIn('--weights', self.fails('--method', 'rrf', '--parts', 'page,lexical',
                                               '--page-store', 'P', '--pages', self.pages, '--weights', 'a,b'))
+        for bad in ('0,1', '1,0', '-1,1', 'inf,1', 'nan,1'):
+            self.assertIn('--weights', self.fails('--method', 'rrf', '--parts', 'page,lexical',
+                                                  '--page-store', 'P', '--pages', self.pages, '--weights', bad))
         self.assertIn('--depth', self.fails('--method', 'rrf', '--parts', 'page,lexical',
                                             '--page-store', 'P', '--pages', self.pages, '--depth', '0'))
 

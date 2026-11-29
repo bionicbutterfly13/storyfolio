@@ -59,6 +59,12 @@ class Load(unittest.TestCase):
         write_jsonl(self.path, [rec('a', 'x [illegible]', clean='')])
         self.assertEqual(pg.load_pages(self.path)[0].clean, '')
 
+    def test_lone_carriage_return_is_not_a_line_break(self):
+        with open(self.path, 'w', newline='') as f:
+            f.write(json.dumps(rec('a')) + '\r' + json.dumps(rec('b')) + '\n')
+        with self.assertRaises(ValueError):
+            pg.load_pages(self.path)
+
     def test_empty_text(self):
         for bad in ('', '  \n\t ', None):
             write_jsonl(self.path, [rec('a', bad)])
@@ -82,6 +88,23 @@ class Guard(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 ep.write_atomic(out, ['{}'])
             self.assertFalse(os.path.exists(out))
+
+
+    def test_refuses_through_symlinks(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo = os.path.join(d, 'repo')
+            os.makedirs(os.path.join(repo, '.git'))
+            os.makedirs(os.path.join(d, 'safe'))
+            os.makedirs(os.path.join(repo, 'sub'))
+            os.symlink(os.path.join(repo, 'sub'), os.path.join(d, 'safe', 'link'))
+            os.symlink(os.path.join(repo, 'new.jsonl'), os.path.join(d, 'safe', 'filelink'))
+            for out in (os.path.join(d, 'safe', 'link', 'pages.jsonl'),
+                        os.path.join(d, 'safe', 'link', 'newdir', 'pages.jsonl'),
+                        os.path.join(d, 'safe', 'filelink')):
+                self.assertTrue(ep.inside_git_worktree(out), out)
+                with self.assertRaises(SystemExit):
+                    ep.write_atomic(out, ['{}'])
+            self.assertFalse(ep.inside_git_worktree(os.path.join(d, 'safe', 'plain.jsonl')))
 
 
 class Write(unittest.TestCase):
@@ -140,6 +163,20 @@ class Export(unittest.TestCase):
             self.run_main(cp(1, '', 'connection refused'))
         self.assertIn('psql failed', str(cm.exception))
         self.assertFalse(os.path.exists(self.out))
+
+    def test_psql_failure_never_shows_stderr(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_main(cp(3, '', 'ERROR: secret-words-here'))
+        self.assertNotIn('secret', str(cm.exception))
+        self.assertIn('exit 3', str(cm.exception))
+        self.assertIn('%d bytes' % len('ERROR: secret-words-here'), str(cm.exception))
+
+    def test_unicode_line_separators_inside_json_do_not_split_rows(self):
+        text = 'one\u2028two\u0085three\u2029four'
+        lines = [json.dumps(rec('a', text), ensure_ascii=False), json.dumps(rec('b', 'x y'), ensure_ascii=False)]
+        parsed, words = ep.parse_rows('\r\n'.join(lines) + '\r\n')
+        self.assertEqual([json.loads(x)['id'] for x in parsed], ['a', 'b'])
+        self.assertEqual(json.loads(parsed[0])['text'], text)
 
     def test_zero_rows(self):
         with self.assertRaises(SystemExit) as cm:
