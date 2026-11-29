@@ -1,0 +1,144 @@
+import json
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+from unittest import mock
+
+import export_pages as ep
+import pages as pg
+
+
+def rec(i, text='alpha beta gamma', date='2020-01-02', vis='timeline'):
+    return {'id': i, 'date': date, 'visibility': vis, 'text': text}
+
+
+def write_jsonl(path, rows):
+    with open(path, 'w') as f:
+        for r in rows:
+            f.write((r if isinstance(r, str) else json.dumps(r)) + '\n')
+
+
+class Load(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, 'p.jsonl')
+
+    def test_happy_path_sorted(self):
+        write_jsonl(self.path, [rec('c'), rec('a', 'one two'), rec('b')])
+        got = pg.load_pages(self.path)
+        self.assertEqual([p.id for p in got], ['a', 'b', 'c'])
+        self.assertEqual(got[0], pg.Page('a', '2020-01-02', 'timeline', 'one two'))
+
+    def test_duplicate_id(self):
+        write_jsonl(self.path, [rec('a'), rec('a')])
+        with self.assertRaises(ValueError):
+            pg.load_pages(self.path)
+
+    def test_missing_key(self):
+        r = rec('a')
+        del r['date']
+        write_jsonl(self.path, [r])
+        with self.assertRaises(ValueError):
+            pg.load_pages(self.path)
+
+    def test_empty_text(self):
+        for bad in ('', '  \n\t ', None):
+            write_jsonl(self.path, [rec('a', bad)])
+            with self.assertRaises(ValueError):
+                pg.load_pages(self.path)
+
+    def test_summary_numbers(self):
+        texts = ['a' * n for n in (10, 20, 30, 40, 50, 60, 70, 80, 90, 100)]
+        write_jsonl(self.path, [rec('p%02d' % i, t + ' x') for i, t in enumerate(texts)])
+        s = pg.summary(pg.load_pages(self.path))
+        self.assertEqual(s, {'pages': 10, 'words': 20, 'median_chars': 57.0,
+                             'p90_chars': 92, 'max_chars': 102})
+
+
+class Guard(unittest.TestCase):
+    def test_refuses_inside_git_worktree(self):
+        with tempfile.TemporaryDirectory() as d:
+            open(os.path.join(d, '.git'), 'w').close()
+            out = os.path.join(d, 'sub', 'pages.jsonl')
+            os.makedirs(os.path.dirname(out))
+            with self.assertRaises(SystemExit):
+                ep.write_atomic(out, ['{}'])
+            self.assertFalse(os.path.exists(out))
+
+
+class Write(unittest.TestCase):
+    def test_atomic_write_and_mode(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, 'pages.jsonl')
+            ep.write_atomic(out, [json.dumps(rec('a')), json.dumps(rec('b'))])
+            self.assertEqual(stat.S_IMODE(os.stat(out).st_mode), 0o600)
+            self.assertEqual(os.listdir(d), ['pages.jsonl'])
+            self.assertEqual(len(pg.load_pages(out)), 2)
+            ep.write_atomic(out, [json.dumps(rec('z'))])
+            self.assertEqual([p.id for p in pg.load_pages(out)], ['z'])
+
+    def test_failure_leaves_no_temp_and_keeps_old(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = os.path.join(d, 'pages.jsonl')
+            ep.write_atomic(out, [json.dumps(rec('a'))])
+            with mock.patch('export_pages.os.replace', side_effect=OSError('boom')):
+                with self.assertRaises(OSError):
+                    ep.write_atomic(out, [json.dumps(rec('b'))])
+            self.assertEqual(os.listdir(d), ['pages.jsonl'])
+            self.assertEqual([p.id for p in pg.load_pages(out)], ['a'])
+
+
+def cp(returncode=0, stdout='', stderr=''):
+    return subprocess.CompletedProcess([], returncode, stdout, stderr)
+
+
+class Export(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = os.path.join(self.tmp.name, 'pages.jsonl')
+
+    def run_main(self, result):
+        with mock.patch('export_pages.subprocess.run', return_value=result) as run:
+            ep.main(['--out', self.out])
+        return run
+
+    def test_success(self):
+        stdout = json.dumps(rec('a', 'one two three')) + '\n' + json.dumps(rec('b', 'four five')) + '\n'
+        with mock.patch('sys.stdout') as so:
+            run = self.run_main(cp(0, stdout))
+        printed = ''.join(c.args[0] for c in so.write.call_args_list)
+        self.assertIn('pages: 2', printed)
+        self.assertIn('words: 5', printed)
+        self.assertNotIn('one two', printed)
+        cmd = run.call_args.args[0]
+        self.assertEqual(cmd[:6], ['docker', 'exec', 'immich_postgres', 'psql', '-U', 'postgres'])
+        self.assertIn('-At', cmd)
+        self.assertFalse(run.call_args.kwargs.get('shell'))
+        self.assertEqual(len(pg.load_pages(self.out)), 2)
+
+    def test_psql_failure(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_main(cp(1, '', 'connection refused'))
+        self.assertIn('psql failed', str(cm.exception))
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_zero_rows(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_main(cp(0, '\n'))
+        self.assertIn('zero rows', str(cm.exception))
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_malformed_line(self):
+        for bad in ('not json', json.dumps({'id': 'a', 'date': 'd', 'visibility': 'v'})):
+            stdout = json.dumps(rec('a')) + '\n' + bad + '\n'
+            with self.assertRaises(SystemExit):
+                self.run_main(cp(0, stdout))
+            self.assertFalse(os.path.exists(self.out))
+
+
+if __name__ == '__main__':
+    unittest.main()
