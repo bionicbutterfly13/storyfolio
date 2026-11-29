@@ -40,20 +40,28 @@ def done(cmd, out='', code=0):
 class FakeTei:
     """Stands in for subprocess.run: answers /info and /embed, records what was sent."""
 
-    def __init__(self, max_batch=32, interrupt_at=None):
+    def __init__(self, max_batch=32, interrupt_at=None, models=('test-model',), bad_batches=()):
         self.sent = []
         self.max_batch = max_batch
         self.interrupt_at = interrupt_at
+        self.models = list(models)  # model_id of each /info answer; the last one repeats
+        self.infos = 0
+        self.bad_batches = bad_batches  # 1-based distinct batches answered with a non-unit vector
 
     def __call__(self, cmd, **kw):
         assert isinstance(cmd, list) and not kw.get('shell')
         if cmd[-1].endswith('/info'):
-            return done(cmd, json.dumps({'model_id': 'test-model', 'max_client_batch_size': self.max_batch}))
+            model = self.models[min(self.infos, len(self.models) - 1)]
+            self.infos += 1
+            return done(cmd, json.dumps({'model_id': model, 'max_client_batch_size': self.max_batch}))
         inputs = json.loads(kw['input'])['inputs']
         self.sent.append(inputs)
         if self.interrupt_at == len(self.sent):
             raise KeyboardInterrupt
-        return done(cmd, json.dumps([vec(t) for t in inputs]))
+        rows = [vec(t) for t in inputs]
+        if len({json.dumps(b) for b in self.sent}) in self.bad_batches:
+            rows[-1] = [2 * x for x in rows[-1]]
+        return done(cmd, json.dumps(rows))
 
 
 class Tei(unittest.TestCase):
@@ -67,11 +75,11 @@ class Tei(unittest.TestCase):
             return calls, tei.embed_batch(['a', SECRET], **kw)
 
     def ok(self, n=2):
-        return done([], json.dumps([[0.5, 1.0]] * n))
+        return done([], json.dumps([[0.6, 0.8]] * n))
 
     def test_success_and_no_shell(self):
         calls, out = self.run_with([self.ok()])
-        self.assertEqual(out, [[0.5, 1.0], [0.5, 1.0]])
+        self.assertEqual(out, [[0.6, 0.8], [0.6, 0.8]])
         cmd, kw = calls[0]
         self.assertIsInstance(cmd, list)
         self.assertFalse(kw.get('shell'))
@@ -96,6 +104,20 @@ class Tei(unittest.TestCase):
             sleeps = []
             calls, out = self.run_with([done([], bad), self.ok()], sleep=sleeps.append)
             self.assertEqual((len(calls), sleeps, len(out)), (2, [2], 2))
+
+    def test_non_unit_vector_is_invalid_and_retried(self):
+        bad = done([], json.dumps([[0.6, 0.8], [0.6, 0.9]]))
+        sleeps = []
+        calls, out = self.run_with([bad, self.ok()], sleep=sleeps.append)
+        self.assertEqual((len(calls), sleeps, out), (2, [2], [[0.6, 0.8]] * 2))
+        with self.assertRaises(RuntimeError):
+            self.run_with([bad], sleep=lambda s: None)
+        tol = vectors.NORM_TOLERANCE
+        within = done([], json.dumps([[0.6, 0.8 * (1 + tol / 2)], [1.0, 0.0]]))
+        self.assertEqual(len(self.run_with([within])[0]), 1)
+        outside = done([], json.dumps([[0.0, 1 + 2 * tol], [1.0, 0.0]]))
+        with self.assertRaises(RuntimeError):
+            self.run_with([outside], sleep=lambda s: None)
 
     def test_retry_then_success(self):
         sleeps = []
@@ -231,6 +253,23 @@ class Store(unittest.TestCase):
             with self.assertRaises(ValueError) as cm:
                 vectors.load_store(self.prefix)
             self.assertIn('non-finite', str(cm.exception))
+
+    def test_load_checks_the_norm_of_every_row(self):
+        rows = [[0.6, 0.8]] * 7
+        vectors.write_store(self.prefix, ['r%d' % i for i in range(7)], rows, 'm', 's')
+        with open(self.prefix + '.f32', 'rb') as f:
+            raw = bytearray(f.read())
+        raw[2 * 8:2 * 8 + 8] = vectors.to_le_bytes(vectors.array.array('f', [3.0, 4.0]))  # row 2, not sampled before
+        with open(self.prefix + '.f32', 'wb') as f:
+            f.write(raw)
+        with open(self.prefix + '.json') as f:
+            meta = json.load(f)
+        meta['data_sha256'] = vectors.sha256_file(self.prefix + '.f32')
+        with open(self.prefix + '.json', 'w') as f:
+            json.dump(meta, f)
+        with self.assertRaises(ValueError) as cm:
+            vectors.load_store(self.prefix)
+        self.assertIn('row 2', str(cm.exception))
 
     def test_load_rejects_rows_that_are_not_unit_length(self):
         rows = [[0.6, 0.8], [1.0, 0.0], [0.0, 1.0]]
@@ -479,6 +518,40 @@ class Embed(unittest.TestCase):
         self.go(fake, '--batch', '2')  # the rerun embeds everything again
         self.assertEqual(sum(len(b) for b in fake.sent), 5)
         self.assertEqual(vectors.load_store(self.out)[0]['count'], 5)
+
+    def no_sleep(self):
+        real = tei.embed_batch
+        return mock.patch.object(et.tei, 'embed_batch', lambda texts, **kw: real(texts, sleep=lambda s: None, **kw))
+
+    def test_non_unit_batch_is_retried_and_never_appended(self):
+        self.passages(5)
+        fake = FakeTei(bad_batches=(2,))
+        with self.no_sleep(), self.assertRaises(SystemExit) as cm:
+            self.go(fake, '--batch', '2')
+        self.assertIn('4 attempts', str(cm.exception))
+        self.assertEqual(len(fake.sent), 5)  # batch 1, then batch 2 four times
+        self.assertEqual(os.path.getsize(self.out + '.f32.part'), 2 * DIM * 4)  # only batch 1
+        self.assertFalse(os.path.exists(self.out + '.json'))
+        fake = FakeTei()
+        self.go(fake, '--batch', '2')  # a rerun resumes after batch 1
+        self.assertEqual(sum(len(b) for b in fake.sent), 3)
+        self.assertEqual(vectors.load_store(self.out)[0]['count'], 5)
+
+    def test_model_change_during_run_is_not_published(self):
+        self.passages(5)
+        fake = FakeTei(models=('test-model', 'other-model'))
+        with self.assertRaises(SystemExit) as cm:
+            self.go(fake, '--batch', '2')
+        self.assertIn("embedding server's model changed during the run", str(cm.exception))
+        self.assertEqual(fake.infos, 2)
+        self.assertFalse(os.path.exists(self.out + '.f32'))
+        self.assertFalse(os.path.exists(self.out + '.json'))
+        self.assertEqual(os.path.getsize(self.out + '.f32.part'), 5 * DIM * 4)
+        self.assertTrue(os.path.exists(self.out + '.part.json'))
+        fake = FakeTei(models=('other-model',))
+        self.go(fake, '--batch', '2')  # a rerun on the new model starts over
+        self.assertEqual(sum(len(b) for b in fake.sent), 5)
+        self.assertEqual(vectors.load_store(self.out)[0]['model_id'], 'other-model')
 
     def test_queries_mode_filter(self):
         with open(self.input, 'w') as f:

@@ -203,6 +203,16 @@ def candidate_ids(args, sources, also, pool):
     return found & pool if pool is not None else found
 
 
+def candidate_docs(args, docs, cands):
+    """The lexical documents of candidate pages only, so pages outside the candidates leave BM25's
+    corpus statistics (document count, document frequency, average length) alone."""
+    if docs is None:
+        return None
+    if args.lexical_unit == 'passage':
+        return [(d, text) for d, text in docs if page_of(d) in cands]
+    return [(d, text) for d, text in docs if d in cands]
+
+
 def passage_counts(args, stores, docs):
     if 'passage' in stores:
         return collections.Counter(stores['passage'].pages)
@@ -341,9 +351,9 @@ def image_tag(args):
     return tag
 
 
-def offline_block(args, pool, info, extra, query_prefix=None, identity=None):
+def offline_block(args, pool, info, extra, query_prefix=None, identity=None, lexical_docs=None):
     parts = parts_of(args)
-    return {'method': args.method,
+    return {'method': args.method, 'lexical_docs': lexical_docs,
             'agg': args.agg if 'passage' in parts else None,
             'alpha': args.alpha if args.method == 'blend' else None,
             'parts': args.parts, 'rrf_k': args.rrf_k if args.method == 'rrf' else None,
@@ -432,6 +442,7 @@ def main(argv=None):
     info.update(also_info)
     pool = load_pool(args.pool) if args.pool else None
     cands = candidate_ids(args, source_ids(args, stores, docs), also, pool)
+    docs = candidate_docs(args, docs, cands)
     scorer = build_scorer(args, stores, cands, docs)
     counts = passage_counts(args, stores, docs)
     records = []
@@ -448,7 +459,8 @@ def main(argv=None):
               'cap': args.cap, 'queries': records, 'aggregate': ev.aggregate(records),
               'latency': ev.latency_summary(records),
               'offline': offline_block(args, pool, info, extra, (qmeta or {}).get('extra', {}).get('prefix'),
-                                       identity(queries_sha, queries, cands))}
+                                       identity(queries_sha, queries, cands),
+                                       len(docs) if docs is not None else None)}
     name = now.strftime('run-%Y%m%d-%H%M%S') + '-' + args.label + '.json'
     path = write_result(args.out_dir, name, result)
     print(head_text(result))

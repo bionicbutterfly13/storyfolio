@@ -73,15 +73,23 @@ def data_finite(data):
         return False
 
 
+def l2_norm(v):
+    return math.sqrt(math.fsum(x * x for x in v))
+
+
+def unit_length(v):
+    """True when the L2 norm of v is 1 within NORM_TOLERANCE (shared by load_store and the embed client)."""
+    return abs(l2_norm(v) - 1) <= NORM_TOLERANCE
+
+
 def check_values(data, count, dim, prefix):
     """Refuse non-finite data, and rows that are not unit length (ranking uses dot products as cosine)."""
     if not data_finite(data):
         raise ValueError('store %s has non-finite values; rebuild the store' % prefix)
-    for i in (sorted({0, count // 2, count - 1}) if count else ()):
-        norm = math.sqrt(math.fsum(x * x for x in row(data, dim, i)))
-        if abs(norm - 1) > NORM_TOLERANCE:
+    for i in range(count):  # every row: a sample would let a bad row in the middle through
+        if not unit_length(row(data, dim, i)):
             raise ValueError('store %s row %d has L2 norm %.6f, not 1; vectors must be normalized'
-                             % (prefix, i, norm))
+                             % (prefix, i, l2_norm(row(data, dim, i))))
 
 
 def write_atomic(path, raw):

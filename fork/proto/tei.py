@@ -39,7 +39,8 @@ def info(container=CONTAINER, port=PORT):
 
 
 def _valid(obj, n):
-    """Return the vectors if obj is n same-length, non-empty lists of finite float32 values; else None."""
+    """Return the vectors if obj is n same-length, non-empty lists of finite float32 values of unit length
+    (vectors.unit_length, the tolerance load_store uses); else None."""
     if not isinstance(obj, list) or len(obj) != n:
         return None
     dim = None
@@ -50,7 +51,7 @@ def _valid(obj, n):
             dim = len(v)
         if len(v) != dim:
             return None
-        if not all(vectors.f32_finite(x) for x in v):
+        if not all(vectors.f32_finite(x) for x in v) or not vectors.unit_length(v):
             return None
     return obj
 

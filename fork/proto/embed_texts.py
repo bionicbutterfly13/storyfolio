@@ -219,6 +219,9 @@ def embed(args):
             if n_batches % 20 == 0:
                 progress(done, total, start_rows, started)
     progress(done, total, start_rows, started)
+    if tei.info(args.container).get('model_id') != model_id:
+        raise RuntimeError('the embedding server\'s model changed during the run; nothing published, '
+                           'part files kept (a rerun starts over with the new model)')
     with open(part_data, 'rb') as f:
         raw = f.read()
     if not vectors.data_finite(vectors.from_le_bytes(raw)):

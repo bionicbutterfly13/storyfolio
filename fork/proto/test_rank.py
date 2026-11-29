@@ -605,6 +605,34 @@ class LexicalCli(unittest.TestCase):
         self.assertEqual(res['queries'][0]['returned'], ['p-b'])
         self.assertTrue(res['queries'][0]['capped'])
 
+    def test_bm25_index_holds_candidate_documents_only(self):
+        pool = os.path.join(self.dir, 'pool.jsonl')
+        with open(pool, 'w') as f:
+            f.write('{"id": "p-a"}\n{"id": "p-b"}\n')
+        _, res, _ = self.run_cli('--method', 'lexical', '--pages', self.pages, '--pool', pool, vectors_arg=False)
+        self.assertEqual(res['offline']['lexical_docs'], 2)
+        r1 = res['queries'][0]
+        inside = lexical.Bm25([d for d in lexical.load_page_docs(self.pages) if d[0] in ('p-a', 'p-b')])
+        everything = lexical.Bm25(lexical.load_page_docs(self.pages))
+        self.assertEqual(r1['scores'], [round(inside.scores(WORD)[p], 4) for p in r1['returned']])
+        self.assertNotEqual(r1['scores'], [round(everything.scores(WORD)[p], 4) for p in r1['returned']])
+        with open(pool, 'w') as f:
+            f.write('{"id": "p-b"}\n')
+        _, res, _ = self.run_cli('--method', 'lexical', '--lexical-unit', 'passage', '--passages', self.passages,
+                                 '--pool', pool, vectors_arg=False)
+        self.assertEqual(res['offline']['lexical_docs'], 2)  # p-b#0 and p-b#1
+        inside = lexical.Bm25([d for d in lexical.load_passage_docs(self.passages) if d[0].startswith('p-b#')])
+        self.assertEqual(res['queries'][0]['scores'], [round(inside.scores(WORD)['p-b#1'], 4)])
+        only = self.write_jsonl('only.jsonl', [
+            {'id': 'p-a', 'date': 'd', 'visibility': 'v', 'text': 't', 'clean': 't'}])
+        _, res, _ = self.run_cli('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P',
+                                 '--pages', self.pages, '--common-pool', '--also-pages', only)
+        self.assertEqual(res['offline']['lexical_docs'], 1)
+        _, res, _ = self.run_cli('--method', 'lexical', '--pages', self.pages, vectors_arg=False)
+        self.assertEqual(res['offline']['lexical_docs'], 3)
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P')
+        self.assertIsNone(res['offline']['lexical_docs'])
+
     def test_rrf_two_parts(self):
         _, res, _ = self.run_cli('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P',
                                  '--pages', self.pages)
