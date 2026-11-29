@@ -14,6 +14,7 @@ import statistics
 import sys
 import tempfile
 import time
+import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', 'eval'))
@@ -24,12 +25,15 @@ import lexical  # noqa: E402
 import measure  # noqa: E402
 import pages  # noqa: E402
 import rank  # noqa: E402
+import rerank  # noqa: E402
+import tei  # noqa: E402
 import vectors  # noqa: E402
 from measure import judgments_sha256, sha256_text  # noqa: E402
 
-METHODS = ('page', 'passage', 'blend', 'lexical', 'rrf')
+METHODS = ('page', 'passage', 'blend', 'lexical', 'rrf', 'rerank')
 PARTS = ('page', 'passage', 'lexical')
 VECTOR_PARTS = ('page', 'passage')
+RERANK_BATCH = 32  # when the reranker's info has no max_client_batch_size
 
 
 def parse_args(argv):
@@ -56,8 +60,15 @@ def parse_args(argv):
     p.add_argument('--also-store', action='append', default=[], metavar='PREFIX')
     p.add_argument('--also-pages', action='append', default=[], metavar='PAGES.jsonl')
     p.add_argument('--cap', type=int, default=100)
+    p.add_argument('--base', help='rerank: the parts of the base ranking (one, or several fused with RRF)')
+    p.add_argument('--rerank-top', type=int, default=50)
+    p.add_argument('--window', type=int, default=1, choices=rerank.WINDOWS)
+    p.add_argument('--rerank-cache', metavar='CACHE.jsonl')
+    p.add_argument('--rerank-container', default=tei.RERANK_CONTAINER)
+    p.add_argument('--rerank-mix', type=float, default=1.0)
     args = p.parse_args(argv)
     args.parts = parse_parts(p, args)
+    args.base = parse_base(p, args)
     args.weights = parse_weights(p, args)
     check_options(p, args)
     return args
@@ -75,25 +86,47 @@ def parse_parts(p, args):
     return parts
 
 
+def parse_base(p, args):
+    if args.method != 'rerank':
+        return None
+    base = [x.strip() for x in (args.base or '').split(',') if x.strip()]
+    if not base:
+        p.error('--method rerank needs --base with one or more of %s' % ', '.join(PARTS))
+    if any(x not in PARTS for x in base) or len(set(base)) != len(base):
+        p.error('--base must be distinct names from %s' % ', '.join(PARTS))
+    return base
+
+
+def fused(args):
+    """The parts fused with RRF: the --parts of rrf or a rerank --base of two or more; else None."""
+    if args.method == 'rrf':
+        return args.parts
+    return args.base if args.method == 'rerank' and len(args.base) > 1 else None
+
+
 def parse_weights(p, args):
-    if args.method != 'rrf':
+    names = fused(args)
+    if names is None:
         return None
     if args.weights is None:
-        return [1.0] * len(args.parts)
+        return [1.0] * len(names)
     try:
         weights = [float(x) for x in args.weights.split(',')]
     except ValueError:
         p.error('--weights must be comma-separated numbers')
     if not all(rank.weight_ok(w) for w in weights):
         p.error('--weights must each be from %g to %g' % (rank.WEIGHT_MIN, rank.WEIGHT_MAX))
-    if len(weights) != len(args.parts):
-        p.error('--weights needs one number per part (%d)' % len(args.parts))
+    if len(weights) != len(names):
+        p.error('--weights needs one number per part (%d)' % len(names))
     return weights
 
 
 def parts_of(args):
+    """Every part the run computes; a rerank run always has the passage part (best passages for evidence)."""
     if args.method == 'rrf':
         return args.parts
+    if args.method == 'rerank':
+        return args.base + ([] if 'passage' in args.base else ['passage'])
     return ['page', 'passage'] if args.method == 'blend' else [args.method]
 
 
@@ -113,12 +146,25 @@ def check_options(p, args):
         p.error('--method %s needs --passages for --lexical-unit passage' % args.method)
     if set(parts) & set(VECTOR_PARTS) and not args.query_vectors:
         p.error('--method %s needs --query-vectors' % args.method)
-    if args.method == 'rrf' and args.depth < 1:
+    if fused(args) and args.depth < 1:
         p.error('--depth must be at least 1')
-    if args.method == 'rrf' and not rank.k_ok(args.rrf_k):
+    if fused(args) and not rank.k_ok(args.rrf_k):
         p.error('--rrf-k must be from 0 to %g' % rank.K_MAX)
     if (args.also_store or args.also_pages) and not args.common_pool:
         p.error('--also-store and --also-pages need --common-pool')
+    if args.method == 'rerank':
+        check_rerank_options(p, args)
+
+
+def check_rerank_options(p, args):
+    if args.rerank_top < 1:
+        p.error('--rerank-top must be at least 1')
+    if not (math.isfinite(args.rerank_mix) and 0 <= args.rerank_mix <= 1):
+        p.error('--rerank-mix must be a finite number from 0 to 1')
+    if not args.passages:
+        p.error('--method rerank needs --passages (the passages file of the --passage-store)')
+    if not args.rerank_cache:
+        p.error('--method rerank needs --rerank-cache')
 
 
 def load_pool(path):
@@ -251,8 +297,7 @@ def blend_part(page, passage, alpha):
     return part
 
 
-def rrf_part(parts, args, pool):
-    names = args.parts
+def rrf_part(parts, names, args, pool):
     best_name = 'passage' if 'passage' in names else 'lexical' if args.lexical_unit == 'passage' else None
 
     def part(q, vec):
@@ -267,6 +312,42 @@ def rrf_part(parts, args, pool):
     return part
 
 
+def memo_part(part):
+    """The part, computed once per query id (the rerank run asks for the passage part twice)."""
+    last = {}
+
+    def memo(q, vec):
+        if last.get('id', object()) != q['id']:
+            last.update(id=q['id'], out=part(q, vec))
+        return last['out']
+    return memo
+
+
+def rerank_base_part(parts, args, pool):
+    """The base ranking's scores, with the best passage of every page (highest passage score) for evidence."""
+    base = rrf_part(parts, args.base, args, pool) if len(args.base) > 1 else parts[args.base[0]]
+    return lambda q, vec: (base(q, vec)[0], parts['passage'](q, vec)[1])
+
+
+def rescore_part(rr):
+    """(query, base scores, candidates, cap, best passages) -> ((page id, final score or None) pairs,
+    reranker scores or None), the first --rerank-top pages of the base ranking rescored."""
+    args = rr.args
+
+    def part(q, scores, cands, cap, best):
+        base = rank.ranked(scores, cands, max(cap, args.rerank_top))
+        head = [pid for pid, _ in base[:args.rerank_top]]
+        missing = sum(best.get(pid) is None for pid in head)
+        if missing:
+            raise SystemExit('query %s: %d of the top %d pages have no passage in the --passage-store; '
+                             'run with --common-pool; nothing written' % (q['id'], missing, len(head)))
+        texts = [rr.evidence.text(pid, best[pid]) for pid in head]
+        got = rerank.rerank_page_scores(q['query'], head, texts, rr.model_id, rr.cache, rr.batch, rr.call)
+        out = rerank.reorder(base, got, args.rerank_top, args.rerank_mix)[:cap]
+        return [(pid, s) for pid, s, _ in out], [None if r is None else round(r, 6) for _, _, r in out]
+    return part
+
+
 def build_scorer(args, stores, pool, docs):
     """One function per run: (query, vector) -> (scores by page id, best passage by page id or None)."""
     parts = {}
@@ -274,20 +355,28 @@ def build_scorer(args, stores, pool, docs):
         parts['page'] = page_part(stores['page'])
     if 'passage' in parts_of(args):
         parts['passage'] = passage_part(rank.prepare_passages(stores['passage']), args.agg)
+        if args.method == 'rerank':
+            parts['passage'] = memo_part(parts['passage'])
     if 'lexical' in parts_of(args):
         parts['lexical'] = lexical_part(args, docs)
     if args.method == 'blend':
         return blend_part(parts['page'], parts['passage'], args.alpha)
     if args.method == 'rrf':
-        return rrf_part(parts, args, pool)
+        return rrf_part(parts, args.parts, args, pool)
+    if args.method == 'rerank':
+        return rerank_base_part(parts, args, pool)
     return parts[args.method]
 
 
-def run_one(q, vec, cap, scorer, cands, counts=None, labels=None):
-    """Rank one query over the candidate page ids (a set) and score it; labels: page id -> label state."""
+def run_one(q, vec, cap, scorer, cands, counts=None, labels=None, rescore=None):
+    """Rank one query over the candidate page ids (a set) and score it; labels: page id -> label state;
+    rescore: a rescore_part, for the rerank method."""
     t = time.perf_counter()
     scores, best = scorer(q, vec)
-    top = rank.ranked(scores, cands, cap)
+    if rescore is None:
+        top, reranked = rank.ranked(scores, cands, cap), None
+    else:
+        top, reranked = rescore(q, scores, cands, cap, best)
     ms = round((time.perf_counter() - t) * 1000, 1)
     complete = len(top) == sum(1 for pid in scores if pid in cands)
     ids = [pid for pid, _ in top]
@@ -296,7 +385,9 @@ def run_one(q, vec, cap, scorer, cands, counts=None, labels=None):
            'cold_ms': ms, 'warm_ms': ms, 'capped': len(ids) >= cap, 'cap': cap, 'complete': complete}
     rec.update(ev.compute_metrics(q, ids))
     rec['relevant_ranks'] = ranks
-    rec['scores'] = [round(s, 4) for _, s in top]
+    rec['scores'] = [None if s is None else round(s, 4) for _, s in top]
+    if reranked is not None:
+        rec['rerank_scores'] = reranked
     relevant = set(q['relevant'])
     if relevant and measure.depth_ok(cap, rec['capped'], complete):  # a smaller cap would cut recall at 100
         rec['recall_at_100'] = len(relevant & set(ids[:measure.RECALL_DEPTH])) / len(relevant)
@@ -315,7 +406,7 @@ def run_one(q, vec, cap, scorer, cands, counts=None, labels=None):
 
 def check_finite_scores(records):
     for r in records:
-        if not all(math.isfinite(s) for s in r['scores']):
+        if not all(s is None or math.isfinite(s) for s in r['scores'] + r.get('rerank_scores', [])):
             raise SystemExit('query %s has a non-finite score; nothing written' % r['id'])
 
 
@@ -347,11 +438,16 @@ def rounded(x):
     return None if x is None else round(x, 4)
 
 
+def first_score(rec):
+    return next((s for s in rec['scores'] if s is not None), None)
+
+
 def top_scores(records):
     """Results in the top 10 and the best score per query, for no-answer queries next to answered ones."""
     def stats(rs):
+        firsts = [first_score(r) for r in rs]
         return {'queries': len(rs), 'returned_at_10': sum(min(10, len(r['returned'])) for r in rs),
-                'top_score': measure.spread(r['scores'][0] for r in rs if r['scores'])}
+                'top_score': measure.spread(s for s in firsts if s is not None)}
     return {'no_answer': stats([r for r in records if not r['relevant_ranks']]),
             'answered': stats([r for r in records if r['relevant_ranks']])}
 
@@ -371,6 +467,9 @@ def image_tag(args):
         return tag + ':' + args.lexical_unit
     if args.method == 'rrf':
         return tag + ':' + '+'.join(args.parts) + ':k%d' % args.rrf_k
+    if args.method == 'rerank':
+        tag += ':%s:top%d:w%d' % ('+'.join(args.base), args.rerank_top, args.window)
+        return tag + (':m%g' % args.rerank_mix if args.rerank_mix != 1 else '')
     if args.method != 'page':
         tag += ':' + args.agg
     if args.method == 'blend':
@@ -378,17 +477,22 @@ def image_tag(args):
     return tag
 
 
-def offline_block(args, pool, info, extra, query_prefix=None, identity=None, lexical_docs=None):
-    parts = parts_of(args)
-    return {'method': args.method, 'lexical_docs': lexical_docs,
-            'agg': args.agg if 'passage' in parts else None,
-            'alpha': args.alpha if args.method == 'blend' else None,
-            'parts': args.parts, 'rrf_k': args.rrf_k if args.method == 'rrf' else None,
-            'weights': args.weights, 'depth': args.depth if args.method == 'rrf' else None,
-            'lexical_unit': args.lexical_unit if 'lexical' in parts else None,
-            'pool_size': len(pool) if pool is not None else None,
-            'common_pool': args.common_pool,
-            'stores': info, 'query_prefix': query_prefix, **(identity or {}), 'extra_aggregate': extra}
+def offline_block(args, pool, info, extra, query_prefix=None, identity=None, lexical_docs=None, rr=None):
+    parts = args.base if args.method == 'rerank' else parts_of(args)
+    block = {'method': args.method, 'lexical_docs': lexical_docs,
+             'agg': args.agg if 'passage' in parts else None,
+             'alpha': args.alpha if args.method == 'blend' else None,
+             'parts': args.parts, 'rrf_k': args.rrf_k if fused(args) else None,
+             'weights': args.weights, 'depth': args.depth if fused(args) else None,
+             'lexical_unit': args.lexical_unit if 'lexical' in parts else None,
+             'pool_size': len(pool) if pool is not None else None,
+             'common_pool': args.common_pool,
+             'stores': info, 'query_prefix': query_prefix, **(identity or {}), 'extra_aggregate': extra}
+    if rr is not None:
+        block.update(base=args.base, rerank_top=args.rerank_top, window=args.window, rerank_mix=args.rerank_mix,
+                     rerank_model_id=rr.model_id,
+                     rerank_cache={'pairs_scored': rr.cache.scored, 'pairs_cached': rr.cache.cached})
+    return block
 
 
 def write_result(out_dir, name, result):
@@ -443,12 +547,66 @@ def identity(queries_sha, queries, cands):
             'missing_relevant': sum(len(set(q['relevant']) - cands) for q in queries)}
 
 
+def reranker_info(container):
+    """(model id, info) of the reranker server."""
+    try:
+        server = tei.info(container)
+    except RuntimeError as e:
+        raise SystemExit('error: reranker %s' % e) from None
+    model_id = server.get('model_id')
+    if not isinstance(model_id, str) or not model_id:
+        raise SystemExit('the reranker info has no model_id')
+    return model_id, server
+
+
+def rerank_call(container):
+    def call(query, texts):
+        try:
+            return tei.rerank_batch(query, texts, container=container)
+        except RuntimeError as e:
+            raise SystemExit('error: %s; nothing written (scores so far are in the cache)' % e) from None
+    return call
+
+
+def open_rerank(args, passage_store):
+    """Evidence, reranker identity and score cache of a rerank run; the passages file is checked first."""
+    ids, texts = rerank.load_passages(args.passages, passage_store.meta['ids'])
+    evidence = rerank.Evidence(ids, texts, args.window)
+    model_id, server = reranker_info(args.rerank_container)
+    size = server.get('max_client_batch_size')
+    batch = size if isinstance(size, int) and not isinstance(size, bool) and size >= 1 else RERANK_BATCH
+    cache = rerank.ScoreCache(args.rerank_cache)
+    return types.SimpleNamespace(args=args, evidence=evidence, model_id=model_id, batch=batch, cache=cache,
+                                 call=rerank_call(args.rerank_container))
+
+
+def rerank_progress(done, total, rr, started):
+    rate = rr.cache.scored / max(time.monotonic() - started, 1e-9)
+    print('rerank: %d/%d queries, %.1f pairs/s' % (done, total, rate), file=sys.stderr)
+
+
+def rank_queries(queries, stores, caps, scorer, cands, counts, labels, rr=None):
+    """One record per query; a rerank run (rr) checks at the end that the reranker's model did not change."""
+    qmeta, qdata = stores['query'] if stores else (None, None)
+    qrow = {qid: i for i, qid in enumerate(qmeta['ids'])} if qmeta else {}
+    rescore = rescore_part(rr) if rr is not None else None
+    records, started = [], time.monotonic()
+    for n, q in enumerate(queries, 1):
+        i = qrow.get(q['id'])
+        vec = qdata[i * qmeta['dim']:(i + 1) * qmeta['dim']] if qmeta else None
+        records.append(run_one(q, vec, caps[q['id']], scorer, cands, counts, labels[str(q['id'])], rescore))
+        if rr is not None:
+            rerank_progress(n, len(queries), rr, started)
+    if rr is not None and reranker_info(rr.args.rerank_container)[0] != rr.model_id:
+        raise SystemExit('the reranker\'s model changed during the run; nothing written')
+    return records
+
+
 def main(argv=None):
     args = parse_args(argv)
     queries, queries_sha, labels = measure.read_queries(args.queries)
     stores = load_stores(args)
-    qmeta, qdata = stores['query'] if stores else (None, None)
-    qrow = {qid: i for i, qid in enumerate(qmeta['ids'])} if qmeta else {}
+    qmeta = stores['query'][0] if stores else None
     if qmeta:
         check_query_store(qmeta, queries_sha, queries)
     caps = {q['id']: effective_cap(q, args.cap) for q in queries}
@@ -463,11 +621,12 @@ def main(argv=None):
     docs = candidate_docs(args, docs, cands)
     scorer = build_scorer(args, stores, cands, docs)
     counts = passage_counts(args, stores, docs)
-    records = []
-    for q in queries:
-        i = qrow.get(q['id'])
-        vec = qdata[i * qmeta['dim']:(i + 1) * qmeta['dim']] if qmeta else None
-        records.append(run_one(q, vec, caps[q['id']], scorer, cands, counts, labels[str(q['id'])]))
+    rr = open_rerank(args, stores['passage']) if args.method == 'rerank' else None
+    try:
+        records = rank_queries(queries, stores, caps, scorer, cands, counts, labels, rr)
+    finally:
+        if rr is not None:
+            rr.cache.close()
     check_finite_scores(records)
     now = datetime.datetime.now().astimezone()
     extra = extra_aggregate(records)
@@ -478,7 +637,7 @@ def main(argv=None):
               'latency': ev.latency_summary(records),
               'offline': offline_block(args, pool, info, extra, (qmeta or {}).get('extra', {}).get('prefix'),
                                        identity(queries_sha, queries, cands),
-                                       len(docs) if docs is not None else None)}
+                                       len(docs) if docs is not None else None, rr)}
     result['offline'].update(label_coverage=label_coverage(records), top_scores=top_scores(records),
                              passage_count_median=passage_count_median(records, counts, cands))
     name = now.strftime('run-%Y%m%d-%H%M%S') + '-' + args.label + '.json'

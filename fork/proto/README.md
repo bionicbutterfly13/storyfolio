@@ -61,6 +61,26 @@ to every part before fusion, and `--depth` is how many top results of each part 
         --passage-store <data dir>/passages-25-40 --pages <data dir>/pages.jsonl \
         [--rrf-k 60] [--weights 1,1,1] [--depth 200] --out-dir <runs dir> --label rrf-all
 
+Cross-encoder rerank (`rerank`): the local reranker (reached through `docker exec <reranker container> curl`)
+rescores the first `--rerank-top` pages of a base ranking and puts them, reordered, before the rest, which keep
+their base order. `--base` is one part (its own ranking) or several fused with RRF (`--rrf-k`, `--weights`,
+`--depth` as for `rrf`). The reranker reads each page's best passage (highest passage score from
+`--passage-store`, which is always needed) and `--window` neighbours on each side from the same page, from
+`--passages` (the file the store was embedded from: same ids in the same order, else it stops). A page's final
+score is `A * reranker score + (1 - A) * base score` (`--rerank-mix A`; the base score is min-max normalized over
+the rescored pages). Pages not rescored have `null` in `scores` and `rerank_scores`. Scores are cached by
+`sha256(model id, query, evidence text)` in `--rerank-cache` (hashes and numbers only; mode 600, refused through a
+symbolic link or inside a git work tree; one run at a time), so a rerun is free and an interrupted run resumes.
+The run stops without writing if the reranker's model id changed. Use `--common-pool` when a base store holds pages
+without passages:
+
+    python3 run_offline.py --queries <queries.json> --query-vectors <data dir>/queries-raw \
+        --method rerank --base page,passage,lexical --page-store <data dir>/page-vectors \
+        --passage-store <data dir>/passages-25-40 --passages <data dir>/passages-25-40.jsonl \
+        --pages <data dir>/pages.jsonl --rerank-cache <data dir>/rerank-cache.jsonl \
+        [--rerank-top 50] [--window 0|1|2] [--rerank-mix 1.0] [--rerank-container <reranker container>] \
+        --out-dir <runs dir> --label rerank-all
+
 Same candidates for two methods: `--common-pool` limits candidates to page ids present in every source of
 the run and in every `--also-store <prefix>` / `--also-pages <pages.jsonl>` (repeatable); it combines with
 `--pool` by intersection. The result's `offline` block records `candidates_sha256`, `judgments_sha256`,
