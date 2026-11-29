@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Rank journal pages for a query from stored vectors (offline).
+
+Standard library only. Vectors are L2-normalized, so the dot product is the cosine similarity.
+Stores are (meta, data) tuples as returned by vectors.load_store. Scores and ids only, no text.
+"""
+import heapq
+import math
+
+AGGS = {'max': 1, 'top2': 2, 'top3': 3}
+
+
+def dot(a, b):
+    return math.sumprod(a, b)
+
+
+def _row(data, dim, i):
+    return data[i * dim:(i + 1) * dim]
+
+
+def page_scores(query_vec, page_store):
+    meta, data = page_store
+    dim = meta['dim']
+    return {pid: dot(query_vec, _row(data, dim, i)) for i, pid in enumerate(meta['ids'])}
+
+
+class Passages:
+    """A passage store with its ids parsed once: page id and passage index per row."""
+
+    def __init__(self, store):
+        self.meta, self.data = store
+        self.dim = self.meta['dim']
+        self.pages = []
+        self.index = []
+        for sid in self.meta['ids']:
+            page, _, i = sid.rpartition('#')
+            if not page or not i.isdigit():
+                raise ValueError('bad passage id %r' % sid)
+            self.pages.append(page)
+            self.index.append(int(i))
+
+
+def prepare_passages(store):
+    return store if isinstance(store, Passages) else Passages(store)
+
+
+def _aggregate(found, agg):
+    found.sort(key=lambda t: (-t[0], t[1]))
+    best = found[:AGGS[agg]]
+    return sum(s for s, _ in best) / len(best), found[0][1]
+
+
+def passage_page_scores(query_vec, passage_store, agg='max'):
+    if agg not in AGGS:
+        raise ValueError('agg must be one of %s, got %r' % (', '.join(AGGS), agg))
+    ps = prepare_passages(passage_store)
+    by_page = {}
+    for row, page in enumerate(ps.pages):
+        score = dot(query_vec, _row(ps.data, ps.dim, row))
+        by_page.setdefault(page, []).append((score, ps.index[row]))
+    return {page: _aggregate(found, agg) for page, found in by_page.items()}
+
+
+def blend(passage_scores, page_scores, alpha):
+    out = {}
+    for pid in passage_scores.keys() | page_scores.keys():
+        p = passage_scores.get(pid)
+        g = page_scores.get(pid)
+        if p is None:
+            out[pid] = g
+        elif g is None:
+            out[pid] = p
+        else:
+            out[pid] = alpha * p + (1 - alpha) * g
+    return out
+
+
+def ranked(scores, pool=None, cap=None):
+    items = scores.items() if pool is None else ((k, v) for k, v in scores.items() if k in pool)
+    key = lambda kv: (-kv[1], kv[0])
+    if cap is None:
+        return sorted(items, key=key)
+    return heapq.nsmallest(cap, items, key=key)
