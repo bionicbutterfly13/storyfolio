@@ -1,4 +1,5 @@
 import contextlib
+import hashlib
 import io
 import json
 import math
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 
 import compare_runs as cr
+import measure
 
 SECRET = 'SECRET-WORDS'
 
@@ -127,9 +129,26 @@ class Metrics(unittest.TestCase):
         ra, rb = cr.related(run(A_RECORDS)), cr.related(run(B_RECORDS))
         ids = sorted(ra)
         # A top 10 not in B: q1 x1, x2; q2 x3; q3 x4, x5; q4 none -> 5, none relevant
-        self.assertEqual(cr.novel_at_10(ra, rb, ids), (5, 0, None, 5))
+        self.assertEqual(cr.novel_at_10(ra, rb, ids), (5, 0, 5))
         # B top 10 not in A: q1 x3; q2 r3 (relevant); q3 y0..y9 -> 12, 11 not relevant
-        self.assertEqual(cr.novel_at_10(rb, ra, ids), (12, 1, None, 11))
+        self.assertEqual(cr.novel_at_10(rb, ra, ids), (12, 1, 11))
+
+    def test_recall_at_100_follows_the_complete_flag_like_run_offline(self):
+        a = [dict(rec('q1', ['x1', 'r1', 'x2'], ['r1'], cap=3), complete=True)]  # len == cap, nothing cut
+        self.assertTrue(a[0]['capped'])
+        ra = cr.related(run(a))
+        rows = cr.pair_rows(ra, ra, {'q1': 3}, {'q1': 3}, ['q1'])
+        self.assertEqual(rows[0][2]['recall_at_100'], 1.0)
+        a[0]['complete'] = False
+        rows = cr.pair_rows(cr.related(run(a)), cr.related(run(a)), {'q1': 3}, {'q1': 3}, ['q1'])
+        self.assertNotIn('recall_at_100', rows[0][2])
+        del a[0]['complete']  # a run file without the flag: capped decides, as before
+        rows = cr.pair_rows(cr.related(run(a)), cr.related(run(a)), {'q1': 3}, {'q1': 3}, ['q1'])
+        self.assertNotIn('recall_at_100', rows[0][2])
+        self.assertTrue(measure.depth_ok(3, True, True))
+        self.assertFalse(measure.depth_ok(3, True, False))
+        self.assertTrue(measure.depth_ok(100, True, False))
+        self.assertTrue(measure.depth_ok(3, False))
 
 
 class CliBase(unittest.TestCase):
@@ -177,7 +196,12 @@ class Cli(CliBase):
         self.assertIn('novel_at_10 B: 12 known_relevant=1 not_known_relevant=11', lines)
         self.assertIn(cr.NEGATIVES_NOTE, lines)
         self.assertIn(cr.POOLING_NOTE, lines)
-        self.assertEqual(lines[-2], 'unverified checks: 1')  # queries_sha256 is in neither run
+        self.assertIn('check query_vectors: unverified (A has no query store data_sha256; '
+                      'B has no query store data_sha256)', lines)
+        i = lines.index('metric recall_at_100_known')
+        self.assertEqual(lines[i + 1], cr.RECALL_NOTE)
+        self.assertNotIn('metric recall_at_100', lines)
+        self.assertEqual(lines[-2], 'unverified checks: 2')  # queries_sha256 and the query store in neither run
 
     def test_query_id_mismatch_and_allow(self):
         code, out = self.go(run(A_RECORDS), run(B_RECORDS[:3]))
@@ -233,8 +257,10 @@ class Cli(CliBase):
             queries found by both overall mean_a mean_b diff same worse found_only_a found_only_b found_neither
             ci95 sign_p first relevant rank by query known-item late-page multi-entry a b novel_at_10 A B
             relevant_ids unverified has no and have judgments_sha256 candidates_sha256 queries_sha256
-            identical returned lists full top10 of known_relevant not_known_relevant checks'''.split())
+            identical returned lists full top10 of known_relevant not_known_relevant checks
+            query_vectors query store data_sha256 recall_at_100_known'''.split())
         labels |= set(re.findall(r"[a-z_']+", cr.POOLING_NOTE))
+        labels |= set(re.findall(r"[a-z_0-9']+", cr.RECALL_NOTE))
         labels |= set(re.split(r"[\s:]+", cr.NEGATIVES_NOTE))
         number = re.compile(r'^[-+]?\d+(\.\d+)?$')
         for token in re.split(r"[\s=,\[\]():;]+", out):
@@ -250,13 +276,19 @@ class Cli(CliBase):
         self.assertNotIn(SECRET, str(cm.exception))
 
 
-def queries_file(path, relevant=None):
-    """A harness queries file matching A_RECORDS/B_RECORDS, with explicit negatives; query text is SECRET."""
+def queries_file(path, relevant=None, partial=None, negative=None, irrelevant=None):
+    """A harness queries file matching A_RECORDS/B_RECORDS, with explicit negatives and optional judged_partial /
+    judged_not; query text is SECRET."""
     rel = {'q1': ['r1'], 'q2': ['r2', 'r3'], 'q3': ['r4'], 'q4': []}
     rel.update(relevant or {})
     irr = {'q1': ['x1', 'x3'], 'q2': [], 'q3': ['y0'], 'q4': ['x6']}
+    irr.update(irrelevant or {})
     items = [{'id': q, 'query': SECRET, 'mode': 'related', 'relevant': rel[q], 'irrelevant': irr[q]}
              for q in ('q1', 'q2', 'q3', 'q4')]
+    for item in items:
+        for key, extra in (('judged_partial', partial), ('judged_not', negative)):
+            if extra and item['id'] in extra:
+                item[key] = extra[item['id']]
     items.append({'id': 'e1', 'query': SECRET, 'mode': 'exact', 'relevant': ['zz']})
     with open(path, 'w') as f:
         json.dump({'queries': items}, f)
@@ -295,8 +327,9 @@ class Checks(CliBase):
         self.assertEqual(code, 0)
         for key in ('judgments_sha256', 'candidates_sha256', 'queries_sha256'):
             self.assertIn('check %s: unverified (A and B have no %s)' % (key.split('_')[0], key), out)
-        self.assertEqual(out.rstrip('\n').split('\n')[-1], 'unverified checks: 3')
-        full = {'judgments_sha256': 'j', 'candidates_sha256': 'c', 'queries_sha256': 'q'}
+        self.assertEqual(out.rstrip('\n').split('\n')[-1], 'unverified checks: 4')
+        full = {'judgments_sha256': 'j', 'candidates_sha256': 'c', 'queries_sha256': 'q',
+                'stores': {'query': {'data_sha256': 'v'}}}
         code, out = self.go(run(A_RECORDS, offline=full), run(B_RECORDS, offline=dict(full, queries_sha256='z')))
         self.assertEqual(code, 1)
         self.assertIn('check queries: MISMATCH', out)
@@ -336,27 +369,103 @@ class Checks(CliBase):
                                               '  no-answer            n=1 a=1 b=1'])
         self.assertNotIn('false_hits_at_10', self.go(run(A_RECORDS), run(B_RECORDS))[1])
 
-    def test_novel_at_10_split_with_queries(self):
-        path = queries_file(os.path.join(self.tmp.name, 'queries.json'))
-        judged = cr.load_judgments(path)
-        ra, rb = cr.related(run(A_RECORDS)), cr.related(run(B_RECORDS))
-        ids = sorted(ra)
-        self.assertEqual(cr.novel_at_10(ra, rb, ids, judged), (5, 0, 1, 4))   # x1 is a negative of q1
-        self.assertEqual(cr.novel_at_10(rb, ra, ids, judged), (12, 1, 2, 9))  # x3 (q1), y0 (q3)
+    def test_label_states_with_queries(self):
+        path = queries_file(os.path.join(self.tmp.name, 'queries.json'), partial={'q1': ['x2']},
+                            negative={'q3': ['y1']})
         code, out = self.go(run(A_RECORDS), run(B_RECORDS), '--queries', path)
-        self.assertIn('novel_at_10 A: 5 known_relevant=0 explicit_irrelevant=1 unjudged=4', out)
-        self.assertIn('novel_at_10 B: 12 known_relevant=1 explicit_irrelevant=2 unjudged=9', out)
-        self.assertNotIn(cr.NEGATIVES_NOTE, out)
-        self.assertNotIn('not_known_relevant', out)
+        self.assertEqual(code, 0)
+        lines = out.split('\n')
+        i = lines.index('labels_at_10 (top-10 slots by label from the --queries file; every related query)')
+        # A: q1 x1 not, r1 relevant, x2 partial; q2 r2 relevant, x3 unjudged; q3 x4, x5 unjudged; q4 x6 not.
+        # B: q1 r1 relevant, x3 not; q2 r2, r3 relevant; q3 y0, y1 not, y2..y9 unjudged; q4 x6 not.
+        self.assertEqual(lines[i + 1:i + 5], [
+            '  overall              n=4 a: relevant=2 partial=1 not=2 unjudged=3 b: relevant=3 partial=0 not=4 unjudged=8',
+            '  cat-x                n=2 a: relevant=2 partial=1 not=1 unjudged=1 b: relevant=3 partial=0 not=1 unjudged=0',
+            '  late-page            n=1 a: relevant=0 partial=0 not=0 unjudged=2 b: relevant=0 partial=0 not=2 unjudged=8',
+            '  no-answer            n=1 a: relevant=0 partial=0 not=1 unjudged=0 b: relevant=0 partial=0 not=1 unjudged=0'])
+        # only in A: q1 x1, x2; q2 x3; q3 x4, x5. Only in B: q1 x3; q2 r3; q3 y0..y9.
+        self.assertIn('only_in_this_run A: 5 relevant=0 partial=1 not=1 unjudged=3', lines)
+        self.assertIn('only_in_this_run B: 12 relevant=1 partial=0 not=3 unjudged=8', lines)
+        # queries with relevant ids: A 3 of 7 slots unjudged, B 8 of 14
+        self.assertIn('warning: run A has 42.9% unjudged top-10 slots (queries with relevant ids); '
+                      'its precision is a lower bound', lines)
+        self.assertIn('warning: run B has 57.1% unjudged top-10 slots (queries with relevant ids); '
+                      'its precision is a lower bound', lines)
+        self.assertIn(cr.LABELS_NOTE, lines)
+        for gone in ('novel_at_10', 'explicit_irrelevant', cr.POOLING_NOTE, cr.NEGATIVES_NOTE):
+            self.assertNotIn(gone, out)
 
-    def emit(self, *extra, name='unjudged.json'):
+    def test_unjudged_warning_needs_more_than_five_percent(self):
+        path = queries_file(os.path.join(self.tmp.name, 'queries.json'))
+        qf = measure.load_judgments(path)
+        ra = cr.related(run([rec('q1', ['r1'] + fill(9, 'x'), ['r1']), rec('q2', ['r2'] + fill(9, 'x'), ['r2'])]))
+
+        def labels(judged_in_q2):
+            return {'q1': dict({'r1': 'relevant'}, **{'x%d' % i: 'not' for i in range(9)}),
+                    'q2': dict({'r2': 'relevant'}, **{'x%d' % i: 'not' for i in range(judged_in_q2)})}
+        five = qf._replace(labels=labels(8))
+        self.assertEqual(cr.unjudged_warnings(ra, ra, ['q1', 'q2'], five), [])  # 1 of 20 unjudged: 5%, no warning
+        ten = qf._replace(labels=labels(7))
+        self.assertEqual(cr.unjudged_warnings(ra, ra, ['q1', 'q2'], ten), [
+            'warning: run %s has 10.0%% unjudged top-10 slots (queries with relevant ids); '
+            'its precision is a lower bound' % name for name in 'AB'])
+
+    def test_label_overlap_is_refused(self):
+        path = queries_file(os.path.join(self.tmp.name, 'queries.json'), negative={'q1': ['r1']})
+        with self.assertRaises(SystemExit) as cm:
+            measure.load_judgments(path)
+        self.assertIn('more than one', str(cm.exception))
+        self.assertNotIn(SECRET, str(cm.exception))
+
+    def test_query_vectors_check(self):
+        def with_store(records, sha, method=None):
+            r = run(records, offline={'stores': {'query': {'data_sha256': sha}} if sha else {}})
+            r['offline']['method'] = method or 'page'
+            return r
+        code, out = self.go(with_store(A_RECORDS, 'v1'), with_store(B_RECORDS, 'v1'))
+        self.assertIn('check query_vectors: ok', out.split('\n'))
+        code, out = self.go(with_store(A_RECORDS, 'v1'), with_store(B_RECORDS, 'v2'))
+        self.assertEqual(code, 1)
+        self.assertIn('check query_vectors: MISMATCH', out)
+        code, out = self.go(with_store(A_RECORDS, 'v1'), with_store(B_RECORDS, None, 'lexical'))
+        self.assertEqual(code, 0)
+        self.assertIn('check query_vectors: unverified (B is lexical-only (no query store))', out)
+        code, out = self.go(with_store(A_RECORDS, 'v1'), run(B_RECORDS))
+        self.assertIn('check query_vectors: unverified (B has no query store data_sha256)', out)
+
+    def test_queries_file_sha256_and_judgments_must_match_each_run(self):
+        path = queries_file(os.path.join(self.tmp.name, 'queries.json'))
+        with open(path, 'rb') as f:
+            sha = hashlib.sha256(f.read()).hexdigest()
+        rows = [['q1', ['r1'], ['x1', 'x3']], ['q2', ['r2', 'r3'], []], ['q3', ['r4'], ['y0']], ['q4', [], ['x6']]]
+        judged = hashlib.sha256(json.dumps(rows, separators=(',', ':')).encode()).hexdigest()
+        same = {'queries_sha256': sha, 'judgments_sha256': judged}
+        code, out = self.go(run(A_RECORDS, offline=same), run(B_RECORDS, offline=same), '--queries', path)
+        self.assertEqual(code, 0)
+        self.assertIn('check queries_file_sha256: ok', out.split('\n'))
+        self.assertIn('check queries_file_judgments: ok', out.split('\n'))
+        code, out = self.go(run(A_RECORDS, offline=same), run(B_RECORDS, offline=dict(same, queries_sha256='z')),
+                            '--queries', path)
+        self.assertEqual(code, 1)
+        self.assertIn('check queries_file_sha256: MISMATCH runs=B', out)
+        code, out = self.go(run(A_RECORDS, offline=same), run(B_RECORDS), '--queries', path)
+        self.assertEqual(code, 0)
+        self.assertIn('check queries_file_sha256: unverified (B has no queries_sha256)', out)
+        queries_file(path, irrelevant={'q1': ['x1']})  # only an irrelevant set changes
+        code, out = self.go(run(A_RECORDS, offline=same), run(B_RECORDS, offline=same), '--queries', path,
+                            '--allow-mismatch')
+        self.assertIn('check queries_file_judgments: MISMATCH runs=A,B', out)
+        self.assertIn('check queries_file_sha256: MISMATCH runs=A,B', out)
+
+    def emit(self, *extra, name='unjudged.json', queries=True):
         path = os.path.join(self.tmp.name, name)
+        if queries:
+            extra += ('--queries', queries_file(os.path.join(self.tmp.name, 'queries.json')))
         code, out = self.go(run(A_RECORDS), run(B_RECORDS), '--emit-unjudged', path, *extra)
         return code, out, path
 
     def test_emit_unjudged_with_queries(self):
-        qpath = queries_file(os.path.join(self.tmp.name, 'queries.json'))
-        code, out, path = self.emit('--queries', qpath)
+        code, out, path = self.emit()
         self.assertEqual(code, 0)
         self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
         with open(path) as f:
@@ -369,14 +478,21 @@ class Checks(CliBase):
         self.assertIn('unjudged written: queries=3 pairs=13', out)
         self.assertNotIn(path, out)
 
-    def test_emit_unjudged_without_queries_keeps_negatives(self):
-        code, out, path = self.emit()
+    def test_emit_unjudged_skips_partial_and_not(self):
+        qpath = queries_file(os.path.join(self.tmp.name, 'q2.json'), partial={'q1': ['x2']}, negative={'q3': ['y1']})
+        code, out, path = self.emit('--queries', qpath, queries=False)
+        self.assertEqual(code, 0)
         with open(path) as f:
-            items = json.load(f)
-        self.assertEqual([(i['query_id'], len(i['page_ids'])) for i in items],
-                         [('q1', 3), ('q2', 1), ('q3', 12), ('q4', 1)])
-        self.assertEqual(items[2]['page_ids'], sorted(items[2]['page_ids']))
-        self.assertIn('unjudged written: queries=4 pairs=17', out)
+            self.assertEqual(json.load(f), [
+                {'query_id': 'q2', 'page_ids': ['x3']},
+                {'query_id': 'q3', 'page_ids': ['x4', 'x5'] + ['y%d' % i for i in range(2, 10)]}])
+        self.assertIn('unjudged written: queries=2 pairs=11', out)
+
+    def test_emit_unjudged_needs_queries(self):
+        code, out, path = self.emit(queries=False)
+        self.assertEqual(code, 2)
+        self.assertIn('--queries', self.err)
+        self.assertFalse(os.path.exists(path))
 
     def test_emit_unjudged_refuses_a_symlink_or_a_git_work_tree(self):
         target = os.path.join(self.tmp.name, 'target.json')

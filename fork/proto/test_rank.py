@@ -18,6 +18,7 @@ except ImportError:
     vectors.load_store = None
     sys.modules['vectors'] = vectors
 
+import compare_runs
 import lexical
 import rank
 import run_offline
@@ -99,6 +100,21 @@ class Primitives(unittest.TestCase):
         with self.assertRaises(ValueError):
             rank.prepare_passages(store([('nohash', [1, 0, 0, 0])]))
 
+    def test_zero_padded_top2z_and_top3z(self):
+        top2z = rank.passage_page_scores(Q, passage_store(), 'top2z')
+        self.assertAlmostEqual(top2z['p-a'][0], 0.8, places=6)   # (1 + 0.6) / 2, as top2
+        self.assertAlmostEqual(top2z['p-b'][0], 0.4, places=6)   # one passage: 0.8 / 2, top2 keeps 0.8
+        self.assertEqual(top2z['p-b'][1], 0)
+        top3z = rank.passage_page_scores(Q, passage_store(), 'top3z')
+        self.assertAlmostEqual(top3z['p-a'][0], 1.6 / 3, places=6)
+        self.assertAlmostEqual(top3z['p-b'][0], 0.8 / 3, places=6)
+        self.assertAlmostEqual(top3z['p-c'][0], 0.0)
+        one = store([('x#0', [1, 0, 0, 0]), ('y#0', [1, 0, 0, 0]), ('y#1', [0, 1, 0, 0]), ('y#2', [0, 0, 1, 0])])
+        self.assertAlmostEqual(rank.passage_page_scores(Q, one, 'top3')['x'][0], 1.0)
+        self.assertAlmostEqual(rank.passage_page_scores(Q, one, 'top3')['y'][0], 1 / 3)
+        self.assertAlmostEqual(rank.passage_page_scores(Q, one, 'top3z')['x'][0], 1 / 3)
+        self.assertAlmostEqual(rank.passage_page_scores(Q, one, 'top3z')['y'][0], 1 / 3)
+
     def test_page_id_with_hash_parses_from_the_right(self):
         got = rank.passage_page_scores(Q, store([('a#b#3', [1, 0, 0, 0])]))
         self.assertEqual(got, {'a#b': (1.0, 3)})
@@ -122,13 +138,15 @@ class Cli(unittest.TestCase):
         self.dir = self.tmp.name
         self.stores = {'Q': query_store(), 'P': page_store(), 'G': passage_store()}
 
-    def write_queries(self, extra=None):
+    def write_queries(self, extra=None, fields=None):
         items = [
             {'id': 'r1', 'query': SECRET, 'mode': 'related', 'category': 'cat-x', 'relevant': ['p-b']},
             {'id': 'r2', 'query': SECRET, 'mode': 'related', 'category': 'cat-x', 'relevant': ['p-a', 'p-zz']},
             {'id': 'r3', 'query': SECRET, 'mode': 'related', 'category': 'no-answer'},
             {'id': 'e1', 'query': SECRET, 'mode': 'exact', 'category': 'cat-x', 'relevant': ['p-a']},
         ] + (extra or [])
+        for item in items:
+            item.update((fields or {}).get(item['id'], {}))
         path = os.path.join(self.dir, 'queries.json')
         with open(path, 'w') as f:
             json.dump({'queries': items}, f)
@@ -443,6 +461,114 @@ class Cli(unittest.TestCase):
         self.assertEqual(r1['passage_counts'], [3, 1, 2])
         _, res, _ = self.run_cli('--method', 'blend', '--page-store', 'P', '--passage-store', 'G')
         self.assertEqual(res['queries'][0]['passage_counts'], [3, 1, 2])
+
+    def labelled_queries(self):
+        return self.write_queries(fields={'r1': {'judged_partial': ['p-c']}, 'r2': {'judged_not': ['p-b']},
+                                          'r3': {'irrelevant': ['p-a']}})
+
+    def test_label_states_per_query_and_coverage(self):
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P', queries=self.labelled_queries())
+        r1, r2, r3 = res['queries']
+        self.assertEqual(r1['returned'], ['p-a', 'p-b', 'p-c'])
+        self.assertEqual(r1['labels_at_10'], {'relevant': 1, 'partial': 1, 'not': 0, 'unjudged': 1})
+        self.assertEqual(r1['labels_at_5'], r1['labels_at_10'])
+        self.assertEqual(r2['returned'], ['p-c', 'p-b', 'p-a'])
+        self.assertEqual(r2['labels_at_10'], {'relevant': 1, 'partial': 0, 'not': 1, 'unjudged': 1})
+        self.assertEqual(r3['labels_at_10'], {'relevant': 0, 'partial': 0, 'not': 1, 'unjudged': 2})
+        cov = res['offline']['label_coverage']
+        self.assertEqual(cov['overall'], {'queries': 2, 'judged_at_10': 0.6667, 'judged_at_5': 0.6667})
+        self.assertEqual(sorted(cov['by_category']), ['cat-x'])  # no-answer queries are left out
+        self.assertEqual((r1['recall_at_10'], r1['mrr']), (1.0, 0.5))  # partial scores as not relevant
+        _, plain, _ = self.run_cli('--method', 'page', '--page-store', 'P')
+        self.assertEqual(plain['queries'][0]['labels_at_10'], {'relevant': 1, 'partial': 0, 'not': 0, 'unjudged': 2})
+
+    def test_labels_at_5_and_at_10_differ_on_a_long_list(self):
+        q = {'id': 'x', 'mode': 'related', 'category': 'c', 'relevant': ['d1'], 'irrelevant': ['d7']}
+        scores = {'d%d' % i: 1 - i / 100 for i in range(12)}
+        labels = {'d1': 'relevant', 'd3': 'partial', 'd7': 'not'}
+        rec = run_offline.run_one(q, None, 100, lambda q, v: (scores, None), set(scores), None, labels)
+        self.assertEqual(rec['labels_at_5'], {'relevant': 1, 'partial': 1, 'not': 0, 'unjudged': 3})
+        self.assertEqual(rec['labels_at_10'], {'relevant': 1, 'partial': 1, 'not': 1, 'unjudged': 7})
+
+    def test_judged_keys_are_read_from_the_file_and_checked(self):
+        bad = self.write_queries(fields={'r1': {'judged_not': 'p-a'}})
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cli('--method', 'page', '--page-store', 'P', queries=bad)
+        self.assertIn('judged_not must be a list', str(cm.exception))
+        overlap = self.write_queries(fields={'r1': {'judged_partial': ['p-b']}})
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cli('--method', 'page', '--page-store', 'P', queries=overlap)
+        self.assertIn('more than one', str(cm.exception))
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'out')))
+
+    def test_judged_keys_change_queries_sha256_but_not_judgments_sha256(self):
+        _, plain, _ = self.run_cli('--method', 'page', '--page-store', 'P')
+        _, labelled, _ = self.run_cli('--method', 'page', '--page-store', 'P',
+                                      queries=self.write_queries(fields={'r1': {'judged_partial': ['p-c']}}))
+        self.assertEqual(plain['offline']['judgments_sha256'], labelled['offline']['judgments_sha256'])
+        self.assertNotEqual(plain['offline']['queries_sha256'], labelled['offline']['queries_sha256'])
+
+    def test_top_scores_of_no_answer_and_answered_queries(self):
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P')
+        self.assertEqual(res['offline']['top_scores'], {
+            'no_answer': {'queries': 1, 'returned_at_10': 3, 'top_score': {'min': 0.0, 'median': 0.0, 'max': 0.0}},
+            'answered': {'queries': 2, 'returned_at_10': 6, 'top_score': {'min': 1.0, 'median': 1.0, 'max': 1.0}}})
+        pool = os.path.join(self.dir, 'pool.jsonl')
+        with open(pool, 'w') as f:
+            f.write('{"id": "p-b"}\n')
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P', '--pool', pool)
+        self.assertEqual(res['offline']['top_scores']['answered']['top_score'],
+                         {'min': 0.6, 'median': 0.7, 'max': 0.8})
+
+    def test_passage_count_median_of_top_10_and_candidates(self):
+        _, res, _ = self.run_cli('--method', 'passage', '--passage-store', 'G', '--cap', '1')
+        self.assertEqual([r['passage_counts'] for r in res['queries']], [[3], [3], [2]])
+        self.assertEqual(res['offline']['passage_count_median'], {'top_10': 3, 'candidates': 2})
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P')
+        self.assertIsNone(res['offline']['passage_count_median'])
+
+    def test_zero_padded_agg_option(self):
+        _, res, _ = self.run_cli('--method', 'passage', '--passage-store', 'G', '--agg', 'top2z')
+        self.assertEqual(res['server']['image_tag'], 'offline:passage:top2z')
+        self.assertEqual(res['offline']['agg'], 'top2z')
+        r1 = res['queries'][0]
+        self.assertEqual((r1['returned'], r1['scores']), (['p-a', 'p-b', 'p-c'], [0.8, 0.4, 0.0]))
+
+    def test_complete_ranking_at_a_small_cap_gets_recall_at_100_in_both_tools(self):
+        _, res, _ = self.run_cli('--method', 'page', '--page-store', 'P', '--cap', '3')  # 3 candidates
+        r1 = res['queries'][0]
+        self.assertEqual((r1['capped'], r1['complete'], r1['recall_at_100']), (True, True, 1.0))
+        lines, errors = compare_runs.compare(res, res)
+        self.assertEqual(errors, [])
+        i = lines.index('metric recall_at_100_known')
+        self.assertRegex(lines[i + 2], r'^  overall +n=2 ')
+        _, cut, _ = self.run_cli('--method', 'page', '--page-store', 'P', '--cap', '2')
+        self.assertFalse(cut['queries'][0]['complete'])
+        lines, _ = compare_runs.compare(cut, cut)
+        self.assertRegex(lines[lines.index('metric recall_at_100_known') + 2], r'^  overall +n=0 ')
+
+    def test_compare_identity_checks_pass_on_offline_outputs(self):
+        queries = self.labelled_queries()
+        _, a, _ = self.run_cli('--method', 'page', '--page-store', 'P', queries=queries)
+        _, b, _ = self.run_cli('--method', 'blend', '--page-store', 'P', '--passage-store', 'G', queries=queries)
+        qf = compare_runs.measure.load_judgments(queries)
+        lines, errors = compare_runs.compare(a, b, qf=qf)
+        self.assertEqual(errors, [])
+        for name in ('query_vectors', 'queries_file_sha256', 'queries_file_judgments', 'judgments', 'queries'):
+            self.assertIn('check %s: ok' % name, lines)
+        self.stores['Q2'] = query_store()
+        self.stores['Q2'][0].update(source_sha256=self.sha, data_sha256='other')
+        argv_q2 = ['--queries', queries, '--query-vectors', 'Q2', '--out-dir', os.path.join(self.dir, 'out'),
+                   '--label', 'q2', '--method', 'page', '--page-store', 'P']
+        out = io.StringIO()
+        with mock.patch.object(run_offline.vectors, 'load_store', lambda prefix: self.stores[prefix]), \
+                contextlib.redirect_stdout(out):
+            run_offline.main(argv_q2)
+        with open(out.getvalue().strip().split('\n')[-1].split(' ', 1)[1]) as f:
+            c = json.load(f)
+        lines, errors = compare_runs.compare(a, c, qf=qf)
+        self.assertIn('check query_vectors: MISMATCH', lines)
+        self.assertTrue(errors)
 
     def test_compare_accepts_outputs(self):
         _, a, pa = self.run_cli('--method', 'page', '--page-store', 'P')
@@ -769,6 +895,12 @@ class LexicalCli(unittest.TestCase):
             for word in (WORD, 'quartz', 'unknownterm', 'stripes', 'crystal'):
                 self.assertNotIn(word, text)
                 self.assertNotIn(word, body)
+
+    def test_compare_says_a_lexical_run_has_no_query_store(self):
+        _, a, _ = self.run_cli('--method', 'page', '--page-store', 'P')
+        _, b, _ = self.run_cli('--method', 'lexical', '--pages', self.pages, vectors_arg=False)
+        lines, _ = compare_runs.compare(a, b)
+        self.assertIn('check query_vectors: unverified (B is lexical-only (no query store))', lines)
 
     def test_compare_accepts_outputs(self):
         _, a, _ = self.run_cli('--method', 'page', '--page-store', 'P')

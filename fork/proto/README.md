@@ -45,7 +45,7 @@ Rank offline and score with the eval harness (`fork/eval`); the output is a run 
     python3 run_offline.py --queries <queries.json> --query-vectors <data dir>/queries-raw \
         --method page --page-store <data dir>/page-vectors --out-dir <runs dir> --label offline-page
     python3 run_offline.py --queries <queries.json> --query-vectors <data dir>/queries-raw \
-        --method passage --passage-store <data dir>/passages-25-40 [--agg max|top2|top3] \
+        --method passage --passage-store <data dir>/passages-25-40 [--agg max|top2|top3|top2z|top3z] \
         --out-dir <runs dir> --label passage-max
     python3 run_offline.py ... --method blend --page-store ... --passage-store ... --alpha 0.5
 
@@ -73,26 +73,57 @@ pages outside the candidates do not change its scores; `lexical_docs` records ho
     python3 run_offline.py ... --method passage --passage-store <data dir>/passages-25-40 \
         --common-pool --also-store <data dir>/page-vectors --label passage-common
 
-`recall_at_100` is only recorded for a query whose cap is at least 100 or whose ranking was not cut.
+`--agg top2|top3` average a page's best 2 or 3 passages over the passages it has (a one-passage page keeps its
+score); `top2z|top3z` count missing passages as 0 and always divide by 2 or 3. The `offline` block's
+`passage_count_median` (top-10 pages vs all candidates) shows whether a method favours long or short pages.
+
+`recall_at_100` is only recorded for a query whose cap is at least 100 or whose ranking was not cut (each record
+stores `complete`; `compare_runs.py` and `summarize_runs.py` apply the same rule, from `measure.py`). It is recall
+of the known relevant pages only.
+
+Label states. Next to `relevant` and `irrelevant`, a related query in the queries file may carry
+`judged_partial` and `judged_not` (page ids a judge read and found partly relevant / not relevant). For a query a
+page is `relevant`, `partial`, `not` (`judged_not` or `irrelevant`) or `unjudged`; a page in two sets is refused.
+Partial and not score as not relevant; the states tell "read and rejected" from "never read". The scripts read
+these keys from the file's bytes (the harness drops them); `judgments_sha256` still covers `relevant` and
+`irrelevant` only, `queries_sha256` the whole file. Each query record has `labels_at_10` and `labels_at_5`; the
+`offline` block has `label_coverage` (share of judged top-10 / top-5 slots, queries with relevant ids, overall and
+by category) and `top_scores` (no-answer vs answered queries: results in the top 10, min/median/max best score),
+the data for choosing a score cut-off later.
 
 Paired comparison of two run files (`run_offline.py` or the harness's `run`; related queries only).
-It first checks the query ids, caps, relevant-id sets and the `judgments_sha256`, `candidates_sha256` and
-`queries_sha256` hashes; each check is `ok`, `MISMATCH` (stops unless `--allow-mismatch`) or `unverified`
-(a run lacks the information; reported and counted on the last line, never fatal). Then how many queries
-returned identical ordered lists (in full and in the top 10), per-metric means, B better/same/worse counts, a
-95% bootstrap interval and a sign test, first relevant ranks for known-item, late-page and multi-entry
-queries, and `novel_at_10` (pages in one run's top 10 that the other never returned; unjudged pages count as
-not relevant):
+It first checks the query ids, caps, relevant-id sets, the `judgments_sha256`, `candidates_sha256` and
+`queries_sha256` hashes and the query store's `data_sha256` (`query_vectors`; a lexical-only run has none); each
+check is `ok`, `MISMATCH` (stops unless `--allow-mismatch`) or `unverified` (a run lacks the information;
+reported and counted on the last line, never fatal). Then how many queries returned identical ordered lists (in
+full and in the top 10), per-metric means (`recall_at_100_known`), B better/same/worse counts, a 95% bootstrap
+interval and a sign test, first relevant ranks for known-item, late-page and multi-entry queries, and without
+`--queries` `novel_at_10` (pages in one run's top 10 that the other never returned; unjudged pages count as not
+relevant):
 
     python3 compare_runs.py <runs dir>/<run A>.json <runs dir>/<run B>.json [--allow-mismatch] \
         [--expect-identical] [--queries <queries.json>] [--emit-unjudged <data dir>/<unjudged.json>]
 
 `--expect-identical` lists the queries whose ordered lists differ and exits non-zero if any do.
-`--queries` (the file the runs were made from) also checks each query's relevant ids against the file,
-reports `false_hits_at_10` (top-10 pages the file marks irrelevant, by category, no-answer queries included)
-and splits `novel_at_10` into known relevant, explicitly irrelevant and unjudged. `--emit-unjudged` writes,
-per query, the page ids in either run's top 10 that are not yet judged (sorted by id; mode 600, refused
-inside a git work tree or through a symbolic link) and prints only the counts.
+`--queries` (the file the runs were made from) also checks each query's relevant ids against the file, the
+file's sha256 against each run's `queries_sha256` and its recomputed `judgments_sha256` (so `irrelevant` sets
+count) against each run's; reports `false_hits_at_10` (top-10 pages the file marks irrelevant, by category,
+no-answer queries included); and replaces `novel_at_10` with `labels_at_10` (each run's top-10 slots as
+relevant / partial / not / unjudged, overall and by category) and `only_in_this_run` (top-10 pages the other run
+never returned, same four states). A run with more than 5% unjudged top-10 slots (queries with relevant ids)
+gets a warning that its precision is a lower bound. `--emit-unjudged` needs `--queries` and writes, per query,
+the page ids of either run's top 10 in the `unjudged` state only (sorted by id; mode 600, refused inside a git
+work tree or through a symbolic link) and prints only the counts.
+
+One shareable row per run (no query ids, no query text): label (from the file name), method tag, queries; for
+the specific group (categories containing one of the substrings) how many have a relevant page at rank 3 or
+better, at 10 or better, none returned, and MRR; for the other queries with relevant ids (theme) precision@5,
+recall@10, MRR and `recall_at_100_known`; then each group's judged share of top-10 slots. It refuses runs whose
+`judgments_sha256`, `candidates_sha256` or `queries_sha256` differ (from each other or from the file) or are
+missing, unless `--allow-mismatch`:
+
+    python3 summarize_runs.py <runs dir>/<run A>.json [<runs dir>/<run B>.json ...] --queries <queries.json> \
+        [--specific-categories known-item,late-page,multi-entry] [--allow-mismatch]
 
 Stores carry a `data_sha256` of their `.f32`; `load_store` refuses a store without it, with a mismatch
 (rebuild it), with non-finite values, or with rows that are not unit length. `seal` is only for a legacy store

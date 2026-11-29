@@ -7,7 +7,8 @@ Stores are (meta, data) tuples as returned by vectors.load_store. Scores and ids
 import heapq
 import math
 
-AGGS = {'max': 1, 'top2': 2, 'top3': 3}
+AGGS = {'max': 1, 'top2': 2, 'top3': 3, 'top2z': 2, 'top3z': 3}
+ZERO_PAD = ('top2z', 'top3z')  # missing passages count as 0: always divide by 2 or 3
 WEIGHT_MIN, WEIGHT_MAX = 1e-6, 1e6
 K_MAX = 1e6
 
@@ -56,8 +57,9 @@ def prepare_passages(store):
 
 def _aggregate(found, agg):
     found.sort(key=lambda t: (-t[0], t[1]))
-    best = found[:AGGS[agg]]
-    return sum(s for s, _ in best) / len(best), found[0][1]
+    n = AGGS[agg]
+    best = found[:n]
+    return sum(s for s, _ in best) / (n if agg in ZERO_PAD else len(best)), found[0][1]
 
 
 def passage_page_scores(query_vec, passage_store, agg='max'):

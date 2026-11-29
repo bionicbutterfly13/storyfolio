@@ -7,10 +7,10 @@ Query and page text are private: this prints ids, ranks, counts and scores only.
 import argparse
 import collections
 import datetime
-import hashlib
 import json
 import math
 import os
+import statistics
 import sys
 import tempfile
 import time
@@ -21,14 +21,15 @@ sys.path.insert(0, os.path.join(HERE, '..', 'eval'))
 import export_pages  # noqa: E402
 import search_eval as ev  # noqa: E402
 import lexical  # noqa: E402
+import measure  # noqa: E402
 import pages  # noqa: E402
 import rank  # noqa: E402
 import vectors  # noqa: E402
+from measure import judgments_sha256, sha256_text  # noqa: E402
 
 METHODS = ('page', 'passage', 'blend', 'lexical', 'rrf')
 PARTS = ('page', 'passage', 'lexical')
 VECTOR_PARTS = ('page', 'passage')
-RECALL_DEPTH = 100
 
 
 def parse_args(argv):
@@ -221,16 +222,6 @@ def passage_counts(args, stores, docs):
     return None
 
 
-def sha256_text(text):
-    return hashlib.sha256(text.encode('utf-8')).hexdigest()
-
-
-def judgments_sha256(queries):
-    rows = sorted(([str(q['id']), sorted({str(r) for r in q['relevant']}),
-                    sorted({str(r) for r in q['irrelevant']})] for q in queries), key=lambda r: r[0])
-    return sha256_text(json.dumps(rows, separators=(',', ':')))
-
-
 def page_part(store):
     return lambda q, vec: (rank.page_scores(vec, store), None)
 
@@ -292,8 +283,8 @@ def build_scorer(args, stores, pool, docs):
     return parts[args.method]
 
 
-def run_one(q, vec, cap, scorer, cands, counts=None):
-    """Rank one query over the candidate page ids (a set) and score it."""
+def run_one(q, vec, cap, scorer, cands, counts=None, labels=None):
+    """Rank one query over the candidate page ids (a set) and score it; labels: page id -> label state."""
     t = time.perf_counter()
     scores, best = scorer(q, vec)
     top = rank.ranked(scores, cands, cap)
@@ -302,13 +293,16 @@ def run_one(q, vec, cap, scorer, cands, counts=None):
     ids = [pid for pid, _ in top]
     ranks = {r: (ids.index(r) + 1 if r in ids else None) for r in q['relevant']}
     rec = {'id': q['id'], 'mode': q['mode'], 'category': q['category'], 'returned': ids,
-           'cold_ms': ms, 'warm_ms': ms, 'capped': len(ids) >= cap, 'cap': cap}
+           'cold_ms': ms, 'warm_ms': ms, 'capped': len(ids) >= cap, 'cap': cap, 'complete': complete}
     rec.update(ev.compute_metrics(q, ids))
     rec['relevant_ranks'] = ranks
     rec['scores'] = [round(s, 4) for _, s in top]
     relevant = set(q['relevant'])
-    if relevant and (cap >= RECALL_DEPTH or complete):  # a smaller cap would cut recall at 100
-        rec['recall_at_100'] = len(relevant & set(ids[:RECALL_DEPTH])) / len(relevant)
+    if relevant and measure.depth_ok(cap, rec['capped'], complete):  # a smaller cap would cut recall at 100
+        rec['recall_at_100'] = len(relevant & set(ids[:measure.RECALL_DEPTH])) / len(relevant)
+    labels = measure.labels_of(q) if labels is None else labels
+    rec['labels_at_10'] = measure.label_counts(ids[:10], labels)
+    rec['labels_at_5'] = measure.label_counts(ids[:5], labels)
     found = [r for r in ranks.values() if r is not None]
     rec['first_relevant_rank'] = min(found) if found else None
     rec['relevant_not_candidates'] = len(relevant - cands)
@@ -336,6 +330,39 @@ def extra_aggregate(records):
                 'first_relevant_none': sum(1 for r in judged if r['first_relevant_rank'] is None)}
     cats = sorted({r['category'] for r in records})
     return {'overall': agg(records), 'by_category': {c: agg([r for r in records if r['category'] == c]) for c in cats}}
+
+
+def label_coverage(records):
+    """Share of top-10 and top-5 slots that are judged, over queries with relevant ids."""
+    def cov(rs):
+        at10, at5 = (measure.judged_share(measure.add_counts(r[k] for r in rs)) for k in ('labels_at_10', 'labels_at_5'))
+        return {'queries': len(rs), 'judged_at_10': rounded(at10), 'judged_at_5': rounded(at5)}
+    answered = [r for r in records if r['relevant_ranks']]
+    cats = sorted({r['category'] for r in answered})
+    return {'overall': cov(answered), 'by_category': {c: cov([r for r in answered if r['category'] == c])
+                                                      for c in cats}}
+
+
+def rounded(x):
+    return None if x is None else round(x, 4)
+
+
+def top_scores(records):
+    """Results in the top 10 and the best score per query, for no-answer queries next to answered ones."""
+    def stats(rs):
+        return {'queries': len(rs), 'returned_at_10': sum(min(10, len(r['returned'])) for r in rs),
+                'top_score': measure.spread(r['scores'][0] for r in rs if r['scores'])}
+    return {'no_answer': stats([r for r in records if not r['relevant_ranks']]),
+            'answered': stats([r for r in records if r['relevant_ranks']])}
+
+
+def passage_count_median(records, counts, cands):
+    """Median passage count of the top-10 pages (all queries) and of all candidates: a length-bias indicator."""
+    if counts is None:
+        return None
+    top = [n for r in records for n in r['passage_counts'][:10]]
+    return {'top_10': statistics.median(top) if top else None,
+            'candidates': statistics.median([counts[p] for p in cands]) if cands else None}
 
 
 def image_tag(args):
@@ -400,15 +427,6 @@ def effective_cap(q, default):
     return cap
 
 
-def load_related(path):
-    """Related queries and the file's sha256; the harness reads the file itself, so hash it before and after."""
-    before = vectors.sha256_file(path)
-    queries = [q for q in ev.load_queries(path) if q['mode'] == 'related']
-    if vectors.sha256_file(path) != before:
-        raise SystemExit('the --queries file changed while it was read; run again')
-    return queries, before
-
-
 def check_query_store(qmeta, sha, queries):
     """The query vectors must come from this queries file and cover every related query."""
     if qmeta.get('source_sha256') != sha:
@@ -427,7 +445,7 @@ def identity(queries_sha, queries, cands):
 
 def main(argv=None):
     args = parse_args(argv)
-    queries, queries_sha = load_related(args.queries)
+    queries, queries_sha, labels = measure.read_queries(args.queries)
     stores = load_stores(args)
     qmeta, qdata = stores['query'] if stores else (None, None)
     qrow = {qid: i for i, qid in enumerate(qmeta['ids'])} if qmeta else {}
@@ -449,7 +467,7 @@ def main(argv=None):
     for q in queries:
         i = qrow.get(q['id'])
         vec = qdata[i * qmeta['dim']:(i + 1) * qmeta['dim']] if qmeta else None
-        records.append(run_one(q, vec, caps[q['id']], scorer, cands, counts))
+        records.append(run_one(q, vec, caps[q['id']], scorer, cands, counts, labels[str(q['id'])]))
     check_finite_scores(records)
     now = datetime.datetime.now().astimezone()
     extra = extra_aggregate(records)
@@ -461,6 +479,8 @@ def main(argv=None):
               'offline': offline_block(args, pool, info, extra, (qmeta or {}).get('extra', {}).get('prefix'),
                                        identity(queries_sha, queries, cands),
                                        len(docs) if docs is not None else None)}
+    result['offline'].update(label_coverage=label_coverage(records), top_scores=top_scores(records),
+                             passage_count_median=passage_count_median(records, counts, cands))
     name = now.strftime('run-%Y%m%d-%H%M%S') + '-' + args.label + '.json'
     path = write_result(args.out_dir, name, result)
     print(head_text(result))
