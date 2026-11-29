@@ -81,3 +81,15 @@ def ranked(scores, pool=None, cap=None):
     if cap is None:
         return sorted(items, key=key)
     return heapq.nsmallest(cap, items, key=key)
+
+
+def rrf(rankings, k=60, weights=None):
+    """Reciprocal rank fusion: sum of weight / (k + rank) over the lists that hold the page."""
+    weights = [1.0] * len(rankings) if weights is None else weights
+    if len(weights) != len(rankings):
+        raise ValueError('need one weight per ranking')
+    out = {}
+    for ids, weight in zip(rankings, weights):
+        for rank_, pid in enumerate(ids, 1):
+            out[pid] = out.get(pid, 0.0) + weight / (k + rank_)
+    return out

@@ -17,6 +17,7 @@ except ImportError:
     vectors.load_store = None
     sys.modules['vectors'] = vectors
 
+import lexical
 import rank
 import run_offline
 
@@ -242,6 +243,255 @@ class Cli(unittest.TestCase):
         _, b, pb = self.run_cli('--method', 'passage', '--passage-store', 'G')
         self.assertIsInstance(run_offline.ev.compare_results(a, b), list)
         self.assertIn('overall B', run_offline.ev.format_compare(a, b))
+
+
+class Rrf(unittest.TestCase):
+    def test_values(self):
+        got = rank.rrf([['a', 'b', 'c'], ['b', 'c']])
+        self.assertAlmostEqual(got['a'], 1 / 61)
+        self.assertAlmostEqual(got['b'], 1 / 62 + 1 / 61)
+        self.assertAlmostEqual(got['c'], 1 / 63 + 1 / 62)
+
+    def test_weights(self):
+        got = rank.rrf([['a', 'b', 'c'], ['b', 'c']], weights=[2, 0.5])
+        self.assertAlmostEqual(got['a'], 2 / 61)
+        self.assertAlmostEqual(got['b'], 2 / 62 + 0.5 / 61)
+        self.assertAlmostEqual(got['c'], 2 / 63 + 0.5 / 62)
+
+    def test_k(self):
+        got = rank.rrf([['a', 'b'], ['b']], k=0)
+        self.assertEqual(got, {'a': 1.0, 'b': 1.5})
+        self.assertAlmostEqual(rank.rrf([['a']], k=10)['a'], 1 / 11)
+
+    def test_missing_pages_contribute_nothing(self):
+        got = rank.rrf([['a'], ['z', 'a']])
+        self.assertEqual(set(got), {'a', 'z'})
+        self.assertAlmostEqual(got['z'], 1 / 61)
+
+    def test_empty_and_bad_weights(self):
+        self.assertEqual(rank.rrf([]), {})
+        self.assertEqual(rank.rrf([[], []]), {})
+        with self.assertRaises(ValueError):
+            rank.rrf([['a'], ['b']], weights=[1])
+
+
+PAGES = [('p-a', 'zebra stripes run across the plain'), ('p-b', 'zebra zebra crystal'),
+         ('p-c', 'nothing relevant here')]
+PASSAGES = [('p-a', 0, 'zebra stripes'), ('p-a', 1, 'quartz'), ('p-b', 0, 'plain words'),
+            ('p-b', 1, 'zebra zebra crystal'), ('p-c', 0, 'nothing relevant')]
+WORD = 'zebra'
+
+
+class LexicalCli(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = self.tmp.name
+        self.stores = {'Q': query_store(), 'P': page_store(), 'G': passage_store()}
+        self.pages = self.write_jsonl('pages.jsonl', [
+            {'id': i, 'date': 'd', 'visibility': 'v', 'text': t, 'clean': t} for i, t in PAGES])
+        self.passages = self.write_jsonl('passages.jsonl', [
+            {'page_id': p, 'i': i, 'text': t} for p, i, t in PASSAGES])
+
+    def write_jsonl(self, name, rows):
+        path = os.path.join(self.dir, name)
+        with open(path, 'w') as f:
+            f.write(''.join(json.dumps(r) + '\n' for r in rows))
+        return path
+
+    def write_queries(self):
+        items = [
+            {'id': 'r1', 'query': WORD, 'mode': 'related', 'category': 'cat-x', 'relevant': ['p-b']},
+            {'id': 'r2', 'query': 'quartz', 'mode': 'related', 'category': 'cat-x', 'relevant': ['p-a']},
+            {'id': 'r3', 'query': 'unknownterm', 'mode': 'related', 'category': 'no-answer'},
+            {'id': 'e1', 'query': WORD, 'mode': 'exact', 'category': 'cat-x', 'relevant': ['p-a']},
+        ]
+        path = os.path.join(self.dir, 'queries.json')
+        with open(path, 'w') as f:
+            json.dump({'queries': items}, f)
+        return path
+
+    def run_cli(self, *extra, vectors_arg=True):
+        argv = ['--queries', self.write_queries(), '--out-dir', os.path.join(self.dir, 'out'),
+                '--label', 'lab'] + (['--query-vectors', 'Q'] if vectors_arg else []) + list(extra)
+        out = io.StringIO()
+        with mock.patch.object(run_offline.vectors, 'load_store', lambda prefix: self.stores[prefix]), \
+                contextlib.redirect_stdout(out):
+            run_offline.main(argv)
+        path = out.getvalue().strip().split('\n')[-1].split(' ', 1)[1]
+        with open(path) as f:
+            return out.getvalue(), json.load(f), path
+
+    def fails(self, *extra, **kw):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            self.run_cli(*extra, **kw)
+        return err.getvalue()
+
+    def test_lexical_page_needs_no_query_vectors(self):
+        text, res, path = self.run_cli('--method', 'lexical', '--pages', self.pages, vectors_arg=False)
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+        self.assertEqual(res['server'], {'image_tag': 'offline:lexical:page', 'version': None,
+                                         'embedding_model': None})
+        off = res['offline']
+        self.assertEqual((off['method'], off['lexical_unit'], off['parts'], off['rrf_k']),
+                         ('lexical', 'page', None, None))
+        self.assertEqual(off['stores'], {})
+        r1, r2, r3 = res['queries']
+        self.assertEqual(r1['returned'], ['p-b', 'p-a'])
+        self.assertGreater(r1['scores'][0], r1['scores'][1])
+        self.assertEqual(r1['relevant_ranks'], {'p-b': 1})
+        self.assertEqual(r2['returned'], [])
+        self.assertEqual(r2['relevant_ranks'], {'p-a': None})
+        self.assertEqual(r3['returned'], [])
+        self.assertNotIn('best_passages', r1)
+
+    def test_lexical_page_scores_are_bm25_rounded(self):
+        _, res, _ = self.run_cli('--method', 'lexical', '--pages', self.pages, vectors_arg=False)
+        idx = lexical.Bm25(lexical.load_page_docs(self.pages))
+        want = idx.scores(WORD)
+        r1 = res['queries'][0]
+        self.assertEqual(r1['scores'], [round(want[p], 4) for p in r1['returned']])
+
+    def test_lexical_passage_unit(self):
+        _, res, _ = self.run_cli('--method', 'lexical', '--lexical-unit', 'passage',
+                                 '--passages', self.passages, vectors_arg=False)
+        self.assertEqual(res['server']['image_tag'], 'offline:lexical:passage')
+        r1, r2, r3 = res['queries']
+        self.assertEqual(r1['returned'], ['p-b', 'p-a'])
+        self.assertEqual(r1['best_passages'], [1, 0])
+        self.assertEqual((r2['returned'], r2['best_passages']), (['p-a'], [1]))
+        self.assertEqual((r3['returned'], r3['best_passages']), ([], []))
+
+    def test_lexical_with_pool_and_cap(self):
+        pool = os.path.join(self.dir, 'pool.jsonl')
+        with open(pool, 'w') as f:
+            f.write('{"id": "p-a"}\n')
+        _, res, _ = self.run_cli('--method', 'lexical', '--pages', self.pages, '--pool', pool,
+                                 vectors_arg=False)
+        self.assertEqual(res['queries'][0]['returned'], ['p-a'])
+        _, res, _ = self.run_cli('--method', 'lexical', '--pages', self.pages, '--cap', '1',
+                                 vectors_arg=False)
+        self.assertEqual(res['queries'][0]['returned'], ['p-b'])
+        self.assertTrue(res['queries'][0]['capped'])
+
+    def test_rrf_two_parts(self):
+        _, res, _ = self.run_cli('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P',
+                                 '--pages', self.pages)
+        self.assertEqual(res['server']['image_tag'], 'offline:rrf:page+lexical:k60')
+        self.assertEqual(res['server']['embedding_model'], 'm1')
+        off = res['offline']
+        self.assertEqual((off['parts'], off['rrf_k'], off['weights'], off['depth'], off['lexical_unit']),
+                         (['page', 'lexical'], 60, [1.0, 1.0], 200, 'page'))
+        self.assertEqual(sorted(off['stores']), ['page', 'query'])
+        r1, r2, r3 = res['queries']
+        # r1: page ranking p-a, p-b, p-c; lexical ranking p-b, p-a: p-a and p-b tie, id order decides
+        self.assertEqual(r1['returned'], ['p-a', 'p-b', 'p-c'])
+        both = round(1 / 61 + 1 / 62, 4)
+        self.assertEqual(r1['scores'], [both, both, round(1 / 63, 4)])
+        self.assertNotIn('best_passages', r1)
+        # r2: vectors rank p-c, p-b, p-a; the word ranking is empty
+        self.assertEqual(r2['returned'], ['p-c', 'p-b', 'p-a'])
+        self.assertEqual(r2['scores'], [round(1 / 61, 4), round(1 / 62, 4), round(1 / 63, 4)])
+
+    def test_rrf_weights(self):
+        _, res, _ = self.run_cli('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P',
+                                 '--pages', self.pages, '--weights', '1,2')
+        self.assertEqual(res['offline']['weights'], [1.0, 2.0])
+        r1 = res['queries'][0]
+        self.assertEqual(r1['returned'], ['p-b', 'p-a', 'p-c'])
+        self.assertEqual(r1['scores'][:2], [round(1 / 62 + 2 / 61, 4), round(1 / 61 + 2 / 62, 4)])
+
+    def test_rrf_k(self):
+        _, res, _ = self.run_cli('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P',
+                                 '--pages', self.pages, '--rrf-k', '10')
+        self.assertEqual(res['server']['image_tag'], 'offline:rrf:page+lexical:k10')
+        self.assertEqual(res['queries'][0]['scores'][2], round(1 / 13, 4))
+
+    def test_rrf_depth(self):
+        _, res, _ = self.run_cli('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P',
+                                 '--pages', self.pages, '--depth', '1')
+        self.assertEqual(res['offline']['depth'], 1)
+        r1 = res['queries'][0]
+        self.assertEqual(r1['returned'], ['p-a', 'p-b'])
+        self.assertEqual(r1['scores'], [round(1 / 61, 4)] * 2)
+
+    def test_rrf_three_parts_with_best_passages(self):
+        _, res, _ = self.run_cli('--method', 'rrf', '--parts', 'page,passage,lexical', '--page-store', 'P',
+                                 '--passage-store', 'G', '--pages', self.pages, '--agg', 'top2')
+        self.assertEqual(res['server']['image_tag'], 'offline:rrf:page+passage+lexical:k60')
+        self.assertEqual(res['offline']['agg'], 'top2')
+        self.assertEqual(sorted(res['offline']['stores']), ['page', 'passage', 'query'])
+        r1 = res['queries'][0]
+        self.assertEqual(r1['returned'][:2], ['p-a', 'p-b'])
+        # best passages come from the passage part (top2 of p-a: index 1 first; p-b: index 0)
+        self.assertEqual(r1['best_passages'], [1, 0, 0])
+        self.assertAlmostEqual(r1['scores'][0], 1 / 61 + 1 / 61 + 1 / 62, places=4)
+
+    def test_rrf_best_passages_from_passage_unit_lexical(self):
+        _, res, _ = self.run_cli('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P',
+                                 '--lexical-unit', 'passage', '--passages', self.passages,
+                                 '--depth', '1')
+        self.assertEqual(res['server']['image_tag'], 'offline:rrf:page+lexical:k60')
+        self.assertEqual(res['offline']['lexical_unit'], 'passage')
+        r1 = res['queries'][0]
+        self.assertEqual(r1['returned'], ['p-a', 'p-b'])
+        self.assertEqual(r1['best_passages'], [None, 1])
+
+    def test_rrf_pool_applies_before_fusion(self):
+        pool = os.path.join(self.dir, 'pool.jsonl')
+        with open(pool, 'w') as f:
+            f.write('{"id": "p-b"}\n{"id": "p-c"}\n')
+        _, res, _ = self.run_cli('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P',
+                                 '--pages', self.pages, '--pool', pool)
+        r1 = res['queries'][0]
+        self.assertEqual(r1['returned'], ['p-b', 'p-c'])
+        self.assertEqual(r1['scores'], [round(1 / 61 + 1 / 61, 4), round(1 / 62, 4)])
+
+    def test_missing_options_give_clear_errors(self):
+        self.assertIn('--pages', self.fails('--method', 'lexical', vectors_arg=False))
+        self.assertIn('--passages', self.fails('--method', 'lexical', '--lexical-unit', 'passage',
+                                               '--pages', self.pages, vectors_arg=False))
+        self.assertIn('--query-vectors', self.fails('--method', 'page', '--page-store', 'P',
+                                                    vectors_arg=False))
+        self.assertIn('--passage-store', self.fails('--method', 'rrf', '--parts', 'page,passage',
+                                                    '--page-store', 'P'))
+        self.assertIn('--pages', self.fails('--method', 'rrf', '--parts', 'page,lexical',
+                                            '--page-store', 'P'))
+        self.assertIn('--query-vectors', self.fails('--method', 'rrf', '--parts', 'page,lexical',
+                                                    '--page-store', 'P', '--pages', self.pages,
+                                                    vectors_arg=False))
+
+    def test_bad_parts_and_weights(self):
+        self.assertIn('two or more', self.fails('--method', 'rrf', '--parts', 'page', '--page-store', 'P'))
+        self.assertIn('two or more', self.fails('--method', 'rrf', '--page-store', 'P'))
+        self.assertIn('--parts', self.fails('--method', 'rrf', '--parts', 'page,bogus', '--page-store', 'P'))
+        self.assertIn('--parts', self.fails('--method', 'rrf', '--parts', 'page,page', '--page-store', 'P'))
+        self.assertIn('--weights', self.fails('--method', 'rrf', '--parts', 'page,lexical',
+                                              '--page-store', 'P', '--pages', self.pages, '--weights', '1'))
+        self.assertIn('--weights', self.fails('--method', 'rrf', '--parts', 'page,lexical',
+                                              '--page-store', 'P', '--pages', self.pages, '--weights', 'a,b'))
+        self.assertIn('--depth', self.fails('--method', 'rrf', '--parts', 'page,lexical',
+                                            '--page-store', 'P', '--pages', self.pages, '--depth', '0'))
+
+    def test_output_has_no_query_or_page_text(self):
+        for extra in (('--method', 'lexical', '--pages', self.pages),
+                      ('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P', '--pages', self.pages)):
+            text, res, path = self.run_cli(*extra)
+            with open(path) as f:
+                body = f.read()
+            for word in (WORD, 'quartz', 'unknownterm', 'stripes', 'crystal'):
+                self.assertNotIn(word, text)
+                self.assertNotIn(word, body)
+
+    def test_compare_accepts_outputs(self):
+        _, a, _ = self.run_cli('--method', 'page', '--page-store', 'P')
+        _, b, _ = self.run_cli('--method', 'lexical', '--pages', self.pages)
+        _, c, _ = self.run_cli('--method', 'rrf', '--parts', 'page,lexical', '--page-store', 'P',
+                               '--pages', self.pages)
+        for x, y in ((a, b), (a, c), (b, c)):
+            self.assertIsInstance(run_offline.ev.compare_results(x, y), list)
+            self.assertIn('overall B', run_offline.ev.format_compare(x, y))
 
 
 if __name__ == '__main__':

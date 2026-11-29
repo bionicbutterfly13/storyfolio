@@ -44,6 +44,18 @@ Rank offline and score with the eval harness (`fork/eval`); the output is a run 
         --out-dir <runs dir> --label passage-max
     python3 run_offline.py ... --method blend --page-store ... --passage-store ... --alpha 0.5
 
+Word-based ranking (BM25) and rank fusion (RRF, "meaning + words"). `lexical` needs no query vectors;
+its unit is `page` (with `--pages`) or `passage` (with `--passages`). `rrf` fuses two or more of
+`page`, `passage`, `lexical`; each part takes the options of the stand-alone method, `--pool` applies
+to every part before fusion, and `--depth` is how many top results of each part enter the fusion:
+
+    python3 run_offline.py --queries <queries.json> --method lexical --lexical-unit page \
+        --pages <data dir>/pages.jsonl --out-dir <runs dir> --label bm25-page
+    python3 run_offline.py --queries <queries.json> --query-vectors <data dir>/queries-raw \
+        --method rrf --parts page,passage,lexical --page-store <data dir>/page-vectors \
+        --passage-store <data dir>/passages-25-40 --pages <data dir>/pages.jsonl \
+        [--rrf-k 60] [--weights 1,1,1] [--depth 200] --out-dir <runs dir> --label rrf-all
+
 Tests (synthetic text only):
 
     python3 -m unittest -v
