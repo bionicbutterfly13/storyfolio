@@ -154,6 +154,19 @@ made before checksums (no `data_sha256`); it refuses a store that already has on
 `run_offline.py` also refuses a query store whose `source_sha256` is not the `--queries` file's, or that
 lacks a related query: re-embed the queries.
 
+Entries. A journal entry often runs over several pages; Immich keeps their order in each page's local time
+(the pages of one entry are close in time; the gap that starts a new entry is set
+with `--max-gap-seconds`). `export-order` writes id and local time of every page with
+text (one read-only SELECT); `group` sorts the pages by (time, id) and starts a new entry wherever a page is more
+than `--max-gap-seconds` after the page before it. An entry's id is the id of its first page. With `--pages` it
+also lists the ids present on one side only (`not_in_pages`, `pages_without_order`), so a page file exported
+earlier can be reconciled with the current order. It prints counts only, including how many gaps sit just under
+and just over the cut:
+
+    python3 entries.py export-order --out <data dir>/page-order.jsonl
+    python3 entries.py group --order <data dir>/page-order.jsonl --out <data dir>/entries.json \
+        [--max-gap-seconds 600] [--pages <data dir>/pages.jsonl]
+
 Tests (synthetic text only):
 
     python3 -m unittest -v
