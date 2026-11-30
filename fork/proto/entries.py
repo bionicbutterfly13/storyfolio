@@ -14,12 +14,13 @@ import argparse
 import datetime
 import hashlib
 import json
+import math
+import os
 import statistics
 import subprocess
 import sys
 
 import export_pages
-import pages as pages_mod
 
 SQL = """select a.id || '|' || to_char(a."localDateTime" at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS')
 from asset a join asset_exif e on e."assetId" = a.id
@@ -85,6 +86,8 @@ def load_order(path):
             raise ValueError('%s: invalid JSON' % where) from None
         if not isinstance(obj, dict) or not isinstance(obj.get('id'), str) or not isinstance(obj.get('ts'), str):
             raise ValueError('%s: needs string keys id and ts' % where)
+        if not obj['id'].strip():
+            raise ValueError('%s: empty id' % where)
         try:
             parse_ts(obj['ts'])
         except ValueError:
@@ -96,6 +99,26 @@ def load_order(path):
     if not rows:
         raise ValueError('no rows')
     return rows, hashlib.sha256(data).hexdigest()
+
+
+def load_page_ids(path):
+    """Ids of a pages.jsonl. Reads the id only, so a page whose text the page loader would refuse still counts."""
+    ids = set()
+    with open(path, encoding='utf-8', newline='\n') as f:
+        for n, line in enumerate(f, 1):
+            if not line.strip():
+                continue
+            where = 'line %d' % n
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                raise ValueError('%s: invalid JSON' % where) from None
+            if not isinstance(obj, dict) or not isinstance(obj.get('id'), str) or not obj['id'].strip():
+                raise ValueError('%s: needs a non-empty string id' % where)
+            if obj['id'] in ids:
+                raise ValueError('%s: duplicate id' % where)
+            ids.add(obj['id'])
+    return ids
 
 
 # ---------- grouping ----------
@@ -111,8 +134,8 @@ def gaps(ordered):
 
 def group(rows, max_gap=DEFAULT_MAX_GAP):
     """Return entries [{'id', 'start', 'pages'}] in time order. A gap above max_gap starts a new entry."""
-    if max_gap < 0:
-        raise ValueError('max gap must not be negative')
+    if not math.isfinite(max_gap) or max_gap < 0:
+        raise ValueError('max gap must be a finite number of seconds, zero or more')
     ordered = sort_order(rows)
     entries = []
     for (page_id, ts), gap in zip(ordered, [None] + gaps(ordered)):
@@ -130,9 +153,16 @@ def size_counts(entries):
 
 
 def near_threshold(rows, max_gap):
-    """How many gaps sit close to the cut: (half..cut], (cut..double]. A sign of how sharp the cut is."""
+    """How many gaps sit close to the cut: (half..cut] stay joined, (cut..double] split. Shows how sharp it is."""
     g = gaps(sort_order(rows))
     return (sum(1 for s in g if max_gap / 2 < s <= max_gap), sum(1 for s in g if max_gap < s <= max_gap * 2))
+
+
+def refuse_output_is_input(out, inputs):
+    target = os.path.realpath(out)
+    for path in inputs:
+        if path and os.path.realpath(path) == target:
+            raise SystemExit('refusing to write %s: it is also an input' % out)
 
 
 # ---------- commands ----------
@@ -149,6 +179,7 @@ def cmd_export(args):
 
 def cmd_group(args):
     export_pages.refuse_unsafe_outputs([args.out])
+    refuse_output_is_input(args.out, [args.order, args.pages])
     try:
         rows, order_sha = load_order(args.order)
         entries = group(rows, args.max_gap_seconds)
@@ -158,7 +189,7 @@ def cmd_group(args):
               'pages': len(rows), 'entries': entries}
     if args.pages:
         try:
-            known = {p.id for p in pages_mod.load_pages(args.pages)}
+            known = load_page_ids(args.pages)
         except ValueError as e:
             raise SystemExit(str(e))
         ordered_ids = {i for i, _ in rows}
@@ -171,7 +202,7 @@ def cmd_group(args):
     print('entries: %d' % len(entries))
     print('pages per entry: median %g, max %d' % (statistics.median(sizes), max(sizes)))
     print('entries by size: %s' % ', '.join('%s: %d' % kv for kv in size_counts(entries).items()))
-    print('gaps near the cut of %ds: %d just under (above half of it), %d just over (up to double)'
+    print('gaps near the cut of %gs: %d at or under it (above half of it), %d over it (up to double)'
           % (args.max_gap_seconds, low, high))
     if args.pages:
         print('order pages not in --pages: %d' % len(result['not_in_pages']))

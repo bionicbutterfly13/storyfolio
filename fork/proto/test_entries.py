@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import stat
@@ -20,6 +21,11 @@ def cp(returncode=0, stdout='', stderr=''):
 def read_json(path):
     with open(path, encoding='utf-8') as f:
         return json.load(f)
+
+
+def read_bytes(path):
+    with open(path, 'rb') as f:
+        return f.read()
 
 
 def printed(so):
@@ -82,9 +88,10 @@ class Group(unittest.TestCase):
         self.assertEqual(en.group([('a', ts(0))], 0), [{'id': 'a', 'start': ts(0), 'pages': ['a']}])
         self.assertEqual([e['pages'] for e in en.group([('b', ts(0)), ('a', ts(0))], 0)], [['a', 'b']])
 
-    def test_negative_gap_refused(self):
-        with self.assertRaises(ValueError):
-            en.group([('a', ts(0))], -1)
+    def test_negative_and_non_finite_gap_refused(self):
+        for bad in (-1, float('nan'), float('inf')):
+            with self.assertRaises(ValueError):
+                en.group([('a', ts(0))], bad)
 
     def test_size_counts_and_near_threshold(self):
         got = [{'pages': ['x'] * n} for n in (1, 1, 2, 3, 4, 9, 10, 25)]
@@ -116,7 +123,8 @@ class Files(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(os.stat(self.order).st_mode), 0o600)
         rows, sha = en.load_order(self.order)
         self.assertEqual(rows, [('b', ts(1)), ('a', ts(0))])
-        self.assertEqual(len(sha), 64)
+        with open(self.order, 'rb') as f:
+            self.assertEqual(sha, hashlib.sha256(f.read()).hexdigest())
 
     def test_export_failure_hides_stderr_and_writes_nothing(self):
         with mock.patch('entries.subprocess.run', return_value=cp(2, '', 'ERROR: secret-words')):
@@ -140,7 +148,7 @@ class Files(unittest.TestCase):
 
     def test_load_order_errors(self):
         for bad in ('not json', json.dumps({'id': 'a'}), json.dumps({'id': 1, 'ts': ts(0)}),
-                    json.dumps({'id': 'a', 'ts': 'yesterday'})):
+                    json.dumps({'id': 'a', 'ts': 'yesterday'}), json.dumps({'id': '  ', 'ts': ts(0)})):
             with open(self.order, 'w', encoding='utf-8') as f:
                 f.write(json.dumps({'id': 'x', 'ts': ts(0)}) + '\n' + bad + '\n')
             with self.assertRaises(ValueError) as cm:
@@ -166,7 +174,8 @@ class Files(unittest.TestCase):
         self.assertEqual(got['version'], 1)
         self.assertEqual(got['max_gap_seconds'], 120)
         self.assertEqual(got['pages'], 3)
-        self.assertEqual(got['order_sha256'], en.load_order(self.order)[1])
+        with open(self.order, 'rb') as f:
+            self.assertEqual(got['order_sha256'], hashlib.sha256(f.read()).hexdigest())
         self.assertEqual([e['pages'] for e in got['entries']], [['a', 'b'], ['c']])
         self.assertNotIn('not_in_pages', got)
         self.assertEqual(stat.S_IMODE(os.stat(self.out).st_mode), 0o600)
@@ -189,11 +198,46 @@ class Files(unittest.TestCase):
         self.assertEqual(got['pages_without_order'], ['gone'])
         self.assertEqual([e['pages'] for e in got['entries']], [['a', 'b', 'new']])
 
+    def test_group_tolerates_page_text_the_page_loader_refuses(self):
+        self.write_order([('a', ts(0)), ('b', ts(1))])
+        pages = os.path.join(self.tmp.name, 'pages.jsonl')
+        with open(pages, 'w', encoding='utf-8') as f:
+            f.write(json.dumps({'id': 'a', 'text': '   '}) + '\n' + json.dumps({'id': 'b'}) + '\n')
+        with mock.patch('sys.stdout'):
+            en.main(['group', '--order', self.order, '--out', self.out, '--pages', pages])
+        got = read_json(self.out)
+        self.assertEqual((got['not_in_pages'], got['pages_without_order']), ([], []))
+        for bad in ('not json', json.dumps({'id': ''}), json.dumps({'id': 'a'}) + '\n' + json.dumps({'id': 'a'})):
+            with open(pages, 'w', encoding='utf-8') as f:
+                f.write(bad + '\n')
+            with self.assertRaises(SystemExit):
+                en.main(['group', '--order', self.order, '--out', self.out, '--pages', pages])
+
+    def test_group_refuses_output_that_is_an_input(self):
+        self.write_order([('a', ts(0))])
+        before = read_bytes(self.order)
+        pages = os.path.join(self.tmp.name, 'pages.jsonl')
+        with open(pages, 'w', encoding='utf-8') as f:
+            f.write(json.dumps({'id': 'a'}) + '\n')
+        for out in (self.order, pages, os.path.join(self.tmp.name, '.', 'page-order.jsonl')):
+            with self.assertRaises(SystemExit) as cm:
+                en.main(['group', '--order', self.order, '--out', out, '--pages', pages])
+            self.assertIn('also an input', str(cm.exception))
+        self.assertEqual(read_bytes(self.order), before)
+
+    def test_fractional_cut_is_printed_as_given(self):
+        self.write_order([('a', ts(0)), ('b', ts(0, ms=250)), ('c', ts(0, ms=600))])
+        with mock.patch('sys.stdout') as so:
+            en.main(['group', '--order', self.order, '--out', self.out, '--max-gap-seconds', '0.25'])
+        self.assertIn('cut of 0.25s', printed(so))
+        self.assertEqual([e['pages'] for e in read_json(self.out)['entries']], [['a', 'b'], ['c']])
+
     def test_group_refuses_bad_input_and_unsafe_output(self):
         self.write_order([('a', ts(0))])
-        with self.assertRaises(SystemExit):
-            en.main(['group', '--order', self.order, '--out', self.out, '--max-gap-seconds', '-5'])
-        self.assertFalse(os.path.exists(self.out))
+        for bad in ('-5', 'nan', 'inf'):
+            with self.assertRaises(SystemExit):
+                en.main(['group', '--order', self.order, '--out', self.out, '--max-gap-seconds', bad])
+            self.assertFalse(os.path.exists(self.out))
         os.symlink(os.path.join(self.tmp.name, 'elsewhere.json'), self.out)
         with self.assertRaises(SystemExit) as cm:
             en.main(['group', '--order', self.order, '--out', self.out])

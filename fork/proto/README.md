@@ -158,10 +158,13 @@ Entries. A journal entry often runs over several pages; Immich keeps their order
 (the pages of one entry are close in time; the gap that starts a new entry is set
 with `--max-gap-seconds`). `export-order` writes id and local time of every page with
 text (one read-only SELECT); `group` sorts the pages by (time, id) and starts a new entry wherever a page is more
-than `--max-gap-seconds` after the page before it. An entry's id is the id of its first page. With `--pages` it
-also lists the ids present on one side only (`not_in_pages`, `pages_without_order`), so a page file exported
-earlier can be reconciled with the current order. It prints counts only, including how many gaps sit just under
-and just over the cut:
+than `--max-gap-seconds` after the page before it (a gap equal to the cut stays in the entry; the cut must be a
+finite number, zero or more). An entry's id is the id of its first page. `--pages` only reports: it adds to the
+output the ids present on one side only (`not_in_pages`, `pages_without_order`) and prints their counts, so a
+page file exported earlier can be compared with the current order. It never changes the grouping: every page of
+the order file is grouped, whether or not `--pages` holds it, so such a page can open an entry and give it its
+id. `--out` may not be one of the input files. It prints counts only, including how many gaps sit close to the
+cut on either side:
 
     python3 entries.py export-order --out <data dir>/page-order.jsonl
     python3 entries.py group --order <data dir>/page-order.jsonl --out <data dir>/entries.json \
