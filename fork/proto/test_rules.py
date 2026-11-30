@@ -5,6 +5,7 @@ import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from unittest import mock
 
 import rules
 
@@ -60,7 +61,8 @@ class Build(unittest.TestCase):
         self.assertEqual(t01['roles'][1]['rulings'], [1, 6])
         self.assertEqual(t01['roles'][1]['means'],
                          'planned, not made. Covers: a journey is planned; or a journey is booked')
-        self.assertEqual(t01['roles'][2]['kind'], 'sub-element')
+        self.assertEqual(t01['roles'][2], {'code': 'dream', 'kind': 'sub-element', 'rulings': [2],
+                                           'means': 'dreamt. Covers: a journey in a dream'})
         self.assertEqual(t01['not_counted'], ['a commute'])
         self.assertEqual(t01['by_entry'], ['someone else may be travelling (as recommended)'])
         self.assertEqual(t01['by_owner'], ['the place name is unreadable (as recommended)'])
@@ -103,6 +105,67 @@ class Build(unittest.TestCase):
         refused(lambda r: r['date_rulings'][0].update(before='1994'))
         refused(lambda r: r['t01']['rows'].append(row(1, 'the same row number twice')))
 
+    def test_build_refuses_rows_and_flags_that_are_not_what_they_seem(self):
+        def refused(change_rulings=None, change_topics=None):
+            rulings, topics = rulings_file(), topics_file()
+            if change_rulings:
+                change_rulings(rulings)
+            if change_topics:
+                change_topics(topics)
+            with self.assertRaises(ValueError):
+                rules.build(rulings, topics, 'v1')
+        refused(change_topics=lambda t: t['topics'][0]['place'].update({'01': 'owner'}))    # row 1 placed twice
+        refused(change_topics=lambda t: t['topics'][0]['place'].update({' 1': 'owner'}))
+        refused(lambda r: r['t01'].update(complete='false'))
+        refused(lambda r: r['t01'].update(complete=1))
+        refused(lambda r: r['t02']['rows'][0].update(row=True))
+        refused(lambda r: r['t02']['rows'][0].update(row=1.0))
+        refused(lambda r: r['t02']['rows'][0].update(row=0))
+        refused(lambda r: r['t02']['rows'][0].update(description=''))
+        refused(lambda r: r['t02']['rows'][0].pop('owner_words_in_short'))
+        refused(lambda r: r.update(date_rulings={'topic': 't02'}))
+
+    def test_inputs_of_the_wrong_shape_are_refused_not_crashed_on(self):
+        def refused(change_rulings=None, change_topics=None):
+            rulings, topics = rulings_file(), topics_file()
+            if change_rulings:
+                change_rulings(rulings)
+            if change_topics:
+                change_topics(topics)
+            with self.assertRaises(ValueError):
+                rules.build(rulings, topics, 'v1')
+        refused(change_topics=lambda t: t.update(topics={}))
+        refused(change_topics=lambda t: t.update(topics=['t01', 't02', 't02L']))
+        refused(change_topics=lambda t: t['topics'][0].pop('place'))
+        refused(change_topics=lambda t: t['topics'][0].pop('title'))
+        refused(change_topics=lambda t: t['topics'][0].update(place=['planned']))
+        refused(change_topics=lambda t: t['topics'][0].update(roles=['planned']))
+        refused(change_topics=lambda t: t['topics'][0]['roles'].update(planned='counts'))
+        refused(change_topics=lambda t: t['topics'][0]['roles']['planned'].pop('label'))
+        refused(change_topics=lambda t: t['topics'][0]['place'].update({'1': ['planned']}))
+        refused(lambda r: r['t01'].update(rows={'1': 'x'}))
+        refused(lambda r: r['t01'].update(rows=['a journey is planned']))
+        refused(lambda r: r['date_rulings'][0].pop('description'))
+        refused(lambda r: r['date_rulings'][0].pop('ruled'))
+
+    def test_plain_is_added_by_the_build_and_cannot_be_placed_or_defined(self):
+        def message(change):
+            topics = topics_file()
+            change(topics)
+            with self.assertRaises(ValueError) as c:
+                rules.build(rulings_file(), topics, 'v1')
+            return str(c.exception)
+        self.assertIn('plain', message(lambda t: t['topics'][0]['place'].update({'1': 'plain'})))
+        self.assertIn('plain', message(lambda t: (t['topics'][0]['place'].update({'1': 'plain'}),
+                                                  t['topics'][0]['roles'].update(
+                                                      plain={'kind': 'counts', 'label': 'x'}))))
+
+    def test_several_rulings_by_date_on_one_topic_all_land(self):
+        rulings = rulings_file()
+        rulings['date_rulings'].append(dict(rulings['date_rulings'][0], before='1980-06-01'))
+        r = rules.build(rulings, topics_file(), 'v1')
+        self.assertEqual([d['before'] for d in r['topics'][1]['by_date']], ['1994-01-01', '1980-06-01'])
+
 
 class Check(unittest.TestCase):
     def test_a_built_rule_set_passes(self):
@@ -130,6 +193,34 @@ class Check(unittest.TestCase):
         broken(lambda x: x['topics'][1]['by_date'][0].update(before='1994-02-30'))
         broken(lambda x: x['topics'][1]['by_date'][0].update(effect='other'))
         broken(lambda x: x['topics'][1]['by_date'][0].update(means=''))
+
+    def test_check_refuses_values_of_the_wrong_kind(self):
+        def broken(change):
+            x = built()
+            change(x)
+            with self.assertRaises(ValueError):
+                rules.check(x)
+        broken(lambda x: x['topics'][0].update(rule=None))
+        broken(lambda x: x['topics'][0].update(title=''))
+        broken(lambda x: x['topics'][0].update(not_counted='a commute'))
+        broken(lambda x: x['topics'][0].update(by_entry=[1]))
+        broken(lambda x: x['topics'][0].update(by_owner=['']))
+        broken(lambda x: x['topics'][0].update(by_date={}))
+        broken(lambda x: x['topics'][0].update(roles={}))
+        broken(lambda x: x['topics'][0].update(needs=1))
+        broken(lambda x: x.update(topics={}))
+        broken(lambda x: x.update(topics=['t01']))
+        broken(lambda x: x.update(principles='one principle'))
+        broken(lambda x: x.update(principles=[None]))
+        broken(lambda x: x.update(version=''))
+        broken(lambda x: x.update(version=2))
+        broken(lambda x: x['topics'][0].update(id='t01\n'))
+        broken(lambda x: x['topics'][0]['roles'][1].update(code='planned\n'))
+        broken(lambda x: x['topics'][1]['by_date'][0].update(before='1994-01-01\n'))
+        broken(lambda x: x['topics'][0]['roles'][1].update(rulings=[True, 6.0]))
+        broken(lambda x: x['topics'][0]['roles'][1].update(rulings='16'))
+        with self.assertRaises(ValueError):
+            rules.check(['not', 'an', 'object'])
 
     def test_load_reads_and_checks(self):
         with tempfile.TemporaryDirectory() as d:
@@ -186,9 +277,19 @@ class ApplyDates(unittest.TestCase):
         self.assertEqual(self.labels, {'t02': 1, 't02L': 2, 't01': 3})
 
     def test_a_page_date_that_is_not_a_date_is_refused(self):
-        for bad in ('', None, '1993', '22 May 1989', '1993-02-30', '1993-13-01T00:00:00'):
+        for bad in ('', None, '1993', '22 May 1989', '1993-02-30', '1993-13-01T00:00:00', '1993-12-31garbage',
+                    '1993-12-31T25:00:00', '1993-12-31T', '1993-12-31 10:00:00', '1993-12-31\n', 19931231):
             with self.assertRaises(ValueError, msg=repr(bad)):
                 rules.apply_dates(self.labels, bad, self.rules)
+
+    def test_every_rule_by_date_of_a_topic_is_applied_whatever_their_order(self):
+        for at in (0, 1):
+            r = built()
+            r['topics'][1]['by_date'].insert(at, {'before': '2000-01-01', 'effect': 'another-person', 'ruled': 'x',
+                                                  'means': 'a second rule'})
+            self.assertEqual(rules.apply_dates({'t02': 1}, '1999-06-01', r), ({}, {'t02': 'another-person'}), at)
+            self.assertEqual(rules.apply_dates({'t02': 1}, '1989-06-01', r), ({}, {'t02': 'another-person'}), at)
+            self.assertEqual(rules.apply_dates({'t02': 1}, '2000-01-01', r), ({'t02': 1}, {}), at)
 
     def test_the_earliest_matching_rule_names_the_effect(self):
         r = built()
@@ -314,6 +415,27 @@ class CommandLine(unittest.TestCase):
             json.dump(changed, f)
         with self.assertRaises(SystemExit):
             self.run_main('check', '--rules', self.out, '--rulings', self.rulings, '--topics', self.topics)
+
+    def test_same_rule_set_tells_json_types_apart(self):
+        a, b = built(), built()
+        self.assertTrue(rules.same_rule_set(a, b))
+        b['topics'][0]['roles'][1]['rulings'] = [True, 6.0]
+        self.assertEqual(a, b)                       # Python calls these equal; JSON does not
+        self.assertFalse(rules.same_rule_set(a, b))
+
+    def test_build_without_replace_never_overwrites_a_file_that_appears_meanwhile(self):
+        real_build = rules.build
+
+        def build_while_another_writer_finishes(*args):
+            with open(self.out, 'w', encoding='utf-8') as f:
+                f.write('written by someone else')
+            return real_build(*args)
+        with mock.patch.object(rules, 'build', build_while_another_writer_finishes):
+            with self.assertRaises(SystemExit):
+                self.build()
+        with open(self.out, encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'written by someone else')
+        self.assertEqual(sorted(os.listdir(self.dir.name)), ['rules.json', 'rulings.json', 'topics.json'])
 
     def test_check_needs_both_sources_or_neither(self):
         self.build()

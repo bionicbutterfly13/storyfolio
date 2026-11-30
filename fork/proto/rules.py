@@ -24,6 +24,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 
 import entries
 import export_pages
@@ -31,9 +32,11 @@ import export_pages
 KINDS = ('counts', 'sub-element')
 EFFECTS = ('another-person',)
 NOT, ENTRY, OWNER = 'not-counted', 'entry', 'owner'
-CODE = re.compile(r'^[a-z][a-z-]*$')
-TOPIC = re.compile(r'^t\d\d[A-Z]?$')
-DAY = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+CODE = re.compile(r'[a-z][a-z-]*')
+TOPIC = re.compile(r't\d\d[A-Z]?')
+DAY = re.compile(r'\d{4}-\d{2}-\d{2}')
+STAMP = re.compile(r'\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d{1,6})?)?')
+ROW = re.compile(r'[1-9]\d*')
 TOPIC_KEYS = ('title', 'rule', 'roles', 'not_counted', 'by_entry', 'by_owner', 'by_date')
 
 
@@ -62,7 +65,7 @@ def read_json(path):
 
 
 def is_day(text):
-    if not isinstance(text, str) or not DAY.match(text):
+    if not isinstance(text, str) or not DAY.fullmatch(text):
         return False
     try:
         datetime.date.fromisoformat(text)
@@ -71,32 +74,75 @@ def is_day(text):
     return True
 
 
+def page_day(stamp):
+    """The day of a page's date: 'YYYY-MM-DD' or 'YYYY-MM-DDTHH:MM:SS[.fraction]'. Raises ValueError."""
+    if isinstance(stamp, str) and STAMP.fullmatch(stamp):
+        try:
+            datetime.datetime.fromisoformat(stamp)
+            return stamp[:10]
+        except ValueError:
+            pass
+    raise ValueError('page date %r is not an ISO date' % (stamp,))
+
+
+def is_text(x):
+    return isinstance(x, str) and bool(x.strip())
+
+
+def is_row(x):
+    return isinstance(x, int) and not isinstance(x, bool) and x >= 1
+
+
+def same_rule_set(a, b):
+    """True when two rule sets are the same JSON. Python calls 1, 1.0 and True equal; JSON does not."""
+    return json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+
+
 # ---------- the rule set ----------
 def check(rules):
     """Raise ValueError unless the rule set is complete and consistent."""
+    if not isinstance(rules, dict):
+        raise ValueError('rule set: not a JSON object')
     for key in ('version', 'decided_by', 'principles', 'topics'):
         if key not in rules:
             raise ValueError('rule set: missing %r' % key)
+    if not is_text(rules['version']):
+        raise ValueError('rule set: the version must be text')
+    if not isinstance(rules['principles'], list) or not all(is_text(p) for p in rules['principles']):
+        raise ValueError('rule set: the principles must be a list of text')
+    if not isinstance(rules['topics'], list) or not all(isinstance(t, dict) for t in rules['topics']):
+        raise ValueError('rule set: the topics must be a list of objects')
     seen = set()
     for t in rules['topics']:
         tid = t.get('id', '')
-        if not TOPIC.match(tid) or tid in seen:
-            raise ValueError('rule set: bad or repeated topic id %r' % tid)
+        if not isinstance(tid, str) or not TOPIC.fullmatch(tid) or tid in seen:
+            raise ValueError('rule set: bad or repeated topic id %r' % (tid,))
         for key in TOPIC_KEYS:
             if key not in t:
                 raise ValueError('%s: missing %r' % (tid, key))
+        if not is_text(t['title']) or not is_text(t['rule']):
+            raise ValueError('%s: title and rule must be text' % tid)
+        for key in ('not_counted', 'by_entry', 'by_owner'):
+            if not isinstance(t[key], list) or not all(is_text(x) for x in t[key]):
+                raise ValueError('%s: %s must be a list of text' % (tid, key))
+        for key in ('roles', 'by_date'):
+            if not isinstance(t[key], list) or not all(isinstance(x, dict) for x in t[key]):
+                raise ValueError('%s: %s must be a list of objects' % (tid, key))
         codes = [r.get('code') for r in t['roles']]
         if not codes or codes[0] != 'plain':
             raise ValueError('%s: the first role must be "plain"' % tid)
         if len(codes) != len(set(codes)):
             raise ValueError('%s: a role code appears twice' % tid)
         for r in t['roles']:
-            if not CODE.match(r.get('code') or '') or r.get('kind') not in KINDS or not r.get('means'):
+            if (not isinstance(r.get('code'), str) or not CODE.fullmatch(r['code']) or r.get('kind') not in KINDS
+                    or not is_text(r.get('means'))):
                 raise ValueError('%s: bad role %r' % (tid, r.get('code')))
+            if 'rulings' in r and (not isinstance(r['rulings'], list) or not all(is_row(x) for x in r['rulings'])):
+                raise ValueError('%s: the rulings of role %s must be row numbers' % (tid, r['code']))
         if t.get('needs') is not None and t['needs'] not in seen:
             raise ValueError('%s: needs a topic that comes before it' % tid)
         for d in t['by_date']:
-            if not is_day(d.get('before')) or d.get('effect') not in EFFECTS or not d.get('means'):
+            if not is_day(d.get('before')) or d.get('effect') not in EFFECTS or not is_text(d.get('means')):
                 raise ValueError('%s: bad rule by date' % tid)
         seen.add(tid)
 
@@ -144,12 +190,10 @@ def parse_label(token, rules_roles):
 def apply_dates(labels, page_date, rules):
     """Apply the rules by date to the labels of one part of a page.
 
-    `labels` maps topic id to anything; `page_date` is the date of the page, ISO, its first ten characters the
-    day. Returns (kept, set_aside): set_aside maps each removed topic to the effect that removed it. A rule
+    `labels` maps topic id to anything; `page_date` is the date of the page: 'YYYY-MM-DD', or that followed by
+    'THH:MM:SS' and an optional fraction. Returns (kept, set_aside): set_aside maps each removed topic to the effect that removed it. A rule
     removes its topic on pages dated before its day; a topic that needs a removed topic goes with it."""
-    day = page_date[:10] if isinstance(page_date, str) else ''
-    if not is_day(day):
-        raise ValueError('page date %r is not an ISO date' % (page_date,))
+    day = page_day(page_date)
     effect = {}
     for t in rules['topics']:
         hit = next((d['effect'] for d in t['by_date'] if day < d['before']), None)
@@ -196,15 +240,31 @@ def build(rulings, topics, version):
     for key in ('decided_by', 'ruled', 'source', 'plain', 'principles', 'topics'):
         if key not in topics:
             raise ValueError('topics: missing %r' % key)
-    table = [t.get('id') for t in topics['topics']]
+    if not isinstance(topics['topics'], list) or not all(isinstance(t, dict) for t in topics['topics']):
+        raise ValueError('topics: the topics must be a list of objects')
+    for t in topics['topics']:
+        tid = t.get('id')
+        if any(key not in t for key in ('id', 'title', 'rule', 'needs', 'place', 'roles')):
+            raise ValueError('topics: %r needs id, title, rule, needs, place and roles' % (tid,))
+        if not isinstance(t['place'], dict) or not all(isinstance(v, str) for v in t['place'].values()):
+            raise ValueError('topics: the place of %r must map row numbers to text' % (tid,))
+        if not isinstance(t['roles'], dict) or not all(
+                isinstance(r, dict) and 'kind' in r and 'label' in r for r in t['roles'].values()):
+            raise ValueError('topics: every role of %r needs a kind and a label' % (tid,))
+    table = [t['id'] for t in topics['topics']]
     ruled_topics = {k for k, v in rulings.items() if isinstance(v, dict) and 'rows' in v}
     if ruled_topics != set(table) or len(table) != len(set(table)):
         raise ValueError('the topics ruled and the topics in the table differ: %s'
                          % ' '.join(sorted(ruled_topics ^ set(table))))
     by_date = {}
-    for d in rulings.get('date_rulings', []):
+    dated = rulings.get('date_rulings', [])
+    if not isinstance(dated, list) or not all(isinstance(d, dict) for d in dated):
+        raise ValueError('date_rulings must be a list of objects')
+    for d in dated:
         if d.get('topic') not in table:
             raise ValueError('a ruling by date names an unknown topic: %r' % d.get('topic'))
+        if any(key not in d for key in ('before', 'effect', 'ruled', 'description', 'owner_words_in_short')):
+            raise ValueError('a ruling by date needs before, effect, ruled, description and owner_words_in_short')
         by_date.setdefault(d['topic'], []).append({
             'before': d['before'], 'effect': d['effect'], 'ruled': d['ruled'],
             'means': 'on pages dated before %s: %s (in short: %s)' % (d['before'], d['description'],
@@ -213,13 +273,24 @@ def build(rulings, topics, version):
     for t in topics['topics']:
         tid = t['id']
         rows = rulings[tid]['rows']
+        if not isinstance(rows, list) or not all(isinstance(x, dict) for x in rows):
+            raise ValueError('%s: the ruled rows must be a list of objects' % tid)
+        if rulings[tid].get('complete') is not True:
+            raise ValueError('%s: the rulings are not marked complete' % tid)
+        for x in rows:
+            if not is_row(x.get('row')) or not is_text(x.get('description')) or not is_text(
+                    x.get('owner_words_in_short')):
+                raise ValueError('%s: a ruled row needs a row number from 1, a description and the words in short'
+                                 % tid)
         ruled = {x['row']: x for x in rows}
-        try:
-            place = {int(k): v for k, v in t['place'].items()}
-        except ValueError:
-            raise ValueError('%s: a placed row is not a number' % tid)
-        if not rulings[tid].get('complete') or len(ruled) != len(rows) or set(ruled) != set(place):
+        if not all(ROW.fullmatch(k) for k in t['place']):
+            raise ValueError('%s: a placed row is not a plain row number' % tid)
+        place = {int(k): v for k, v in t['place'].items()}
+        if len(ruled) != len(rows) or set(ruled) != set(place):
             raise ValueError('%s: the rows placed are not the rows ruled' % tid)
+        if 'plain' in t['roles'] or 'plain' in place.values():
+            raise ValueError('%s: plain is added by the build; it cannot be defined or have rows placed under it'
+                             % tid)
         used = {v for v in place.values() if v not in (NOT, ENTRY, OWNER)}
         if used != set(t['roles']):
             raise ValueError('%s: roles used and roles defined differ: %s'
@@ -251,6 +322,20 @@ def print_counts(rules):
         print('%s: %d' % (key, n))
 
 
+def write_new(out, text):
+    """Write a file that must not exist yet. Raises FileExistsError, and leaves the file alone, if it does
+    by the time of writing."""
+    export_pages.refuse_unsafe_outputs([out])
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(out)), prefix='.rules-', suffix='.tmp')
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(text + '\n')
+        os.link(tmp, out)  # unlike a rename, a link never replaces an existing file
+    finally:
+        os.unlink(tmp)
+
+
 def cmd_build(args):
     export_pages.refuse_unsafe_outputs([args.out])
     entries.refuse_output_is_input(args.out, [args.rulings, args.topics])
@@ -264,7 +349,14 @@ def cmd_build(args):
         rules = build(read_json(args.rulings), read_json(args.topics), args.version)
     except ValueError as e:
         raise SystemExit(str(e))
-    export_pages.write_atomic(args.out, [json.dumps(rules, indent=1, ensure_ascii=False)])
+    text = json.dumps(rules, indent=1, ensure_ascii=False)
+    if args.replace:
+        export_pages.write_atomic(args.out, [text])
+    else:
+        try:
+            write_new(args.out, text)
+        except FileExistsError:
+            raise SystemExit('%s exists: pass --replace with a new version' % args.out)
     print_counts(rules)
 
 
@@ -273,7 +365,8 @@ def cmd_check(args):
         raise SystemExit('give both --rulings and --topics, or neither')
     try:
         rules = load(args.rules)
-        if args.rulings and build(read_json(args.rulings), read_json(args.topics), rules['version']) != rules:
+        if args.rulings and not same_rule_set(
+                build(read_json(args.rulings), read_json(args.topics), rules['version']), rules):
             raise ValueError('%s is not what the rulings and the topics build' % args.rules)
     except ValueError as e:
         raise SystemExit(str(e))

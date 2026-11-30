@@ -196,20 +196,24 @@ labelled with. `rules.py build` makes it from two private files. The rulings fil
 `t02L`), `{"complete": true, "rows": [{"row": 1, "description", "owner_words_in_short"}]}`: the kinds of
 borderline text that has a ruling. The topics file holds `decided_by`, `ruled`, `source`, `plain` (what the
 role `plain` means), `principles` and `topics`: `[{"id", "title", "rule", "needs", "place", "roles"}]`, where
-`place` sends every ruled row to a role of the topic or to `not-counted`, `entry` (decided from the whole entry)
-or `owner` (checked by hand), and `roles` is `{code: {"kind": "counts"|"sub-element", "label"}}`. The build
-stops unless the rows placed are exactly the rows ruled, the roles used are exactly the roles defined, and the
-topics ruled are exactly the topics in the table, so no ruling is lost or invented. A label is `<topic>.<role>`,
-with `?` after it when the judge cannot tell (`parse_label`); every topic has the role `plain`; `needs` names a
-topic whose label must sit on the same part. `render` gives the rule set as text for a judge.
+`place` (`{"1": "planned", ...}`, keyed by row number) sends every ruled row to one of the roles defined in
+`roles` or to `not-counted`, `entry` (decided from the whole entry) or `owner` (checked by hand), and
+`roles` is `{code: {"kind": "counts"|"sub-element", "label"}}`. The build adds the role `plain` (the rule is met
+directly) to every topic as its first role; `plain` cannot be defined in `roles` and no row can be placed under
+it. The build stops unless `complete` is `true`, the rows placed are exactly the rows ruled, the roles used are
+exactly the roles defined, and the topics ruled are exactly the topics in the table, so no ruling is lost or
+invented. A label is `<topic>.<role>`, with `?` after it when the judge cannot tell (`parse_label`); `needs`
+names a topic whose label must sit on the same part. `render` gives the rule set as text for a judge.
 
 Rules by date: `date_rulings` in the rulings file
 (`[{"topic", "before": "YYYY-MM-DD", "effect": "another-person", "ruled", "description", "owner_words_in_short"}]`)
 say that on pages dated before a day the topic's name means someone else. They go under their topic as `by_date`,
 are left out of `render`, and are applied to the judged labels afterwards by `apply_dates(labels, page date,
-rules)`, which sets aside that topic and every topic that needs it. `check` validates a rule set; with both
-sources it also fails unless the file is exactly what they build. An existing rule set is replaced only with
-`--replace` and a new version. Neither command prints rule text:
+rules)`, which sets aside that topic and every topic that needs it; the page date is `YYYY-MM-DD`, alone or
+followed by `THH:MM:SS` and an optional fraction, as `export-order` writes it. `check` validates a rule set; with
+both sources it also fails unless the file is, as JSON, exactly what they build. An existing rule set is
+replaced only with `--replace` and a new version; without `--replace` an existing file is never written over,
+also when it appears while the build runs. Neither command prints rule text:
 
     python3 rules.py build --rulings <data dir>/rulings.json --topics <data dir>/topics.json \
         --version <new version> --out <data dir>/topic-rules.json [--replace]
