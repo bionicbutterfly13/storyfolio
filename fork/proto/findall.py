@@ -9,8 +9,9 @@ Standard library only. Prints query ids and numbers only.
 Per query of the given categories: R (relevant pages known), recall at R (R-precision), recall at each depth,
 average precision (relevant pages never returned count 0), the depth at which 50%, 80%, 90% and 100% of the
 relevant pages are found, and how many partial pages sit in the top R. Recall past the end of a returned list is
-known only when the run ranked every candidate (complete); otherwise it is left empty. A run must hold every
-query of the key and be made from the same key file (queries_sha256) unless --allow-mismatch.
+known only when the run returned every candidate (as many pages as its candidate_count); otherwise it is left
+empty. The answer key decides each query's category. A run must hold every query of those categories exactly
+once and be made from the same key file (queries_sha256) unless --allow-mismatch.
 """
 import argparse
 import os
@@ -25,6 +26,10 @@ DEFAULT_CATEGORIES = ('find-all', 'find-all-person')
 
 def metrics(returned, relevant, partial=(), depths=DEFAULT_DEPTHS, complete=False):
     """Find-all metrics of one ranking; None when there are no relevant pages."""
+    if not isinstance(returned, list) or not all(isinstance(p, str) for p in returned):
+        raise ValueError('the returned list must be a list of page ids')
+    if not isinstance(complete, bool):
+        raise ValueError('complete must be true or false')
     if len(set(returned)) != len(returned):
         raise ValueError('a page is returned twice')
     if not depths or any(not isinstance(d, int) or d < 1 for d in depths) or len(set(depths)) != len(depths):
@@ -104,23 +109,34 @@ def main(argv=None):
     depths = parse_depths(args.depths)
     cats = {c for c in args.categories.split(',') if c}
     key = measure.load_judgments(args.queries)
-    asked = sorted(qid for qid, labels in key.labels.items() if key.judgments[qid][0])
+    category = {str(q['id']): q['category'] for q in measure.read_queries(args.queries)[0]}
+    asked = sorted(qid for qid in key.labels if category[qid] in cats)
     out = []
     for path in args.runs:
         run = measure.load_run(path)
         if measure.stored(run, 'queries_sha256') != key.sha256 and not args.allow_mismatch:
             raise SystemExit('%s was not made from this answer key (queries_sha256 differs)' % run_label(path))
+        ids = [str(r.get('id')) for r in run.get('queries', []) if r.get('mode') == 'related']
+        if len(ids) != len(set(ids)):
+            raise SystemExit('%s holds a query twice' % run_label(path))
         recs = measure.related(run)
+        count = measure.stored(run, 'candidate_count')
+        if not isinstance(count, int) or isinstance(count, bool):
+            raise SystemExit('%s has no candidate_count: cannot tell whether a ranking is complete'
+                             % run_label(path))
         rows = []
         for qid in asked:
             rec = recs.get(qid)
             if rec is None:
                 raise SystemExit('%s has no record of query %s' % (run_label(path), qid))
-            if rec.get('category') not in cats:
+            if not key.judgments[qid][0]:
                 continue
             partial = {p for p, s in key.labels[qid].items() if s == 'partial'}
+            returned, complete = rec.get('returned'), rec.get('complete')
             try:
-                m = metrics(rec['returned'], key.judgments[qid][0], partial, depths, bool(rec.get('complete')))
+                if isinstance(complete, bool) and isinstance(returned, list):
+                    complete = complete and len(returned) >= count
+                m = metrics(returned, key.judgments[qid][0], partial, depths, complete)
             except ValueError as e:
                 raise SystemExit('%s, query %s: %s' % (run_label(path), qid, e))
             rows.append((qid, m))

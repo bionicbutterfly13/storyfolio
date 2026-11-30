@@ -25,6 +25,12 @@ class Metrics(unittest.TestCase):
         self.assertEqual(m['recall_at'], {5: 2 / 3})
         self.assertEqual(m['depth_for'][1.0], None)
 
+    def test_depth_for_every_fraction(self):
+        returned = ['a', 'z', 'b', 'c', 'y', 'd', 'e', 'x', 'f', 'g', 'h', 'i', 'j']
+        rel = set('abcdefghij')
+        m = fa.metrics(returned, rel, depths=(1,), complete=True)
+        self.assertEqual(m['depth_for'], {0.5: 7, 0.8: 11, 0.9: 12, 1.0: 13})
+
     def test_all_found(self):
         m = fa.metrics(['b', 'a', 'z'], {'a', 'b'}, depths=(1,), complete=True)
         self.assertEqual((m['recall_at_r'], m['average_precision'], m['depth_for'][1.0]), (1.0, 1.0, 2))
@@ -35,6 +41,11 @@ class Metrics(unittest.TestCase):
     def test_refusals(self):
         with self.assertRaises(ValueError):
             fa.metrics(['a', 'a'], {'a'}, depths=(1,), complete=True)
+        for returned in ('ab', ['a', 1], None):
+            with self.assertRaises(ValueError):
+                fa.metrics(returned, {'a'}, depths=(1,), complete=True)
+        with self.assertRaises(ValueError):
+            fa.metrics(['a'], {'a'}, depths=(1,), complete='false')
         for bad in ((), (0,), (5, 5)):
             with self.assertRaises(ValueError):
                 fa.metrics(['a'], {'a'}, depths=bad, complete=True)
@@ -72,7 +83,7 @@ def run_file(d, name, sha, order_a, order_b, complete=True):
         {'id': 'tA', 'mode': 'related', 'category': 'find-all', 'returned': order_a, 'complete': complete},
         {'id': 'tB', 'mode': 'related', 'category': 'find-all-person', 'returned': order_b, 'complete': complete},
         {'id': 'e1', 'mode': 'related', 'category': 'single-event', 'returned': ['a'], 'complete': complete}],
-        'offline': {'queries_sha256': sha}}
+        'offline': {'queries_sha256': sha, 'candidate_count': len(order_a)}}
     path = os.path.join(d, name)
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(run, f)
@@ -116,6 +127,51 @@ class CommandLine(unittest.TestCase):
         run['queries'] = run['queries'][1:]
         with open(a, 'w', encoding='utf-8') as f:
             json.dump(run, f)
+        with self.assertRaises(SystemExit):
+            self.run_main(a, '--queries', self.key)
+
+    def rewrite(self, path, change):
+        with open(path, encoding='utf-8') as f:
+            run = json.load(f)
+        change(run)
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(run, f)
+
+    def test_the_key_decides_the_category_not_the_run(self):
+        a = run_file(self.dir.name, 'run-c.json', self.sha, ['a', 'b'], ['y'])
+        self.rewrite(a, lambda r: r['queries'][0].update(category='single-event'))
+        self.assertIn('tA', self.run_main(a, '--queries', self.key))
+
+    def test_a_ranking_cut_short_is_not_complete(self):
+        a = run_file(self.dir.name, 'run-d.json', self.sha, ['x'], ['y'])
+        self.rewrite(a, lambda r: r['offline'].update(candidate_count=4))
+        out = self.run_main(a, '--queries', self.key, '--depths', '2')
+        row = next(line for line in out.splitlines() if line.startswith('tA '))
+        self.assertEqual(row.split()[3], '-')                      # recall at 2 unknown, not 0.000
+        self.rewrite(a, lambda r: r['offline'].pop('candidate_count'))
+        with self.assertRaises(SystemExit):                        # cannot tell without the count
+            self.run_main(a, '--queries', self.key, '--depths', '2')
+
+    def test_bad_records_are_refused(self):
+        changes = [lambda r: r['queries'].append(dict(r['queries'][0])),          # a query twice
+                   lambda r: r['queries'][0].update(returned='ab'),
+                   lambda r: r['queries'][0].update(complete='false')]
+        for n, change in enumerate(changes):
+            a = run_file(self.dir.name, 'run-e%d.json' % n, self.sha, ['a', 'b'], ['y'])
+            self.rewrite(a, change)
+            with self.assertRaises(SystemExit, msg=n):
+                self.run_main(a, '--queries', self.key)
+
+    def test_a_missing_query_without_sure_pages_is_refused_too(self):
+        with open(self.key, encoding='utf-8') as f:
+            key = json.load(f)
+        key['queries'].append({'id': 'tC', 'query': 'q c', 'mode': 'related', 'category': 'find-all',
+                               'relevant': [], 'irrelevant': [], 'judged_partial': ['a']})
+        with open(self.key, 'w', encoding='utf-8') as f:
+            json.dump(key, f)
+        with open(self.key, 'rb') as f:
+            sha = hashlib.sha256(f.read()).hexdigest()
+        a = run_file(self.dir.name, 'run-f.json', sha, ['a', 'b'], ['y'])
         with self.assertRaises(SystemExit):
             self.run_main(a, '--queries', self.key)
 

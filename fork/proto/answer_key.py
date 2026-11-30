@@ -44,8 +44,10 @@ def build_key(queries, labels, pool, wording='original', kinds=DEFAULT_KINDS):
         raise ValueError('no query kinds given')
     if not pool:
         raise ValueError('the pool is empty')
-    if 'read' not in labels or 'labels' not in labels:
-        raise ValueError('the labels file needs "read" (every segment read) and "labels"')
+    if not isinstance(labels.get('read'), list) or not isinstance(labels.get('labels'), dict):
+        raise ValueError('the labels file needs "read" (a list of every segment read) and "labels"')
+    if not all(isinstance(s, str) for s in labels['read']):
+        raise ValueError('"read" must list segment ids')
     read = set(labels['read'])
     read_pages = {page_of(s) for s in read}
     sure, unsure = {}, {}
@@ -59,8 +61,12 @@ def build_key(queries, labels, pool, wording='original', kinds=DEFAULT_KINDS):
             (unsure if entry['unsure'] else sure).setdefault(topic, set()).add(page)
     items = queries['queries']
     ids = [q.get('id') for q in items]
+    if not all(isinstance(i, str) and i.strip() for i in ids):
+        raise ValueError('every query needs an id that is text')
     if len(ids) != len(set(ids)):
         raise ValueError('a query id appears twice')
+    if not all(isinstance(q.get('kind'), str) and q['kind'] for q in items):
+        raise ValueError('every query needs a kind')
     out, skipped, outside = [], {}, {}
     for q in items:
         if q.get('kind') not in kinds:
@@ -88,19 +94,19 @@ def read_bytes(path):
         return f.read()
 
 
-def load_pool(path):
+def parse_pool(raw):
+    """Page ids of a JSONL pool file, from its bytes (read once, so the recorded sha256 matches)."""
     pool = set()
-    with open(path, encoding='utf-8', newline='\n') as f:
-        for n, line in enumerate(f, 1):
-            if not line.strip():
-                continue
-            try:
-                pid = json.loads(line)['id']
-            except (ValueError, KeyError, TypeError):
-                raise SystemExit('pool line %d: need a JSON object with an id' % n) from None
-            if not isinstance(pid, str) or not pid.strip():
-                raise SystemExit('pool line %d: the id must be text' % n)
-            pool.add(pid)
+    for n, line in enumerate(raw.decode('utf-8').split('\n'), 1):
+        if not line.strip():
+            continue
+        try:
+            pid = json.loads(line)['id']
+        except (ValueError, KeyError, TypeError):
+            raise SystemExit('pool line %d: need a JSON object with an id' % n) from None
+        if not isinstance(pid, str) or not pid.strip():
+            raise SystemExit('pool line %d: the id must be text' % n)
+        pool.add(pid)
     return pool
 
 
@@ -116,7 +122,10 @@ def main(argv=None):
     export_pages.refuse_unsafe_outputs([args.out])
     entries.refuse_output_is_input(args.out, [args.queries, args.labels, args.pool])
     raw_q, raw_l, raw_p = (read_bytes(p) for p in (args.queries, args.labels, args.pool))
-    pool = load_pool(args.pool)
+    try:
+        pool = parse_pool(raw_p)
+    except UnicodeDecodeError:
+        raise SystemExit('the pool file is not UTF-8') from None
     try:
         labels = json.loads(raw_l.decode('utf-8'))
         key, report = build_key(json.loads(raw_q.decode('utf-8')), labels, pool, args.wording,

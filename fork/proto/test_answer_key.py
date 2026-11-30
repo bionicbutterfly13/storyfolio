@@ -120,6 +120,16 @@ class BuildKey(unittest.TestCase):
         twice['queries'].append(dict(twice['queries'][0]))
         refused(queries=twice)
         refused(kinds=())
+        as_object = labels_doc()
+        as_object['read'] = {s: False for s in as_object['read']}
+        refused(labels=as_object)
+        for bad_id in (1, '', None):
+            q = queries_doc()
+            q['queries'][0]['id'] = bad_id
+            refused(queries=q)
+        no_kind = queries_doc()
+        no_kind['queries'][2].pop('kind')
+        refused(queries=no_kind)
         refused(pool=set())
 
     def test_inputs_are_not_changed(self):

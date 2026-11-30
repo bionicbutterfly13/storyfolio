@@ -226,7 +226,8 @@ Per query and page of `--pool` (the pages the runs rank): `relevant` when any pa
 for the topic, `judged_partial` when it has only unsure labels, `judged_not` when the page was read and has
 none (a label set aside by a rule counts as none), otherwise unjudged; `irrelevant` stays empty. The labels
 file must list every segment read (`read`), so a page never read stays unjudged. The cap of every query is
-the pool size, so a run ranks every candidate. `--wording` picks the original wording (`original`) or the
+the pool size; for `rrf` also give `--depth` of at least the pool size, or fusion ranks only the top of each part
+and the run returns fewer pages. `--wording` picks the original wording (`original`) or the
 search-shaped one (`simplified`):
 
     python3 answer_key.py --queries <data dir>/queries.json --labels <data dir>/final.json \
@@ -235,7 +236,9 @@ search-shaped one (`simplified`):
 `findall.py` scores find-all queries in one or more runs made from that key: per query R (relevant pages),
 recall at R, recall at each `--depths`, average precision, the depth at which 50%, 80%, 90% and 100% of the
 relevant pages are found, and partial pages in the top R; then the mean. Recall past the end of a list is
-known only for a complete ranking. It refuses a run made from another key file unless `--allow-mismatch`:
+known only when the run returned all its candidates (`candidate_count`). The key, not the run, gives each
+query's category. It refuses a run made from another key file unless `--allow-mismatch`, a run that misses a
+query or holds one twice, and malformed rankings:
 
     python3 findall.py <runs dir>/<run A>.json [<run B>.json ...] --queries <data dir>/answer-key.json \
         [--depths 100,250,500,1000]
