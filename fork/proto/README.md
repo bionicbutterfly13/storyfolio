@@ -170,6 +170,22 @@ cut on either side:
     python3 entries.py group --order <data dir>/page-order.jsonl --out <data dir>/entries.json \
         [--max-gap-seconds 600] [--pages <data dir>/pages.jsonl]
 
+Entry spans. A page often holds the end of one entry and the start of the next, so an entry is a span of
+lines, not a set of whole pages. `spans` takes the page order, the page text (only to count lines: a page's lines
+are its text split on `\n`, numbered from 1) and a starts file `{"starts": {page id: [[line, "d"|"n"], ...]}}`
+that lists, for every ordered page, the lines on which an entry starts (`d`: with a written date, `n`: without;
+line numbers rise within a page). A span opens on every start line and runs to the line before the next span
+opens, across page breaks; lines above a page's first start belong to the span open from the pages before.
+`--breaks {"breaks": [page id, ...]}` names pages that do not follow on from the page before them (a page is
+missing or out of order): the open span ends there, and unless that page starts with a mark on line 1 a span of
+kind `orphan` opens on its line 1 (its real start is not on these pages). The first page opens a span of kind
+`open` in the same way. Every line of every page lies in exactly one span. The output holds positions only
+(`{"id": "<page>:<line>", "kind", "parts": [{"page", "from", "to"}]}`, lines inclusive); `span_text` in
+`entries.py` joins a span's lines. `--out` may not be one of the inputs. It prints counts only:
+
+    python3 entries.py spans --order <data dir>/page-order.jsonl --pages <data dir>/pages.jsonl \
+        --starts <data dir>/starts.json [--breaks <data dir>/breaks.json] --out <data dir>/spans.json
+
 Tests (synthetic text only):
 
     python3 -m unittest -v

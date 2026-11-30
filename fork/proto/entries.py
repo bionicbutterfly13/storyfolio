@@ -9,6 +9,10 @@ Standard library only. Prints numbers only; outputs must be outside any git work
           [--max-gap-seconds 600] [--pages <data dir>/pages.jsonl]
       Pages sorted by (time, id). A page starts a new entry when it is more than --max-gap-seconds after the
       page before it. An entry's id is the id of its first page.
+  entries.py spans --order <data dir>/page-order.jsonl --pages <data dir>/pages.jsonl
+          --starts <data dir>/starts.json --out <data dir>/spans.json [--breaks <data dir>/breaks.json]
+      Entries as spans of lines. --starts gives, per page, the lines on which an entry starts; a span runs
+      from a start to the line before the next start, across page breaks.
 """
 import argparse
 import datetime
@@ -158,6 +162,127 @@ def near_threshold(rows, max_gap):
     return (sum(1 for s in g if max_gap / 2 < s <= max_gap), sum(1 for s in g if max_gap < s <= max_gap * 2))
 
 
+# ---------- spans ----------
+KINDS = ('d', 'n')  # start with a written date / without one
+
+
+def page_lines(text):
+    """The lines of a page as the start marks count them: split on '\\n' only, numbered from 1."""
+    return text.split('\n')
+
+
+def load_page_lines(path):
+    """{page id: number of lines} of a pages.jsonl."""
+    out = {}
+    with open(path, encoding='utf-8', newline='\n') as f:
+        for n, line in enumerate(f, 1):
+            if not line.strip():
+                continue
+            where = 'line %d' % n
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                raise ValueError('%s: invalid JSON' % where) from None
+            if not isinstance(obj, dict) or not isinstance(obj.get('id'), str) or not isinstance(obj.get('text'), str):
+                raise ValueError('%s: needs string keys id and text' % where)
+            if obj['id'] in out:
+                raise ValueError('%s: duplicate id' % where)
+            out[obj['id']] = len(page_lines(obj['text']))
+    return out
+
+
+def load_starts(path):
+    """{page id: [(line, kind)]} from {"starts": {page id: [[line, kind], ...]}}; lines rise within a page."""
+    with open(path, encoding='utf-8') as f:
+        try:
+            obj = json.load(f)
+        except json.JSONDecodeError:
+            raise ValueError('starts file: invalid JSON') from None
+    if not isinstance(obj, dict) or not isinstance(obj.get('starts'), dict):
+        raise ValueError('starts file: needs an object under "starts"')
+    out = {}
+    for n, (page, marks) in enumerate(obj['starts'].items(), 1):
+        where = 'starts entry %d' % n
+        if not isinstance(marks, list):
+            raise ValueError('%s: marks must be a list' % where)
+        clean, last = [], 0
+        for m in marks:
+            if (not isinstance(m, list) or len(m) != 2 or isinstance(m[0], bool) or not isinstance(m[0], int)
+                    or m[1] not in KINDS):
+                raise ValueError('%s: a mark is [line number, "d" or "n"]' % where)
+            if m[0] <= last:
+                raise ValueError('%s: line numbers must be positive and rise' % where)
+            last = m[0]
+            clean.append((m[0], m[1]))
+        out[page] = clean
+    return out
+
+
+def load_breaks(path):
+    """Page ids that do not follow on from the page before them: {"breaks": [page id, ...]}."""
+    with open(path, encoding='utf-8') as f:
+        try:
+            obj = json.load(f)
+        except json.JSONDecodeError:
+            raise ValueError('breaks file: invalid JSON') from None
+    if (not isinstance(obj, dict) or not isinstance(obj.get('breaks'), list)
+            or not all(isinstance(x, str) for x in obj['breaks'])):
+        raise ValueError('breaks file: needs a list of page ids under "breaks"')
+    return set(obj['breaks'])
+
+
+def build_spans(ordered_ids, line_counts, starts, breaks=()):
+    """Cut the pages, in order, into spans of lines.
+
+    A span opens at every start mark and runs to the line before the next span opens, across page breaks.
+    Lines before the first mark belong to the span that is open from the pages before. Where nothing is open
+    (the first page, or a page in `breaks`, which does not follow on from the page before it) and the page
+    does not start with a mark on line 1, a span of kind "open" (first page) or "orphan" (after a break)
+    opens on line 1: its real start is not on these pages.
+    Returns [{'id', 'kind', 'parts': [{'page', 'from', 'to'}]}]; 'from' and 'to' are 1-based and inclusive,
+    and every line of every page lies in exactly one part.
+    """
+    breaks = set(breaks)
+    for name, ids in (('starts', starts), ('line counts', line_counts)):
+        missing = [i for i in ordered_ids if i not in ids]
+        if missing:
+            raise ValueError('%d ordered page(s) missing from the %s' % (len(missing), name))
+    unknown = [b for b in breaks if b not in line_counts]
+    if unknown:
+        raise ValueError('%d break page(s) are not in the pages' % len(unknown))
+    spans, current = [], None
+
+    def open_span(page, line, kind):
+        spans.append({'id': '%s:%d' % (page, line), 'kind': kind, 'parts': []})
+        return spans[-1]
+
+    for index, page in enumerate(ordered_ids):
+        count = line_counts[page]
+        marks = starts[page]
+        if marks and marks[-1][0] > count:
+            raise ValueError('a start mark lies beyond the last line of its page (ordered page %d)' % (index + 1))
+        if index == 0 or page in breaks:
+            current = None
+        cursor = 1
+        if current is None and (not marks or marks[0][0] != 1):
+            current = open_span(page, 1, 'open' if index == 0 else 'orphan')
+        for line, kind in marks:
+            if line > cursor:
+                current['parts'].append({'page': page, 'from': cursor, 'to': line - 1})
+            current = open_span(page, line, kind)
+            cursor = line
+        current['parts'].append({'page': page, 'from': cursor, 'to': count})
+    return spans
+
+
+def span_text(span, texts):
+    """The text of a span: its lines joined with newlines. `texts` maps page id to page text."""
+    lines = []
+    for part in span['parts']:
+        lines.extend(page_lines(texts[part['page']])[part['from'] - 1:part['to']])
+    return '\n'.join(lines)
+
+
 def refuse_output_is_input(out, inputs):
     target = os.path.realpath(out)
     for path in inputs:
@@ -209,6 +334,42 @@ def cmd_group(args):
         print('--pages pages without order: %d' % len(result['pages_without_order']))
 
 
+def cmd_spans(args):
+    export_pages.refuse_unsafe_outputs([args.out])
+    refuse_output_is_input(args.out, [args.order, args.pages, args.starts, args.breaks])
+    try:
+        rows, order_sha = load_order(args.order)
+        ordered = [i for i, _ in sort_order(rows)]
+        counts = load_page_lines(args.pages)
+        starts = load_starts(args.starts)
+        breaks = load_breaks(args.breaks) if args.breaks else set()
+        spans = build_spans(ordered, counts, starts, breaks)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    export_pages.write_atomic(args.out, [json.dumps({'version': 1, 'order_sha256': order_sha, 'pages': len(ordered),
+                                                     'breaks': len(breaks), 'spans': spans})])
+    pages_per = [len({p['page'] for p in s['parts']}) for s in spans]
+    lines_per = [sum(p['to'] - p['from'] + 1 for p in s['parts']) for s in spans]
+    kinds = {}
+    for s in spans:
+        kinds[s['kind']] = kinds.get(s['kind'], 0) + 1
+    print('pages: %d' % len(ordered))
+    print('spans: %d (%s)' % (len(spans), ', '.join('%s: %d' % kv for kv in sorted(kinds.items()))))
+    print('pages per span: median %g, max %d; spans over more than one page: %d'
+          % (statistics.median(pages_per), max(pages_per), sum(1 for n in pages_per if n > 1)))
+    print('lines per span: median %g, max %d' % (statistics.median(lines_per), max(lines_per)))
+    on_page = spans_on_page(spans)
+    print('pages holding lines of more than one span: %d' % sum(1 for p in ordered if len(on_page[p]) > 1))
+
+
+def spans_on_page(spans):
+    out = {}
+    for s in spans:
+        for part in s['parts']:
+            out.setdefault(part['page'], []).append(s['id'])
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest='command', required=True)
@@ -224,6 +385,13 @@ def main(argv=None):
     gr.add_argument('--max-gap-seconds', type=float, default=DEFAULT_MAX_GAP)
     gr.add_argument('--pages', help='pages.jsonl to reconcile with (reports pages on one side only)')
     gr.set_defaults(func=cmd_group)
+    sp = sub.add_parser('spans', help='cut the ordered pages into entry spans at the marked start lines')
+    sp.add_argument('--order', required=True, help='page-order.jsonl from export-order')
+    sp.add_argument('--pages', required=True, help='pages.jsonl holding the text the start lines were counted on')
+    sp.add_argument('--starts', required=True, help='JSON: {"starts": {page id: [[line, "d"|"n"], ...]}}')
+    sp.add_argument('--breaks', help='JSON: {"breaks": [page id, ...]}, pages that do not follow the page before')
+    sp.add_argument('--out', required=True, help='JSON output path (outside any git work tree)')
+    sp.set_defaults(func=cmd_spans)
     args = ap.parse_args(argv)
     args.func(args)
 
