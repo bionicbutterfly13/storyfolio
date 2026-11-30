@@ -266,7 +266,7 @@ class Spans(unittest.TestCase):
                 for k in range(p['from'], p['to'] + 1):
                     self.assertNotIn((p['page'], k), seen)
                     seen[(p['page'], k)] = s['id']
-        self.assertEqual(len(seen), sum(self.COUNTS.values()))
+        self.assertEqual(set(seen), {(page, k) for page, n in self.COUNTS.items() for k in range(1, n + 1)})
 
     def test_span_runs_across_page_breaks_to_the_line_before_the_next_start(self):
         spans = self.build({'a': [(1, 'd')], 'b': [(3, 'd')], 'c': [], 'd': [(2, 'n'), (5, 'd')]})
@@ -321,6 +321,19 @@ class Spans(unittest.TestCase):
         self.assertIn('beyond the last line', str(cm.exception))
         with self.assertRaises(ValueError):
             self.build(full, breaks={'zzz'})
+        with self.assertRaises(ValueError) as cm:  # known to the page file, but not an ordered page
+            en.build_spans(['a', 'b'], self.COUNTS, full, {'d'})
+        self.assertIn('not among the ordered pages', str(cm.exception))
+
+    def test_span_text_refuses_text_the_spans_do_not_fit(self):
+        span = {'id': 'a:1', 'kind': 'd', 'parts': [{'page': 'a', 'from': 1, 'to': 5}]}
+        self.assertEqual(en.span_text(span, {'a': lines(5, 'a')}), lines(5, 'a'))
+        for texts in ({'a': lines(4, 'a')}, {'b': lines(5, 'b')}):
+            with self.assertRaises(ValueError):
+                en.span_text(span, texts)
+        for part in ({'page': 'a', 'from': 0, 'to': 2}, {'page': 'a', 'from': 4, 'to': 3}, {'page': 'a', 'from': 6, 'to': 7}):
+            with self.assertRaises(ValueError):
+                en.span_text({'id': 'x', 'kind': 'd', 'parts': [part]}, {'a': lines(5, 'a')})
 
     def test_span_text_joins_the_lines_of_its_parts(self):
         texts = {i: lines(n, i) for i, n in self.COUNTS.items()}
@@ -394,10 +407,13 @@ class SpanFiles(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.run_spans()
             self.assertFalse(os.path.exists(self.out))
-        with open(self.starts, 'w') as f:
-            f.write('not json')
-        with self.assertRaises(SystemExit):
-            self.run_spans()
+        for raw in ('not json', '{"starts": {"a": [[1, "d"]], "b": [], "c": [], "a": []}}',
+                    '{"starts": {"a": [], "b": [], "c": []}, "starts": {"a": [], "b": [], "c": []}}'):
+            with open(self.starts, 'w') as f:
+                f.write(raw)
+            with self.assertRaises(SystemExit):
+                self.run_spans()
+            self.assertFalse(os.path.exists(self.out))
 
     def test_bad_breaks_and_pages_files(self):
         for bad in ({'breaks': 'c'}, {'breaks': [1]}, {'x': []}, {'breaks': ['unknown']}):
@@ -419,6 +435,12 @@ class SpanFiles(unittest.TestCase):
             with self.assertRaises(SystemExit) as cm:
                 en.main(['spans', '--order', self.order, '--pages', self.pages, '--starts', self.starts, '--out', out])
             self.assertIn('also an input', str(cm.exception))
+        self.assertEqual(read_bytes(self.starts), before)
+        link = os.path.join(self.tmp.name, 'other-name.json')
+        os.link(self.starts, link)  # the same file under another name, as a differently cased path would be
+        with self.assertRaises(SystemExit) as cm:
+            en.main(['spans', '--order', self.order, '--pages', self.pages, '--starts', self.starts, '--out', link])
+        self.assertIn('also an input', str(cm.exception))
         self.assertEqual(read_bytes(self.starts), before)
         os.mkdir(os.path.join(self.tmp.name, '.git'))
         with self.assertRaises(SystemExit) as cm:

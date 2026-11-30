@@ -179,9 +179,13 @@ opens, across page breaks; lines above a page's first start belong to the span o
 `--breaks {"breaks": [page id, ...]}` names pages that do not follow on from the page before them (a page is
 missing or out of order): the open span ends there, and unless that page starts with a mark on line 1 a span of
 kind `orphan` opens on its line 1 (its real start is not on these pages). The first page opens a span of kind
-`open` in the same way. Every line of every page lies in exactly one span. The output holds positions only
+`open` in the same way. Pages are taken in the order `group` uses, by (time, id) from the order file, not in
+the order of its rows; "the page before" always means the page before in that order, and a break must be one of
+the ordered pages. A page id may appear only once in the starts file. Every line of every page lies in exactly
+one span. The output holds positions only
 (`{"id": "<page>:<line>", "kind", "parts": [{"page", "from", "to"}]}`, lines inclusive); `span_text` in
-`entries.py` joins a span's lines. `--out` may not be one of the inputs. It prints counts only:
+`entries.py` joins a span's lines and stops if a span does not fit the text it is given. `--out` may not be one
+of the inputs, under any spelling of their paths. It prints counts only:
 
     python3 entries.py spans --order <data dir>/page-order.jsonl --pages <data dir>/pages.jsonl \
         --starts <data dir>/starts.json [--breaks <data dir>/breaks.json] --out <data dir>/spans.json

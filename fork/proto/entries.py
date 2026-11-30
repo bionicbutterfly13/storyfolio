@@ -193,9 +193,15 @@ def load_page_lines(path):
 
 def load_starts(path):
     """{page id: [(line, kind)]} from {"starts": {page id: [[line, kind], ...]}}; lines rise within a page."""
+    def no_duplicate_keys(pairs):
+        keys = [k for k, _ in pairs]
+        if len(keys) != len(set(keys)):
+            raise ValueError('starts file: a key appears twice')
+        return dict(pairs)
+
     with open(path, encoding='utf-8') as f:
         try:
-            obj = json.load(f)
+            obj = json.load(f, object_pairs_hook=no_duplicate_keys)
         except json.JSONDecodeError:
             raise ValueError('starts file: invalid JSON') from None
     if not isinstance(obj, dict) or not isinstance(obj.get('starts'), dict):
@@ -247,9 +253,10 @@ def build_spans(ordered_ids, line_counts, starts, breaks=()):
         missing = [i for i in ordered_ids if i not in ids]
         if missing:
             raise ValueError('%d ordered page(s) missing from the %s' % (len(missing), name))
-    unknown = [b for b in breaks if b not in line_counts]
+    known = set(ordered_ids)
+    unknown = [b for b in breaks if b not in known]
     if unknown:
-        raise ValueError('%d break page(s) are not in the pages' % len(unknown))
+        raise ValueError('%d break page(s) are not among the ordered pages' % len(unknown))
     spans, current = [], None
 
     def open_span(page, line, kind):
@@ -279,14 +286,25 @@ def span_text(span, texts):
     """The text of a span: its lines joined with newlines. `texts` maps page id to page text."""
     lines = []
     for part in span['parts']:
-        lines.extend(page_lines(texts[part['page']])[part['from'] - 1:part['to']])
+        if part['page'] not in texts:
+            raise ValueError('span %s: no text for one of its pages' % span['id'])
+        page = page_lines(texts[part['page']])
+        if not 1 <= part['from'] <= part['to'] <= len(page):
+            raise ValueError('span %s: a part lies outside its page (the text is not the text the spans were cut on)'
+                             % span['id'])
+        lines.extend(page[part['from'] - 1:part['to']])
     return '\n'.join(lines)
 
 
 def refuse_output_is_input(out, inputs):
     target = os.path.realpath(out)
     for path in inputs:
-        if path and os.path.realpath(path) == target:
+        if not path:
+            continue
+        same = os.path.realpath(path) == target
+        if not same and os.path.exists(out) and os.path.exists(path):
+            same = os.path.samefile(out, path)  # another spelling of the same file, or a hard link
+        if same:
             raise SystemExit('refusing to write %s: it is also an input' % out)
 
 
