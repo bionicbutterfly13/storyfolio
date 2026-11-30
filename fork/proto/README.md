@@ -220,6 +220,26 @@ also when it appears while the build runs. Neither command prints rule text:
     python3 rules.py check --rules <data dir>/topic-rules.json \
         [--rulings <data dir>/rulings.json --topics <data dir>/topics.json]
 
+Answer key and find-all scores. `answer_key.py` turns judged topic labels into a queries file that
+`run_offline.py`, `compare_runs.py` and `summarize_runs.py` read. A query's id is the topic id of its labels.
+Per query and page of `--pool` (the pages the runs rank): `relevant` when any part of the page has a sure label
+for the topic, `judged_partial` when it has only unsure labels, `judged_not` when the page was read and has
+none (a label set aside by a rule counts as none), otherwise unjudged; `irrelevant` stays empty. The labels
+file must list every segment read (`read`), so a page never read stays unjudged. The cap of every query is
+the pool size, so a run ranks every candidate. `--wording` picks the original wording (`original`) or the
+search-shaped one (`simplified`):
+
+    python3 answer_key.py --queries <data dir>/queries.json --labels <data dir>/final.json \
+        --pool <data dir>/pool.jsonl --out <data dir>/answer-key.json [--wording original|simplified]
+
+`findall.py` scores find-all queries in one or more runs made from that key: per query R (relevant pages),
+recall at R, recall at each `--depths`, average precision, the depth at which 50%, 80%, 90% and 100% of the
+relevant pages are found, and partial pages in the top R; then the mean. Recall past the end of a list is
+known only for a complete ranking. It refuses a run made from another key file unless `--allow-mismatch`:
+
+    python3 findall.py <runs dir>/<run A>.json [<run B>.json ...] --queries <data dir>/answer-key.json \
+        [--depths 100,250,500,1000]
+
 Tests (synthetic text only):
 
     python3 -m unittest -v
