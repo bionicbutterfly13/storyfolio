@@ -190,6 +190,32 @@ of the inputs, under any spelling of their paths. It prints counts only:
     python3 entries.py spans --order <data dir>/page-order.jsonl --pages <data dir>/pages.jsonl \
         --starts <data dir>/starts.json [--breaks <data dir>/breaks.json] --out <data dir>/spans.json
 
+Topic rules. Whether a page belongs to a find-all topic is often a matter of judgement (does a plan
+that was dropped count? a dream?), so the rulings are kept as a standing rule set that every batch of pages is
+labelled with. `rules.py build` makes it from two private files. The rulings file holds, per topic id (`t01`,
+`t02L`), `{"complete": true, "rows": [{"row": 1, "description", "owner_words_in_short"}]}`: the kinds of
+borderline text that has a ruling. The topics file holds `decided_by`, `ruled`, `source`, `plain` (what the
+role `plain` means), `principles` and `topics`: `[{"id", "title", "rule", "needs", "place", "roles"}]`, where
+`place` sends every ruled row to a role of the topic or to `not-counted`, `entry` (decided from the whole entry)
+or `owner` (checked by hand), and `roles` is `{code: {"kind": "counts"|"sub-element", "label"}}`. The build
+stops unless the rows placed are exactly the rows ruled, the roles used are exactly the roles defined, and the
+topics ruled are exactly the topics in the table, so no ruling is lost or invented. A label is `<topic>.<role>`,
+with `?` after it when the judge cannot tell (`parse_label`); every topic has the role `plain`; `needs` names a
+topic whose label must sit on the same part. `render` gives the rule set as text for a judge.
+
+Rules by date: `date_rulings` in the rulings file
+(`[{"topic", "before": "YYYY-MM-DD", "effect": "another-person", "ruled", "description", "owner_words_in_short"}]`)
+say that on pages dated before a day the topic's name means someone else. They go under their topic as `by_date`,
+are left out of `render`, and are applied to the judged labels afterwards by `apply_dates(labels, page date,
+rules)`, which sets aside that topic and every topic that needs it. `check` validates a rule set; with both
+sources it also fails unless the file is exactly what they build. An existing rule set is replaced only with
+`--replace` and a new version. Neither command prints rule text:
+
+    python3 rules.py build --rulings <data dir>/rulings.json --topics <data dir>/topics.json \
+        --version <new version> --out <data dir>/topic-rules.json [--replace]
+    python3 rules.py check --rules <data dir>/topic-rules.json \
+        [--rulings <data dir>/rulings.json --topics <data dir>/topics.json]
+
 Tests (synthetic text only):
 
     python3 -m unittest -v
