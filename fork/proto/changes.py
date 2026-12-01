@@ -10,6 +10,8 @@ pages that follow each other, and carried_spans() names the entry spans whose la
 
 
 def _check_order(order, what):
+    if isinstance(order, (str, bytes)):
+        raise ValueError('%s: a list of page ids is needed, not one text' % what)
     order = list(order)
     if not all(isinstance(p, str) and p for p in order):
         raise ValueError('%s: a page id must be text' % what)
@@ -77,9 +79,22 @@ def runs(pages, order):
     return out
 
 
+def _line(x):
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
 def _by_id(spans, what):
     out = {}
     for s in spans:
+        parts = s.get('parts') if isinstance(s, dict) else None
+        if (not isinstance(s, dict) or not isinstance(s.get('id'), str) or not isinstance(s.get('kind'), str)
+                or not isinstance(parts, list) or not parts):
+            raise ValueError('%s: a span needs an id, a kind and at least one part' % what)
+        for p in parts:
+            if (not isinstance(p, dict) or not isinstance(p.get('page'), str) or not _line(p.get('from'))
+                    or not _line(p.get('to')) or not 1 <= p['from'] <= p['to']):
+                raise ValueError('%s: span %s: a part needs a page and lines from..to, whole numbers from 1'
+                                 % (what, s['id']))
         if s['id'] in out:
             raise ValueError('%s: the span %s appears twice' % (what, s['id']))
         out[s['id']] = s
@@ -91,6 +106,7 @@ def carried_spans(old_spans, new_spans, read):
     span with the same id, kind and parts, and none of its pages is in `read`. Spans are those of entries.py
     spans: {'id', 'kind', 'parts': [{'page', 'from', 'to'}]}."""
     old = _by_id(old_spans, 'old spans')
+    new_spans = list(new_spans)
     _by_id(new_spans, 'new spans')
     read = set(read)
 

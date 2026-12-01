@@ -291,9 +291,11 @@ still stand: same id, kind and parts as before, and no page that is read again.
 Settling entry starts. Readers mark, per page, the lines on which an entry starts (`[[line, "d"|"n"], ...]`).
 `starts.py` holds the rules, on ids and line numbers only. `settle({page: [read, read(, read)]})` returns the
 settled starts and the pages still open: two reads with the same lines settle a page (dated when either read says
-so); two reads that differ leave it open for a third; three reads are settled by `vote` (a start needs two
-readers within one line of each other; the line most of them chose, the lowest on a tie; dated when at least
-half say so). `breaks(answers_a, answers_b, order)` names the pages both transition readers answered `G` (the
+so); two reads that differ leave it open for a third; three reads are settled by `vote`: a line two readers
+mark is a start; of the marks left, the line with the most readers within one line of it is a start when that
+is at least two readers (the lowest such line first); a mark still left one line from a start counts as its
+reader's vote for it; a start is dated when at least half of its votes say so. The order of the readers does
+not change the result. `breaks(answers_a, answers_b, order)` names the pages both transition readers answered `G` (the
 page does not follow on from the page before it). `update(old_starts, old_breaks, new_starts, new_breaks, order)`
 gives the starts and breaks of every ordered page after a later batch: pages read again take the new result,
 the others keep what they had. Its two parts are the `--starts` and `--breaks` inputs of `entries.py spans`.

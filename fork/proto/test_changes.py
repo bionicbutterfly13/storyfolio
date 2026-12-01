@@ -49,6 +49,8 @@ class PagesToRead(unittest.TestCase):
             changes.pages_to_read(['a', 'b'], ['a'], {'a': '1'}, {'a': '1'})
         with self.assertRaises(ValueError):               # text that is not text
             changes.pages_to_read(['a'], ['a'], {'a': '1'}, {'a': 1})
+        with self.assertRaises(ValueError):               # an order is a list of ids, not one string
+            changes.pages_to_read('ab', 'ab', {'a': 'a', 'b': 'b'}, {'a': 'a', 'b': 'b'})
 
 
 class Runs(unittest.TestCase):
@@ -64,6 +66,8 @@ class Runs(unittest.TestCase):
             changes.runs(['x'], ['a'])
         with self.assertRaises(ValueError):
             changes.runs(['a', 'a'], ['a'])
+        with self.assertRaises(ValueError):
+            changes.runs('ab', ['a', 'b'])
 
 
 def span(sid, *parts):
@@ -83,9 +87,30 @@ class CarriedSpans(unittest.TestCase):
         new = [dict(span('a:1', ('a', 1, 9)), kind='orphan')]
         self.assertEqual(changes.carried_spans(old, new, read=[]), [])
 
+    def test_a_page_read_again_anywhere_in_the_span_drops_it(self):
+        same = [span('a:1', ('a', 1, 2), ('b', 1, 2))]
+        self.assertEqual(changes.carried_spans(same, same, read=['b']), [])
+        self.assertEqual(changes.carried_spans(same, same, read=[]), ['a:1'])
+
+    def test_another_end_line_in_a_later_part_drops_it(self):
+        old = [span('a:1', ('a', 1, 2), ('b', 1, 2))]
+        new = [span('a:1', ('a', 1, 2), ('b', 1, 3))]
+        self.assertEqual(changes.carried_spans(old, new, read=[]), [])
+
+    def test_spans_given_as_iterators(self):
+        s = span('a:1', ('a', 1, 2))
+        self.assertEqual(changes.carried_spans(iter([s]), iter([s]), iter([])), ['a:1'])
+
     def test_refusals(self):
         with self.assertRaises(ValueError):
             changes.carried_spans([span('a:1', ('a', 1, 2)), span('a:1', ('a', 1, 2))], [], read=[])
+        good = span('a:1', ('a', 1, 2))
+        for bad in (span('a:1', ('a', True, 2)), span('a:1', ('a', 1, 2.0)), span('a:1', ('a', 2, 1)),
+                    span('a:1', ('a', 0, 1)), span('a:1'), {'id': 'a:1', 'kind': 'd'}, span('a:1', (1, 1, 2))):
+            with self.assertRaises(ValueError, msg=bad):
+                changes.carried_spans([good], [bad], read=[])
+            with self.assertRaises(ValueError, msg=bad):
+                changes.carried_spans([bad], [good], read=[])
 
 
 if __name__ == '__main__':
