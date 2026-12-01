@@ -324,6 +324,22 @@ class Commands(unittest.TestCase):
         self.assertEqual([(r['place'], r['moved_out']) for r in towns],
                          [('Xtown', [day]), ('Ytown', []), ('Xtown', [])])
 
+    def test_mentions_of_one_segment_follow_the_answer_also_for_move_outs(self):
+        rows = [('p', '2001-01-05T08:00:00.000')]
+        doc = {'items': {'s:1|p': {'page': 'p'}}}
+        answer = [mention('lives', 'Xhome', 'home', 'Xtown'), mention('moved-out', 'Xhome', 'home', 'Xtown'),
+                  mention('lives', 'Ytown'), mention('lives', 'Xtown')]
+        found = places.all_mentions([(doc, {'s:1|p': answer})], rows)
+        self.assertEqual([m['n'] for m in found], [0, 1, 2, 3])
+        numbered = places.numbered_places(found)
+        names = {('xhome', 'xtown', 'home'): 'Xhome', ('xtown', None, 'city'): 'Xtown', ('ytown', None, 'city'): 'Ytown'}
+        lines = ''.join('%d | %s | %s | %s\n' % (n, names[p['key']], p['level'], 'Xtown' if p['level'] == 'home' else '-')
+                        for n, p in numbered)
+        groups = places.parse_groups(lines, len(numbered))
+        items, _ = places.joined(found, groups, numbered)
+        self.assertEqual([(r['place'], r['moved_out']) for r in places.timeline(items, groups, 'city')],
+                         [('Xtown', ['2001-01-05']), ('Ytown', []), ('Xtown', [])])
+
     def test_groups_never_replace_groups_saved_meanwhile(self):
         out = self.path('groups.json')
         with open(out, 'w') as f:

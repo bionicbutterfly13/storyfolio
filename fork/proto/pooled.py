@@ -158,18 +158,28 @@ def cmd_items(args):
     items, headings = [], {}
     for q, pages in got.items():
         items += [{'id': '%s|%s' % (q, p), 'page': p, 'group': q} for p in pages]
-        text = by_id[q].get('original', '')
-        typed = by_id[q].get('simplified')
-        headings[q] = 'query %s: %s%s' % (q, text, ' (search wording: %s)' % typed if typed and typed != text else '')
+        headings[q] = heading(by_id[q])
     _write(args.out, {'items': items, 'headings': headings}, [args.pool, args.queries])
     print('items %d, queries %d' % (len(items), len(got)))
 
 
-def _labels(path):
-    """The settled labels of a final file (pooled.py merge --out); refuses a file without them."""
-    labels = rules_mod.read_json(path).get('labels')
+def heading(query):
+    """What the readers of a query are shown above its pages: its id and wording (and the search wording when it
+    differs). merge records it, and key and confirm compare it with the queries file."""
+    text, typed = query.get('original', ''), query.get('simplified')
+    return 'query %s: %s%s' % (query['id'], text, ' (search wording: %s)' % typed if typed and typed != text else '')
+
+
+def _labels(path, queries):
+    """The settled labels of a final file (pooled.py merge --out). Refuses a file without them, and labels settled
+    under another wording of a query than the queries file gives now (the readers answered another question)."""
+    final = rules_mod.read_json(path)
+    labels, asked = final.get('labels'), final.get('headings')
     if not isinstance(labels, dict) or not all(isinstance(v, dict) for v in labels.values()):
         raise ValueError('the --final file holds no settled labels ({"labels": {query: {page: answer}}})')
+    by_id = {q['id']: q for q in _queries(queries)}
+    if not isinstance(asked, dict) or any(q not in by_id or asked.get(q) != heading(by_id[q]) for q in labels):
+        raise ValueError('labels were settled on another wording of a query than the queries file gives: judge it again')
     return labels
 
 
@@ -231,14 +241,15 @@ def cmd_merge(args):
     if args.out:
         if len(both) != len(pairs) or any(x not in c for x in differ):
             raise SystemExit('not written: a pair is not read by A and B, or by C where they differ')
-        _write(args.out, {'labels': labels, 'votes': votes, 'counts': counts}, inputs)
+        _write(args.out, {'labels': labels, 'votes': votes, 'counts': counts,
+                          'headings': {q: doc_a.get('headings', {}).get(q) for q in labels}}, inputs)
 
 
 def cmd_key(args):
     try:
-        labels = _labels(args.final) if args.final else {}
-        got = key(rules_mod.read_json(args.queries), _kinds(args.kinds), args.wording, args.cap, labels,
-                  args.yes, args.part, args.no)
+        queries = rules_mod.read_json(args.queries)
+        labels = _labels(args.final, queries) if args.final else {}
+        got = key(queries, _kinds(args.kinds), args.wording, args.cap, labels, args.yes, args.part, args.no)
     except ValueError as e:
         raise SystemExit('error: %s' % e)
     _write(args.out, dict({'_readme': 'PRIVATE. Never commit. Answer key built by pooled.py key.'}, **got),
@@ -254,8 +265,9 @@ def cmd_confirm(args):
     if args.link_format and args.link_format.count('%s') != 1:
         raise SystemExit('--link-format holds %s once, for the page id')
     try:
-        labels = _labels(args.final)
-        chosen = _queries(rules_mod.read_json(args.queries), (args.kind,))
+        queries = rules_mod.read_json(args.queries)
+        labels = _labels(args.final, queries)
+        chosen = _queries(queries, (args.kind,))
         dates = batches.load_texts(args.pages)[1]
         pos = {p: n for n, p in enumerate(batches.load_order_ids(args.order)[0])}
     except ValueError as e:

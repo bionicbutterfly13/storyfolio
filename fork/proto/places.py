@@ -129,9 +129,10 @@ def _when(m):
     """The order of mentions: by date, then by the page's place in the page order (`pos`), then by the first line
     of the mention's segment on the page (`line`), as all_mentions gives them, so the pages of one day and the
     segments of one page follow each other as they were written, whatever order the passes come in. Segments that
-    start on the same line follow their ids (`seg`), and the page id breaks what is left (mentions that carry no
-    pos), so the order never depends on the order of the passes. Mentions of one segment keep their order."""
-    return _day(m['date']), m.get('pos', -1), m.get('line', 0), m.get('seg', ''), m['page']
+    start on the same line follow their ids (`seg`), the mentions of one segment their place in the reader's answer
+    (`n`), and the page id breaks what is left (mentions that carry no pos), so the order never depends on the
+    order of the passes. The one order of mentions: sorting, stays and the move-outs given to stays all use it."""
+    return _day(m['date']), m.get('pos', -1), m.get('line', 0), m.get('seg', ''), m.get('n', 0), m['page']
 
 
 def stays(evidence):
@@ -258,7 +259,8 @@ MONTHS = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'Augus
 def all_mentions(passes, order_rows):
     """Every mention of the passes ([(batches doc, {segment: [mention, ...]}), ...]), with seg, page (of the pass's
     item), date (the day of the page's time), pos (the page's place in the page order, entries.sort_order of
-    `order_rows` [(page id, time)]) and line (the first line of the segment on its page). A segment may be answered in one pass only."""
+    `order_rows` [(page id, time)]), line (the first line of the segment on its page) and n (the mention's place in
+    the reader's answer for its segment). A segment may be answered in one pass only."""
     ordered = entries.sort_order(order_rows)
     ts_of, pos = dict(ordered), {p: n for n, (p, _) in enumerate(ordered)}
     rows, seen = [], set()
@@ -271,7 +273,8 @@ def all_mentions(passes, order_rows):
                 raise ValueError('the page of a segment is not in the page order')
             seen.add(seg)
             line = doc['items'][seg].get('from', 1)
-            rows += [dict(m, seg=seg, page=page, date=ts_of[page][:10], pos=pos[page], line=line) for m in found]
+            rows += [dict(m, seg=seg, page=page, date=ts_of[page][:10], pos=pos[page], line=line, n=n)
+                     for n, m in enumerate(found)]
     return rows
 
 

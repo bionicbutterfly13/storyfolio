@@ -194,7 +194,8 @@ class Commands(unittest.TestCase):
 
     def test_no_writer_lands_in_a_pass(self):
         make_pass(self.path('P'), [{'id': 'e1|a', 'page': 'a'}], YPN, None)
-        final = write(self.path('final.json'), {'labels': {'e1': {'a': 'y'}}})
+        final = write(self.path('final.json'), {'labels': {'e1': {'a': 'y'}},
+                                                'headings': {'e1': pooled.heading(QUERIES['queries'][0])}})
         for out in (os.path.join(self.path('P'), 'batches.json'), os.path.join(self.path('P'), 'answers', 'k.json')):
             with self.assertRaises(SystemExit, msg=out) as cm:
                 self.run_cmd(['key', '--queries', self.queries, '--kinds', ','.join(KINDS), '--cap', '5',
@@ -203,10 +204,34 @@ class Commands(unittest.TestCase):
         write(self.path('pool.json'), {'pool': {'e1': ['a']}})
         with self.assertRaises(SystemExit):
             self.run_cmd(['items', '--pool', self.path('pool.json'), '--queries', self.queries,
-                          '--out', os.path.join(self.path('P'), 'items.json')])
+                          '--out', os.path.join(self.path('P'), 'answers', 'items.json')])
+
+    def test_key_refuses_labels_settled_on_another_wording(self):
+        final = write(self.path('final.json'), {'labels': {'e1': {'a': 'y'}},
+                                                'headings': {'e1': 'query e1: the question in May'}})
+        for cmd in (['key', '--kinds', ','.join(KINDS), '--cap', '5', '--out', self.path('k.json')],
+                    ['confirm', '--kind', 'single-event', '--pages', self.path('p'), '--order', self.path('o'),
+                     '--out', self.path('c.json')]):
+            with self.assertRaises(SystemExit) as cm:
+                self.run_cmd(cmd[:1] + ['--queries', self.queries, '--final', final] + cmd[1:])
+            self.assertIn('wording', str(cm.exception))
+
+    def test_merge_records_the_question_the_readers_saw(self):
+        write(self.path('pool.json'), {'pool': {'e1': ['a']}})
+        whole = [{'id': 'e1|a', 'page': 'a', 'group': 'e1'}]
+        heads = {'e1': pooled.heading(QUERIES['queries'][0])}
+        make_pass(self.path('A'), whole, YPN, {'e1|a': ans('y')}, headings=heads)
+        make_pass(self.path('B'), whole, YPN, {'e1|a': ans('y')}, headings=heads)
+        self.run_cmd(['merge', '--pool', self.path('pool.json'), '--a', self.path('A'), '--b', self.path('B'),
+                      '--out', self.path('final.json')])
+        self.assertEqual(load(self.path('final.json'))['headings'], heads)
+        self.run_cmd(['key', '--queries', self.queries, '--kinds', ','.join(KINDS), '--cap', '5',
+                      '--final', self.path('final.json'), '--out', self.path('k.json')])
+        self.assertEqual(load(self.path('k.json'))['queries'][0]['relevant'], ['a'])
 
     def test_key_and_confirm_commands(self):
-        final = write(self.path('final.json'), {'labels': {'e1': {'a': 'y', 'b': 'unsure'}, 'e2': {'c': 'n'}}})
+        final = write(self.path('final.json'), {'labels': {'e1': {'a': 'y', 'b': 'unsure'}, 'e2': {'c': 'n'}},
+                                                'headings': {q['id']: pooled.heading(q) for q in QUERIES['queries']}})
         text = self.run_cmd(['key', '--queries', self.queries, '--kinds', ','.join(KINDS), '--cap', '50',
                              '--final', final, '--out', self.path('key.json')])
         self.assertIn('queries 2, relevant 1, partial 1, not 1', text)

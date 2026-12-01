@@ -42,32 +42,37 @@ def refuse_in_git_worktree(path):
         raise SystemExit('refusing to write %s: it is inside a git work tree (journal content is private)' % path)
 
 
-PASS_MANIFEST = 'batches.json'   # a folder holding it is a pass of batches.py: its manifest and stored answers
+PASS_MANIFEST, PASS_ANSWERS = 'batches.json', 'answers'   # a pass of batches.py: its manifest and stored answers
 
 
 def pass_of(path):
-    """The pass folder (one holding a batches.json) that a path resolves into, or None."""
-    d = os.path.dirname(os.path.realpath(path))
+    """The pass a path belongs to, or None: the folder whose existing batches.json it is, or whose answers/
+    folder it lies in (a folder holding a batches.json is a pass). Other paths in or below a pass folder belong to
+    no pass. Names are compared without case, as a case-insensitive volume does."""
+    real = os.path.realpath(path)
+    if os.path.basename(real).casefold() == PASS_MANIFEST and os.path.isfile(real):
+        return os.path.dirname(real)
+    d = os.path.dirname(real)
     while True:
-        if os.path.isfile(os.path.join(d, PASS_MANIFEST)):
-            return d
         parent = os.path.dirname(d)
         if parent == d:
             return None
+        if os.path.basename(d).casefold() == PASS_ANSWERS and os.path.isfile(os.path.join(parent, PASS_MANIFEST)):
+            return parent
         d = parent
 
 
 def refuse_in_pass(path, own_pass=None):
-    """Refuse a path inside a pass folder: a pass's manifest and answers are written only by batches.py, and put
-    writes only into its own pass (`own_pass`)."""
+    """Refuse a path that belongs to a pass (pass_of): a pass's manifest and answers are written only by
+    batches.py, and put writes only into its own pass (`own_pass`)."""
     home = pass_of(path)
     if home is not None and not (own_pass and os.path.realpath(own_pass) == home):
-        raise SystemExit('refusing to write %s: it lies inside a pass folder' % path)
+        raise SystemExit('refusing to write %s: it belongs to a pass (its manifest or its answers)' % path)
 
 
 def refuse_unsafe_outputs(paths, own_pass=None):
-    """Refuse when any path a command will write is a symbolic link, resolves inside a git work tree, or lies inside
-    a pass folder (but `own_pass`). Every writer of the proto calls this or safe_target."""
+    """Refuse when any path a command will write is a symbolic link, resolves inside a git work tree, or belongs to
+    a pass (but `own_pass`). Every writer of the proto calls this or safe_target."""
     for path in paths:
         if os.path.islink(path):
             raise SystemExit('refusing to write %s: it is a symbolic link' % path)

@@ -495,6 +495,20 @@ class Transitions(unittest.TestCase):
             self.assertIn('T', str(cm.exception))
             self.assertEqual(load(os.path.join(d, 'T', 'answers', 'A01-01.json'))['part'], 1)
 
+    def test_command_refuses_a_transition_read_on_part_of_a_page(self):
+        import io
+        from contextlib import redirect_stdout
+        from test_batches import make_pass, write
+        with tempfile.TemporaryDirectory() as d:
+            ents = write(os.path.join(d, 'entries.json'), {'entries': self.ENTRIES, 'order_sha256': 'order-1'})
+            spec = {'kind': 'choice', 'choices': ['C', 'S'], 'flags': [], 'unsure': False}
+            items = [dict({'id': p, 'page': p}, **({'from': 1, 'to': 1} if p == 'c' else {})) for p in 'abcd']
+            make_pass(os.path.join(d, 'T'), items, spec, {p: self.ans('C') for p in 'abcd'}, order_sha256='order-1')
+            with self.assertRaises(SystemExit) as cm, redirect_stdout(io.StringIO()):
+                en.main(['transitions', '--entries', ents, '--pass', os.path.join(d, 'T'), '--expect',
+                         'inside=C,boundary=S'])
+            self.assertIn('whole page', str(cm.exception))
+
     def test_command_refuses_a_pass_read_in_another_page_order(self):
         import io
         from contextlib import redirect_stdout

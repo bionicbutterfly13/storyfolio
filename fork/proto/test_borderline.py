@@ -63,7 +63,7 @@ class Commands(unittest.TestCase):
                 borderline.main(['add', '--types', names, '--names', names, 'a description long enough'])
             make_pass(os.path.join(d, 'P'), [{'id': 'p1', 'page': 'p1'}], {'kind': 'starts'}, None)
             with self.assertRaises(SystemExit):
-                borderline.main(['add', '--types', os.path.join(d, 'P', 'types.json'), '--names', names,
+                borderline.main(['add', '--types', os.path.join(d, 'P', 'answers', 'types.json'), '--names', names,
                                  'a description long enough'])
             os.mkdir(os.path.join(d, '.git'))
             with self.assertRaises(SystemExit):

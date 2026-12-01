@@ -340,7 +340,8 @@ looks ahead: a group goes whole into the current part when the part with it fits
 goes into it whole when it fits there; a group that does not fit a part is cut into units (an item to answer with
 the context items after it), each going into the current part when the part with it fits, else into a new part.
 So every part has an item to answer, and a part goes over `--max-chars` (the first part: `--first-part-chars`,
-when given) only when one unit alone does; `build` prints how many parts do, each against its own cap. `--group-starts-part` starts a new part at every group,
+when given) only when one unit alone does; `build` prints how many parts do: with `--first-part-chars`, the first
+part against it and the other parts against `--max-chars`, separately. `--group-starts-part` starts a new part at every group,
 `--group-in-one-batch` keeps the parts of a cut group in one batch. A second pass over the same items gets other
 batch edges with `--first-batch-parts` (and other part edges with `--first-part-chars`); `--shuffle-seed` (with
 `--shuffle-groups`) shuffles the items so their position tells the reader nothing. What `view` shows is fixed
@@ -348,7 +349,9 @@ here: `--before-chars N` or `--before-page` (the end, or all, of the page before
 it is that page), `--after-chars N`, `--line-numbers` (the page's own line numbers). A pass is built once; `view`
 and `put` refuse a pages file, and `view` an order file, other than the one the pass was built from. Every
 command that writes refuses an output that is one of its inputs, a file of a pass it reads or inside such a pass,
-or the same file as its other output. A command that settles or compares readers (`compare`, `starts.py settle`
+or the same file as its other output; and no writer of this folder writes what belongs to a pass (its
+`batches.json` and everything under its `answers/`), except `put` into its own pass. Other files in or below a
+pass folder are written as anywhere else. A command that settles or compares readers (`compare`, `starts.py settle`
 and `update`, `labels.py agree` and `merge`, `pooled.py merge`) refuses one pass given twice and passes built from
 different pages files:
 
@@ -439,8 +442,9 @@ place names: the joiner's own list), `groups` checks and saves the joiner's grou
 places they were made for, and `table` writes the tables to a private file (towns and homes once each and run by
 run, temporary stays, towns only planned or weighed, towns only looked back on; dates written out,
 `--link-format` with `%s` links each to its page); it refuses groups made for other places than the mentions name.
-Mentions of one day follow the page order (`pos`) and, on one page, the lines of their segments (`line`), never
-the page ids or the order of the passes:
+Mentions follow one order everywhere (sorting, stays, move-outs): date, page order (`pos`), the first line of their
+segment (`line`), segment id, then their place in the reader's answer (`n`), never the page ids or the order of the
+passes:
 
     python3 places.py list --mentions <pass> [--mentions <pass> ...] --order ...
     python3 places.py groups --mentions ... --order ... --out <groups.json> [--replace] < group lines
@@ -454,7 +458,8 @@ for two passes (format `choice --choices y,p,n --unsure`, `--group-starts-part`,
 `unsure`, and writes the pairs where A and B differ as items for a third pass; it refuses third answers to
 pairs where A and B agree, a pass whose item of a pair shows another page or only some of its lines, and passes
 that showed a pair under another query or the query under another wording. `pool` refuses a run that holds a query twice, `key` and `confirm` a `--final` file
-without settled labels. `key` writes the queries file the
+without settled labels, or with labels settled on another wording of a query than the queries file gives now
+(`merge` records the heading the readers saw). `key` writes the queries file the
 runs read (relevant = yes, judged_partial = part or unsure, judged_not = no; without `--final` every set is empty,
 for the pooling runs), `confirm` the pages settled per query for a final check, and `summarize_runs.py --by-category`
 one row per run and category (queries, with relevant pages, at rank 3 and 10 or better, MRR, top-10 slots by label):

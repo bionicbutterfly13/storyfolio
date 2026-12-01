@@ -152,8 +152,7 @@ def _pass(path, kind):
     doc, got = batches.load_pass(path)
     if doc['format']['kind'] != kind:
         raise ValueError('a pass of %s answers is needed' % kind)
-    if any(batches.shown(doc['items'][i]) != (i, None, None) for i in got):
-        raise ValueError('every item of the pass must be a whole page, its id the page id')
+    batches.whole_pages(doc, got)
     return doc, got
 
 

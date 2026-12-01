@@ -355,6 +355,7 @@ def cmd_transitions(args):
         doc, got = batches.load_pass(args.pass_dir, args.partial)
         if doc['format']['kind'] != 'choice':
             raise ValueError('a pass of choice answers is needed')
+        batches.whole_pages(doc, got)
         grouped = rules.read_json(args.entries)
         entry_list = grouped.get('entries')
         if not isinstance(entry_list, list):

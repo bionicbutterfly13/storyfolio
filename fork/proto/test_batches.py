@@ -139,10 +139,12 @@ class GuardOutputs(Fixture):
 
     def test_no_output_inside_any_pass_whether_given_or_not(self):
         make_pass(self.pass_a, [{'id': 'p1', 'page': 'p1'}], {'kind': 'starts'}, {'p1': []})
-        for out in (os.path.join(self.pass_a, 'batches.json'), os.path.join(self.pass_a, 'answers', 'new.json'),
-                    os.path.join(self.pass_a, 'report.json')):
+        for out in (os.path.join(self.pass_a, 'batches.json'), os.path.join(self.pass_a, 'answers', 'new.json')):
             with self.assertRaises(SystemExit, msg=out):
                 batches.guard_outputs([out])
+        batches.guard_outputs([os.path.join(self.pass_a, 'report.json')])          # not the pass's own file
+        with self.assertRaises(SystemExit):                                         # but never beside a pass it reads
+            batches.guard_outputs([os.path.join(self.pass_a, 'report.json')], passes=[self.pass_a])
         batches.guard_outputs([os.path.join(self.pass_a, 'answers', 'A01-01.json')], own_pass=self.pass_a)
 
     def test_texts_and_their_hash_come_from_one_read(self):
@@ -242,7 +244,7 @@ class ExactContext(unittest.TestCase):
         got = batches.make_batches(self.items(), self.TEXTS, self.ORDER, self.SHOW, 'A', max_chars=10)
         items = {i['id']: i for i in self.items()}
         over = batches.over_limit(got, items, self.TEXTS, self.ORDER, self.SHOW, 10)
-        self.assertEqual(over, (4, max(self.size([p]) for p in self.ORDER)))   # a header alone passes 10
+        self.assertEqual(over, (4, max(self.size([p]) for p in self.ORDER), None))   # a header alone passes 10
 
     def test_negative_context_is_refused(self):
         for key in ('before_chars', 'after_chars'):
@@ -460,6 +462,11 @@ class Build(Fixture):
                 self.assertLessEqual(measured, 500)
         self.assertGreater(sum(len(p) for p in doc['batches'].values()), 1)
         self.assertIn('parts over --max-chars: 0', text)
+
+    def test_build_reports_the_first_part_against_its_own_cap(self):
+        text = self.build('--max-chars', '1000', '--first-part-chars', '50', *CHOICE)   # p1 shows more than 50
+        self.assertIn('first part over --first-part-chars: 1', text)
+        self.assertIn('other parts over --max-chars: 0', text)
 
     def test_build_reports_parts_over_the_limit(self):
         text = self.build('--max-chars', '20', *CHOICE)     # with its header, every page is over 20 characters

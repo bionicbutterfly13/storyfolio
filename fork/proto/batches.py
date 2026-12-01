@@ -307,11 +307,13 @@ def part_chars(part, texts, order, show, dates=None, headings=None):
 
 
 def over_limit(made, items, texts, order, show, max_chars, dates=None, headings=None, first_part_chars=None):
-    """(parts over their cap, characters of the largest part) of built batches: the cap is max_chars, and for the
-    first part first_part_chars when given, as cut uses them."""
+    """(parts over their cap, characters of the largest part, first part over first_part_chars) of built
+    batches: the cap is max_chars, and for the first part first_part_chars when given, as cut uses them. The
+    third value is None without first_part_chars."""
     sizes = [part_chars([items[i] for i in p], texts, order, show, dates, headings) for b in made.values() for p in b]
     caps = [first_part_chars or max_chars] + [max_chars] * (len(sizes) - 1)
-    return sum(1 for n, cap in zip(sizes, caps) if n > cap), max(sizes)
+    first = None if first_part_chars is None else sizes[0] > first_part_chars
+    return sum(1 for n, cap in zip(sizes, caps) if n > cap), max(sizes), first
 
 
 def make_batches(items, texts, order, show, prefix, max_chars=MAX_CHARS, batch_parts=BATCH_PARTS,
@@ -455,6 +457,13 @@ def same_lines(docs, want):
     for doc in docs:
         if any(i in want and shown(item) != want[i] for i, item in doc['items'].items()):
             raise ValueError('a pass showed other lines under an item id than they stand for: build it again')
+
+
+def whole_pages(doc, got):
+    """Refuse a pass whose answered items are not whole pages named by their ids: starts and transitions are
+    judgments about whole pages."""
+    if any(shown(doc['items'][i]) != (i, None, None) for i in got):
+        raise ValueError('every item of the pass must be a whole page, its id the page id')
 
 
 def same_headings(docs, group_of):
@@ -718,14 +727,18 @@ def cmd_build(args):
     except FileExistsError:
         raise SystemExit('%s exists: a pass is built once' % out)
     parts = [p for b in made.values() for p in b]
-    over, largest = over_limit(made, doc['items'], texts, order, show, args.max_chars, dates, headings,
-                               args.first_part_chars)
+    over, largest, first_over = over_limit(made, doc['items'], texts, order, show, args.max_chars, dates, headings,
+                                           args.first_part_chars)
     print('items: %d (to answer: %d), groups: %d' % (len(items), sum(i['answer'] for i in items),
                                                     len({i['group'] for i in items})))
     print('batches: %d, parts: %d, parts per batch: %s' % (len(made), len(parts),
                                                           ' '.join(str(len(b)) for b in made.values())))
-    print('largest part: %d characters shown, %d items; parts over --max-chars: %d' % (
-        largest, max(len(p) for p in parts), over))
+    if first_over is None:
+        print('largest part: %d characters shown, %d items; parts over --max-chars: %d' % (
+            largest, max(len(p) for p in parts), over))
+    else:
+        print('largest part: %d characters shown, %d items; first part over --first-part-chars: %d, other parts over '
+              '--max-chars: %d' % (largest, max(len(p) for p in parts), first_over, over - first_over))
 
 
 def _check_inputs(doc, args, with_order=True):

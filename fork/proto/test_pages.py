@@ -176,13 +176,28 @@ class PassFolders(unittest.TestCase):
         with open(os.path.join(self.pass_dir, 'batches.json'), 'w') as f:
             f.write('{"version": 1}')
 
-    def test_the_low_level_guard_refuses_a_pass_folder(self):
+    def test_the_low_level_guard_refuses_what_belongs_to_a_pass(self):
         for out in (os.path.join(self.pass_dir, 'batches.json'), os.path.join(self.pass_dir, 'answers', 'A01-01.json'),
-                    os.path.join(self.pass_dir, 'spans.json')):
+                    os.path.join(self.pass_dir, 'answers', 'sub', 'x.json'), os.path.join(self.pass_dir, 'BATCHES.JSON')):
             with self.assertRaises(SystemExit, msg=out) as cm:
                 ep.write_atomic(out, ['{}'])
             self.assertIn('pass', str(cm.exception))
         ep.write_atomic(os.path.join(self.pass_dir, 'answers', 'A01-01.json'), ['{}'], own_pass=self.pass_dir)
+
+    def test_other_outputs_in_or_below_a_pass_folder_are_allowed(self):
+        for out in (os.path.join(self.pass_dir, 'entries.json'), os.path.join(self.pass_dir, 'sub', 'store.json')):
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            ep.write_atomic(out, ['{}'])
+            self.assertTrue(os.path.exists(out))
+
+    def test_entries_group_beside_a_page_order_kept_in_a_pass_folder(self):
+        import entries
+        order = os.path.join(self.pass_dir, 'page-order.jsonl')
+        with open(order, 'w') as f:
+            f.write(json.dumps({'id': 'p1', 'ts': '2001-01-01T10:00:00.000'}) + '\n')
+        with mock.patch('sys.stdout'):
+            entries.main(['group', '--order', order, '--out', os.path.join(self.pass_dir, 'entries.json')])
+        self.assertTrue(os.path.exists(os.path.join(self.pass_dir, 'entries.json')))
 
     def test_export_entries_and_rules_commands_refuse_a_pass_folder(self):
         import entries
