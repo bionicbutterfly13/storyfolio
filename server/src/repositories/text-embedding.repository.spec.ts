@@ -52,6 +52,16 @@ describe(TextEmbeddingRepository.name, () => {
     await expect(sut.embedMany(url, ['a', 'b'])).rejects.toThrow('one nonempty numeric vector per input');
   });
 
+  it('rejects a response whose vectors differ in length', async () => {
+    fetchMock.mockResolvedValue(
+      Response.json([
+        [1, 0],
+        [0, 1, 0],
+      ]),
+    );
+    await expect(sut.embedMany(url, ['a', 'b'])).rejects.toThrow('vectors of the same length');
+  });
+
   it('discovers the model id and probes the vector dimension', async () => {
     fetchMock
       .mockResolvedValueOnce(Response.json({ model_id: 'my-model' }))

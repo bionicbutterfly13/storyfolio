@@ -66,6 +66,9 @@ export class TextEmbeddingRepository {
     ) {
       throw new Error('Text embedding response must contain one nonempty numeric vector per input');
     }
+    if (response.some((vector) => vector.length !== response[0].length)) {
+      throw new Error('Text embedding response must contain vectors of the same length');
+    }
     return response as number[][];
   }
 
