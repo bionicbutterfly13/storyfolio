@@ -174,11 +174,12 @@
     expandingSearch = undefined; // fork: search expand
     canLoadMoreRelated = false;
     // fork: search groups, meaning highlight - the viewer opened from these results reads their groups and passages
-    // (passages belong to the meaning search: with its switch off none is asked)
+    // (passages belong to the meaning search: with its switch off, or without text embedding on the server, none
+    // is asked)
     searchHighlightManager.begin(
       expandedAllText ? terms.allText : undefined,
       (asset) => expandingSearch?.sectionOf(asset),
-      { passages: meaningSearchManager.enabled },
+      { passages: meaningSearchManager.enabled && featureFlagsManager.value.textEmbedding },
     );
     await loadNextPage(true);
   }

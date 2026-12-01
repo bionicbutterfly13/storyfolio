@@ -271,14 +271,18 @@ describe('DetailPanelDescription mentions', () => {
       expect(document.querySelectorAll('mark[data-mention]')).toHaveLength(0);
     });
 
-    it('a page that holds a search word, or any page with the meaning search off, asks for no passage', async () => {
+    it('a page that holds a search word asks for no passage', async () => {
       sdk.searchDescriptionPassages.mockReset().mockResolvedValue({ items: [] });
       url.value = searchUrl('rex');
       searchHighlightManager.begin('rex', () => 'word');
-      const first = renderWithTooltips(DetailPanelDescription, { asset, isOwner: false });
+      renderWithTooltips(DetailPanelDescription, { asset, isOwner: false });
       expect(document.querySelectorAll('mark[data-mention]')).toHaveLength(2);
-      first.unmount();
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(sdk.searchDescriptionPassages).not.toHaveBeenCalled();
+    });
 
+    it('with the meaning search off no page asks for a passage', async () => {
+      sdk.searchDescriptionPassages.mockReset().mockResolvedValue({ items: [] });
       url.value = searchUrl('moon');
       searchHighlightManager.begin('moon', () => 'word', { passages: false });
       renderWithTooltips(DetailPanelDescription, { asset, isOwner: false });
