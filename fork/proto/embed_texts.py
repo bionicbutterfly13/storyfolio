@@ -115,7 +115,12 @@ def resume_rows(part_data, part_json, sha, model_id, prefix, kind, total):
 
 
 def open_nofollow(path, flags):
-    """os.open with O_NOFOLLOW, mode 600 when created; a symbolic link is refused."""
+    """os.open with O_NOFOLLOW, mode 600 when created; a symbolic link is refused, and so is a path the output
+    guard refuses."""
+    try:
+        refuse_unsafe_outputs([path])
+    except SystemExit as e:                 # this helper reports refusals as ValueError, as it always did
+        raise ValueError(str(e)) from None
     try:
         fd = os.open(path, flags | os.O_NOFOLLOW, 0o600)
     except OSError as e:
@@ -232,6 +237,7 @@ def embed(args):
     data_sha = hashlib.sha256(raw).hexdigest()
     vectors.write_meta(args.out, vectors.make_meta(
         ids, dim, model_id, sha, {'prefix': args.prefix, 'kind': args.kind}, data_sha))
+    refuse_unsafe_outputs([args.out + '.f32'])
     os.replace(part_data, args.out + '.f32')
     os.unlink(part_json)
     print('rows: %d' % total)

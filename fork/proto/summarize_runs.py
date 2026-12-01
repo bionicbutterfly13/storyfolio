@@ -65,6 +65,27 @@ def row(path, result, specific, labels):
             coverage(recs, spec, labels), coverage(recs, theme, labels)]
 
 
+CATEGORY_COLUMNS = ('label', 'category', 'queries', 'with_relevant', 'le3', 'le10', 'mrr', 'top10_relevant',
+                    'top10_partial', 'top10_not', 'top10_unjudged')
+
+
+def category_rows(path, result, labels):
+    """One row per query category: queries, those with relevant ids, how many have one at rank 3 / 10 or better,
+    MRR over those with relevant ids, and the top-10 slots by label state. For a category with no relevant
+    pages (no-answer) every slot is a result the search should not have given."""
+    recs = measure.related(result)
+    out = []
+    for cat in sorted({r.get('category', '') for r in recs.values()}):
+        qs = [q for q, r in sorted(recs.items()) if r.get('category', '') == cat]
+        answered = [q for q in qs if measure.relevant(recs[q])]
+        firsts = [measure.first_rank(recs[q]) for q in answered]
+        slots = measure.add_counts(measure.label_counts(recs[q]['returned'][:10], labels.get(q, {})) for q in qs)
+        out.append([run_label(path), cat, str(len(qs)), str(len(answered)),
+                    str(sum(f is not None and f <= 3 for f in firsts)), str(sum(f is not None and f <= 10 for f in firsts)),
+                    num(mean(1.0 / f if f else 0.0 for f in firsts))] + [str(slots[s]) for s in measure.STATES])
+    return out
+
+
 def mismatches(results, qf):
     """Why the runs and the --queries file do not share judgments, candidates and queries-file hashes."""
     want = {'judgments_sha256': qf.judgments_sha256, 'queries_sha256': qf.sha256,
@@ -82,17 +103,23 @@ def mismatches(results, qf):
 
 
 def table(rows):
-    widths = [max(len(r[i]) for r in rows) for i in range(len(COLUMNS))]
+    widths = [max(len(r[i]) for r in rows) for i in range(len(rows[0]))]
     return ['  '.join(c.ljust(w) for c, w in zip(r, widths)).rstrip() for r in rows]
 
 
-def summarize(paths, qf, specific, allow_mismatch=False):
+def summarize(paths, qf, specific, allow_mismatch=False, by_category=False):
     """Return (lines, errors); errors are the reasons to exit non-zero."""
     results = [(p, measure.load_run(p)) for p in paths]
     problems = mismatches(results, qf)
     if problems and not allow_mismatch:
         return [], problems + ['the runs do not share judgments, candidates and queries file; '
                                'pass --allow-mismatch to summarize anyway']
+    if by_category:
+        rows = [r for p, result in results for r in category_rows(p, result, qf.labels)]
+        lines = table([list(CATEGORY_COLUMNS)] + rows)
+        lines.append('note: le3/le10 count queries with a relevant page at that rank or better; mrr is over the '
+                     'queries with relevant ids; top10 counts the first ten results of every query by label')
+        return ['mismatch (allowed): %s' % x for x in problems] + lines, []
     lines = ['specific: categories containing %s; theme: other queries with relevant ids' % ', '.join(specific)]
     lines += table([list(COLUMNS)] + [row(p, r, specific, qf.labels) for p, r in results])
     lines.append('note: judged10 = share of top-10 slots labelled relevant, partial or not in the --queries file; '
@@ -107,11 +134,14 @@ def main(argv=None):
     p.add_argument('--specific-categories', default=DEFAULT_SPECIFIC,
                    help='comma-separated substrings of category names for the specific group (default %(default)s)')
     p.add_argument('--allow-mismatch', action='store_true', help='summarize even when the hashes differ')
+    p.add_argument('--by-category', action='store_true',
+                   help='one row per run and query category instead (single-answer and no-answer queries)')
     args = p.parse_args(argv)
     specific = [x.strip() for x in args.specific_categories.split(',') if x.strip()]
     if not specific:
         p.error('--specific-categories needs at least one name')
-    lines, errors = summarize(args.runs, measure.load_judgments(args.queries), specific, args.allow_mismatch)
+    lines, errors = summarize(args.runs, measure.load_judgments(args.queries), specific, args.allow_mismatch,
+                              args.by_category)
     if lines:
         print('\n'.join(lines))
     for e in errors:

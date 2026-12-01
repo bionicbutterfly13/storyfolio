@@ -37,22 +37,27 @@ def parse_page(obj, where='record'):
 
 
 def load_pages(path):
+    with open(path, 'rb') as f:
+        return parse_pages(f.read())
+
+
+def parse_pages(data):
+    """The pages of the bytes of a pages.jsonl, sorted by id (lines split on '\\n' only)."""
     pages = []
     seen = set()
-    with open(path, encoding='utf-8', newline='\n') as f:
-        for n, line in enumerate(f, 1):
-            if not line.strip():
-                continue
-            where = 'line %d' % n
-            try:
-                obj = json.loads(line)
-            except json.JSONDecodeError:
-                raise ValueError('%s: invalid JSON' % where) from None
-            page = parse_page(obj, where)
-            if page.id in seen:
-                raise ValueError('%s: duplicate id %s' % (where, page.id))
-            seen.add(page.id)
-            pages.append(page)
+    for n, line in enumerate(data.decode('utf-8').split('\n'), 1):
+        if not line.strip():
+            continue
+        where = 'line %d' % n
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            raise ValueError('%s: invalid JSON' % where) from None
+        page = parse_page(obj, where)
+        if page.id in seen:
+            raise ValueError('%s: duplicate id %s' % (where, page.id))
+        seen.add(page.id)
+        pages.append(page)
     pages.sort(key=lambda p: p.id)
     return pages
 

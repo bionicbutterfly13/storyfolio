@@ -11,6 +11,9 @@ Standard library only. Prints numbers only; outputs must be outside any git work
       date_rulings in --rulings go under their topic as rules by date.
   rules.py check --rules <data dir>/topic-rules.json [--rulings <data dir>/rulings.json --topics <data dir>/topics.json]
       Validate the rule set. With both sources, also fail unless the file is exactly what they build.
+  rules.py render --rules <data dir>/topic-rules.json [--names <data dir>/names.json]
+      Print the rule set for a judge (render), with a line per topic on how its person is written ({topic id:
+      line}). The only command that prints rule text: it is the judge's own reading, never copy it anywhere.
 
 A label is written <topic>.<role> (t01.planned), with ? after it when the judge cannot tell. A new batch of pages
 is labelled with the same rule set; when the rulings change, build a new version.
@@ -174,16 +177,17 @@ def counts(rules):
 
 # ---------- labels ----------
 def parse_label(token, rules_roles):
-    """'t01.planned?' -> ('t01', 'planned', True). Raises ValueError with a message a judge can act on."""
+    """'t01.planned?' -> ('t01', 'planned', True). Raises ValueError with a message a judge can act on; it names
+    the known topic and its roles, never the rejected text, which may be private."""
     unsure = token.endswith('?')
     body = token[:-1] if unsure else token
     topic, dot, role = body.partition('.')
     if topic not in rules_roles:
-        raise ValueError('unknown topic in %r' % token)
+        raise ValueError('unknown topic (topics: %s)' % ' '.join(rules_roles))
     if not dot:
-        raise ValueError('%r has no role: write %s.plain or another role of that topic' % (token, topic))
+        raise ValueError('a %s label has no role: write %s.plain or another role of that topic' % (topic, topic))
     if role not in rules_roles[topic]:
-        raise ValueError('unknown role in %r (roles of %s: %s)' % (token, topic, ' '.join(rules_roles[topic])))
+        raise ValueError('unknown role of %s (its roles: %s)' % (topic, ' '.join(rules_roles[topic])))
     return topic, role, unsure
 
 
@@ -322,16 +326,16 @@ def print_counts(rules):
         print('%s: %d' % (key, n))
 
 
-def write_new(out, text):
+def write_new(out, text, own_pass=None):
     """Write a file that must not exist yet. Raises FileExistsError, and leaves the file alone, if it does
     by the time of writing."""
-    export_pages.refuse_unsafe_outputs([out])
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(out)), prefix='.rules-', suffix='.tmp')
+    target = export_pages.safe_target(out, own_pass)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), prefix='.rules-', suffix='.tmp')
     try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             f.write(text + '\n')
-        os.link(tmp, out)  # unlike a rename, a link never replaces an existing file
+        os.link(tmp, target)  # unlike a rename, a link never replaces an existing file
     finally:
         os.unlink(tmp)
 
@@ -373,6 +377,17 @@ def cmd_check(args):
     print_counts(rules)
 
 
+def cmd_render(args):
+    try:
+        rules = load(args.rules)
+        names = read_json(args.names) if args.names else None
+        if names is not None and not all(isinstance(v, str) for v in names.values()):
+            raise ValueError('the names file maps a topic id to a line of text')
+    except ValueError as e:
+        raise SystemExit(str(e))
+    print(render(rules, names))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest='command', required=True)
@@ -388,6 +403,10 @@ def main(argv=None):
     ch.add_argument('--rulings', help='with --topics: also fail unless the rule set is what they build')
     ch.add_argument('--topics')
     ch.set_defaults(func=cmd_check)
+    re_ = sub.add_parser('render', help='print the rule set for a judge')
+    re_.add_argument('--rules', required=True)
+    re_.add_argument('--names', help='JSON: {topic id: how its person is written}')
+    re_.set_defaults(func=cmd_render)
     args = ap.parse_args(argv)
     args.func(args)
 

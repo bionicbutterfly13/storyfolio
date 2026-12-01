@@ -42,12 +42,42 @@ def refuse_in_git_worktree(path):
         raise SystemExit('refusing to write %s: it is inside a git work tree (journal content is private)' % path)
 
 
-def refuse_unsafe_outputs(paths):
-    """Refuse when any path a command will write is a symbolic link or resolves inside a git work tree."""
+PASS_MANIFEST, PASS_ANSWERS = 'batches.json', 'answers'   # a pass of batches.py: its manifest and stored answers
+
+
+def pass_of(path):
+    """The pass a path belongs to, or None: the folder whose existing batches.json it is, or whose answers/
+    folder it lies in (a folder holding a batches.json is a pass). Other paths in or below a pass folder belong to
+    no pass. Names are compared without case, as a case-insensitive volume does."""
+    real = os.path.realpath(path)
+    if os.path.basename(real).casefold() == PASS_MANIFEST and os.path.isfile(real):
+        return os.path.dirname(real)
+    d = os.path.dirname(real)
+    while True:
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        if os.path.basename(d).casefold() == PASS_ANSWERS and os.path.isfile(os.path.join(parent, PASS_MANIFEST)):
+            return parent
+        d = parent
+
+
+def refuse_in_pass(path, own_pass=None):
+    """Refuse a path that belongs to a pass (pass_of): a pass's manifest and answers are written only by
+    batches.py, and put writes only into its own pass (`own_pass`)."""
+    home = pass_of(path)
+    if home is not None and not (own_pass and os.path.realpath(own_pass) == home):
+        raise SystemExit('refusing to write %s: it belongs to a pass (its manifest or its answers)' % path)
+
+
+def refuse_unsafe_outputs(paths, own_pass=None):
+    """Refuse when any path a command will write is a symbolic link, resolves inside a git work tree, or belongs to
+    a pass (but `own_pass`). Every writer of the proto calls this or safe_target."""
     for path in paths:
         if os.path.islink(path):
             raise SystemExit('refusing to write %s: it is a symbolic link' % path)
         refuse_in_git_worktree(path)
+        refuse_in_pass(path, own_pass)
 
 
 # ---------- export ----------
@@ -87,15 +117,26 @@ def parse_rows(stdout):
     return lines, words
 
 
-def write_atomic(out, lines):
-    refuse_unsafe_outputs([out])
-    directory = os.path.dirname(os.path.abspath(out))
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix='.pages-', suffix='.tmp')
+def safe_target(out, own_pass=None):
+    """The path a write to `out` really lands on, after the guards: symbolic links are resolved before any '..',
+    as the system resolves them, so the file and its temporary copy go where the guard looked, never by a lexical
+    reading of the path."""
+    if os.path.islink(out):
+        raise SystemExit('refusing to write %s: it is a symbolic link' % out)
+    target = os.path.realpath(out)          # resolved once: the path checked is the path written
+    refuse_in_git_worktree(target)
+    refuse_in_pass(target, own_pass)
+    return target
+
+
+def write_atomic(out, lines, own_pass=None):
+    target = safe_target(out, own_pass)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), prefix='.pages-', suffix='.tmp')
     try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             f.write('\n'.join(lines) + '\n')
-        os.replace(tmp, out)
+        os.replace(tmp, target)
     except BaseException:
         if os.path.exists(tmp):
             os.unlink(tmp)

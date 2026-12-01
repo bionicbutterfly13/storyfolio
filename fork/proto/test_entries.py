@@ -448,5 +448,81 @@ class SpanFiles(unittest.TestCase):
         self.assertIn('git work tree', str(cm.exception))
 
 
+
+class Transitions(unittest.TestCase):
+    ENTRIES = [{'id': 'a', 'pages': ['a', 'b']}, {'id': 'c', 'pages': ['c', 'd']}]
+
+    @staticmethod
+    def ans(code, *flags):
+        return {'answer': code, 'unsure': False, 'flags': list(flags)}
+
+    def test_answers_against_the_grouping(self):
+        got = {'a': self.ans('S'), 'b': self.ans('C'), 'c': self.ans('C', 'm'), 'd': self.ans('G')}
+        table, differ, flagged = en.transitions(self.ENTRIES, got, {'inside': 'C', 'boundary': 'S'})
+        self.assertEqual(table, {'inside': {'C': 1, 'G': 1}, 'boundary': {'C': 1}})
+        self.assertEqual([d['page'] for d in differ], ['c', 'd'])     # the first page has no page before it
+        self.assertEqual(differ[0], {'page': 'c', 'before': 'b', 'grouping': 'boundary', 'answer': 'C'})
+        self.assertEqual(flagged, ['c'])
+
+    def test_refusals(self):
+        with self.assertRaises(ValueError):
+            en.transitions(self.ENTRIES, {'x': self.ans('C')}, {'inside': 'C', 'boundary': 'S'})
+        with self.assertRaises(ValueError):
+            en.transitions(self.ENTRIES, {}, {'inside': 'C'})
+
+    def test_command(self):
+        import io
+        from contextlib import redirect_stdout
+        from test_batches import load, make_pass, write
+        with tempfile.TemporaryDirectory() as d:
+            ents = write(os.path.join(d, 'entries.json'), {'entries': self.ENTRIES, 'order_sha256': 'order-1'})
+            spec = {'kind': 'choice', 'choices': ['C', 'S', 'G'], 'flags': ['m'], 'unsure': False}
+            make_pass(os.path.join(d, 'T'), [{'id': p, 'page': p} for p in 'abcd'], spec,
+                      {'a': self.ans('S'), 'b': self.ans('C'), 'c': self.ans('S'), 'd': self.ans('S')},
+                      order_sha256='order-1')
+            out = io.StringIO()
+            with redirect_stdout(out):
+                en.main(['transitions', '--entries', ents, '--pass', os.path.join(d, 'T'), '--expect',
+                         'inside=C,boundary=S', '--out', os.path.join(d, 'differ.json')])
+            self.assertEqual(load(os.path.join(d, 'differ.json'))['ids'], ['d'])
+            self.assertIn('differ 1', out.getvalue())
+            with self.assertRaises(SystemExit):
+                en.main(['transitions', '--entries', ents, '--pass', os.path.join(d, 'T'), '--expect', 'inside',
+                         '--out', os.path.join(d, 'x.json')])
+            with self.assertRaises(SystemExit) as cm:               # never over a stored part of the pass it reads
+                en.main(['transitions', '--entries', ents, '--pass', os.path.join(d, 'T'), '--expect',
+                         'inside=C,boundary=S', '--out', os.path.join(d, 'T', 'answers', 'A01-01.json')])
+            self.assertIn('T', str(cm.exception))
+            self.assertEqual(load(os.path.join(d, 'T', 'answers', 'A01-01.json'))['part'], 1)
+
+    def test_command_refuses_a_transition_read_on_part_of_a_page(self):
+        import io
+        from contextlib import redirect_stdout
+        from test_batches import make_pass, write
+        with tempfile.TemporaryDirectory() as d:
+            ents = write(os.path.join(d, 'entries.json'), {'entries': self.ENTRIES, 'order_sha256': 'order-1'})
+            spec = {'kind': 'choice', 'choices': ['C', 'S'], 'flags': [], 'unsure': False}
+            items = [dict({'id': p, 'page': p}, **({'from': 1, 'to': 1} if p == 'c' else {})) for p in 'abcd']
+            make_pass(os.path.join(d, 'T'), items, spec, {p: self.ans('C') for p in 'abcd'}, order_sha256='order-1')
+            with self.assertRaises(SystemExit) as cm, redirect_stdout(io.StringIO()):
+                en.main(['transitions', '--entries', ents, '--pass', os.path.join(d, 'T'), '--expect',
+                         'inside=C,boundary=S'])
+            self.assertIn('whole page', str(cm.exception))
+
+    def test_command_refuses_a_pass_read_in_another_page_order(self):
+        import io
+        from contextlib import redirect_stdout
+        from test_batches import make_pass, write
+        with tempfile.TemporaryDirectory() as d:
+            ents = write(os.path.join(d, 'entries.json'), {'entries': self.ENTRIES, 'order_sha256': 'order-2'})
+            spec = {'kind': 'choice', 'choices': ['C', 'S'], 'flags': [], 'unsure': False}
+            make_pass(os.path.join(d, 'T'), [{'id': p, 'page': p} for p in 'abcd'], spec,
+                      {p: self.ans('C') for p in 'abcd'}, order_sha256='order-1')
+            with self.assertRaises(SystemExit) as cm, redirect_stdout(io.StringIO()):
+                en.main(['transitions', '--entries', ents, '--pass', os.path.join(d, 'T'), '--expect',
+                         'inside=C,boundary=S'])
+            self.assertIn('order', str(cm.exception))
+
+
 if __name__ == '__main__':
     unittest.main()

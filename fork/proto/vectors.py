@@ -12,6 +12,7 @@ import struct
 import sys
 import tempfile
 
+import export_pages
 from export_pages import refuse_unsafe_outputs
 
 NORM_TOLERANCE = 1e-3
@@ -93,8 +94,8 @@ def check_values(data, count, dim, prefix):
 
 
 def write_atomic(path, raw):
-    directory = os.path.dirname(os.path.abspath(path))
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix='.vec-', suffix='.tmp')
+    path = export_pages.safe_target(path)             # the checked, resolved path; its folder takes the temporary
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.vec-', suffix='.tmp')
     try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, 'wb') as f:

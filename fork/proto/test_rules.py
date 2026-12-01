@@ -251,6 +251,12 @@ class Labels(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 rules.parse_label(bad, self.roles)
 
+    def test_parse_label_never_repeats_the_rejected_text(self):
+        for bad in ('pasted-secret', 't01.pasted-secret', 'pasted-secret.plain?'):
+            with self.assertRaises(ValueError) as cm:
+                rules.parse_label(bad, self.roles)
+            self.assertNotIn('secret', str(cm.exception))
+
 
 class ApplyDates(unittest.TestCase):
     def setUp(self):
@@ -362,6 +368,35 @@ class CommandLine(unittest.TestCase):
         self.assertIn('version v1', printed)
         self.assertIn('topics: 3', printed)
         self.assertNotIn('journey', printed)
+
+    def test_write_new_through_a_link_then_dot_dot_keeps_its_temporary_file_outside(self):
+        repo, data = os.path.join(self.dir.name, 'repo'), os.path.join(self.dir.name, 'data')
+        os.makedirs(os.path.join(repo, '.git'))
+        os.makedirs(os.path.join(data, 'sub'))
+        os.symlink(os.path.join(data, 'sub'), os.path.join(repo, 'link'))
+        made = []
+        real_mkstemp = rules.tempfile.mkstemp
+
+        def spy(*a, **kw):
+            made.append(os.path.realpath(kw['dir']))
+            return real_mkstemp(*a, **kw)
+        with mock.patch('rules.tempfile.mkstemp', side_effect=spy):
+            rules.write_new(os.path.join(repo, 'link', '..', 'rules.json'), '{}')
+        self.assertEqual(made, [os.path.realpath(data)])
+        self.assertTrue(os.path.exists(os.path.join(data, 'rules.json')))
+        self.assertEqual(sorted(os.listdir(repo)), ['.git', 'link'])
+
+    def test_render_prints_the_rule_set_for_a_judge(self):
+        self.build()
+        names = os.path.join(self.dir.name, 'names.json')
+        with open(names, 'w', encoding='utf-8') as f:
+            json.dump({'t02': 'NAMES LINE'}, f)
+        printed = self.run_main('render', '--rules', self.out, '--names', names)
+        self.assertEqual(printed.rstrip('\n'), rules.render(built(), {'t02': 'NAMES LINE'}))
+        with open(names, 'w', encoding='utf-8') as f:
+            json.dump({'t02': 7}, f)
+        with self.assertRaises(SystemExit):
+            self.run_main('render', '--rules', self.out, '--names', names)
 
     def test_build_does_not_replace_a_rule_set_unless_told_to(self):
         self.build()

@@ -127,6 +127,93 @@ class Guard(unittest.TestCase):
                 self.assertEqual(f.read(), 'keep\n')
 
 
+WRITE_CALLS = {('os', 'replace'), ('os', 'link'), ('os', 'rename'), ('tempfile', 'mkstemp'), ('os', 'open')}
+GUARDS = {'safe_target', 'refuse_unsafe_outputs', 'refuse_store_outputs'}
+
+
+def writers():
+    """(module, function, guarded) for every function of the proto that writes a file: it calls one of
+    WRITE_CALLS or opens a file for writing with open()."""
+    import ast
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = []
+    for name in sorted(os.listdir(here)):
+        if not name.endswith('.py') or name.startswith('test_'):
+            continue
+        with open(os.path.join(here, name), encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+            calls = [c for c in ast.walk(fn) if isinstance(c, ast.Call)]
+            writes = False
+            for c in calls:
+                f_ = c.func
+                if isinstance(f_, ast.Attribute) and isinstance(f_.value, ast.Name) and (f_.value.id, f_.attr) in WRITE_CALLS:
+                    writes = True
+                if isinstance(f_, ast.Name) and f_.id == 'open':
+                    mode = c.args[1] if len(c.args) > 1 else next((k.value for k in c.keywords if k.arg == 'mode'), None)
+                    if isinstance(mode, ast.Constant) and any(x in str(mode.value) for x in 'wax+'):
+                        writes = True
+            if writes:
+                names = {getattr(c.func, 'attr', getattr(c.func, 'id', None)) for c in calls}
+                out.append((name, fn.name, bool(names & GUARDS)))
+    return out
+
+
+class EveryWriter(unittest.TestCase):
+    def test_every_writer_of_the_proto_goes_through_the_output_guard(self):
+        found = writers()
+        self.assertGreater(len(found), 5)
+        self.assertEqual([(m, f) for m, f, guarded in found if not guarded], [])
+
+
+class PassFolders(unittest.TestCase):
+    """No command writes into a pass folder (one holding a batches.json of batches.py), whatever it is told."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.pass_dir = os.path.join(self.tmp.name, 'pass')
+        os.makedirs(os.path.join(self.pass_dir, 'answers'))
+        with open(os.path.join(self.pass_dir, 'batches.json'), 'w') as f:
+            f.write('{"version": 1}')
+
+    def test_the_low_level_guard_refuses_what_belongs_to_a_pass(self):
+        for out in (os.path.join(self.pass_dir, 'batches.json'), os.path.join(self.pass_dir, 'answers', 'A01-01.json'),
+                    os.path.join(self.pass_dir, 'answers', 'sub', 'x.json'), os.path.join(self.pass_dir, 'BATCHES.JSON')):
+            with self.assertRaises(SystemExit, msg=out) as cm:
+                ep.write_atomic(out, ['{}'])
+            self.assertIn('pass', str(cm.exception))
+        ep.write_atomic(os.path.join(self.pass_dir, 'answers', 'A01-01.json'), ['{}'], own_pass=self.pass_dir)
+
+    def test_other_outputs_in_or_below_a_pass_folder_are_allowed(self):
+        for out in (os.path.join(self.pass_dir, 'entries.json'), os.path.join(self.pass_dir, 'sub', 'store.json')):
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            ep.write_atomic(out, ['{}'])
+            self.assertTrue(os.path.exists(out))
+
+    def test_entries_group_beside_a_page_order_kept_in_a_pass_folder(self):
+        import entries
+        order = os.path.join(self.pass_dir, 'page-order.jsonl')
+        with open(order, 'w') as f:
+            f.write(json.dumps({'id': 'p1', 'ts': '2001-01-01T10:00:00.000'}) + '\n')
+        with mock.patch('sys.stdout'):
+            entries.main(['group', '--order', order, '--out', os.path.join(self.pass_dir, 'entries.json')])
+        self.assertTrue(os.path.exists(os.path.join(self.pass_dir, 'entries.json')))
+
+    def test_export_entries_and_rules_commands_refuse_a_pass_folder(self):
+        import entries
+        import rules
+        manifest = os.path.join(self.pass_dir, 'batches.json')
+        with self.assertRaises(SystemExit), mock.patch('export_pages.subprocess.run') as run:
+            ep.main(['--out', manifest])
+        run.assert_not_called()
+        with self.assertRaises(SystemExit):
+            entries.main(['spans', '--order', 'o', '--pages', 'p', '--starts', 's', '--out', manifest])
+        with self.assertRaises(SystemExit):
+            rules.main(['build', '--rulings', 'r', '--topics', 't', '--version', 'v9', '--out', manifest, '--replace'])
+        with open(manifest) as f:
+            self.assertEqual(f.read(), '{"version": 1}')
+
+
 class Write(unittest.TestCase):
     def test_atomic_write_and_mode(self):
         with tempfile.TemporaryDirectory() as d:
@@ -137,6 +224,45 @@ class Write(unittest.TestCase):
             self.assertEqual(len(pg.load_pages(out)), 2)
             ep.write_atomic(out, [json.dumps(rec('z'))])
             self.assertEqual([p.id for p in pg.load_pages(out)], ['z'])
+
+    def test_a_link_then_dot_dot_writes_only_where_the_guard_looked(self):
+        """repo/link points outside the repo; repo/link/../x.json is outside the repo too, and so is every temporary
+        file of the write (a lexical .. would put it in the repo)."""
+        with tempfile.TemporaryDirectory() as d:
+            repo, data = os.path.join(d, 'repo'), os.path.join(d, 'data')
+            os.makedirs(os.path.join(repo, '.git'))
+            os.makedirs(os.path.join(data, 'sub'))
+            os.symlink(os.path.join(data, 'sub'), os.path.join(repo, 'link'))
+            out = os.path.join(repo, 'link', '..', 'answers.json')
+            made = []
+            real_mkstemp = ep.tempfile.mkstemp
+
+            def spy(*a, **kw):
+                made.append(os.path.realpath(kw['dir']))
+                return real_mkstemp(*a, **kw)
+            with mock.patch('export_pages.tempfile.mkstemp', side_effect=spy):
+                ep.write_atomic(out, ['{}'])
+            self.assertTrue(os.path.exists(os.path.join(data, 'answers.json')))
+            self.assertEqual(made, [os.path.realpath(data)])
+            self.assertEqual(sorted(os.listdir(repo)), ['.git', 'link'])
+
+    def test_the_path_is_resolved_once_for_the_check_and_the_write(self):
+        """A parent link that moves into a work tree after the check must not move the write: the path checked is
+        the path written."""
+        with tempfile.TemporaryDirectory() as d:
+            safe, repo = os.path.join(d, 'safe'), os.path.join(d, 'repo')
+            os.makedirs(safe)
+            os.makedirs(os.path.join(repo, '.git'))
+            out = os.path.join(d, 'link', 'out.json')
+            answers = iter([os.path.join(safe, 'out.json'), os.path.join(repo, 'out.json')])
+            real = os.path.realpath
+
+            def moving(path, *a, **kw):                 # the link points elsewhere at the second look
+                return next(answers) if path == out else real(path, *a, **kw)
+            with mock.patch('os.path.realpath', side_effect=moving):
+                ep.write_atomic(out, ['{}'])
+            self.assertTrue(os.path.exists(os.path.join(safe, 'out.json')))
+            self.assertEqual(sorted(os.listdir(repo)), ['.git'])
 
     def test_failure_leaves_no_temp_and_keeps_old(self):
         with tempfile.TemporaryDirectory() as d:
