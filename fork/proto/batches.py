@@ -306,10 +306,12 @@ def part_chars(part, texts, order, show, dates=None, headings=None):
     return len('\n'.join(render_items(part, texts, dates or {}, order, show, headings or {})))
 
 
-def over_limit(made, items, texts, order, show, max_chars, dates=None, headings=None):
-    """(parts over max_chars, characters of the largest part) of built batches."""
+def over_limit(made, items, texts, order, show, max_chars, dates=None, headings=None, first_part_chars=None):
+    """(parts over their cap, characters of the largest part) of built batches: the cap is max_chars, and for the
+    first part first_part_chars when given, as cut uses them."""
     sizes = [part_chars([items[i] for i in p], texts, order, show, dates, headings) for b in made.values() for p in b]
-    return sum(1 for n in sizes if n > max_chars), max(sizes)
+    caps = [first_part_chars or max_chars] + [max_chars] * (len(sizes) - 1)
+    return sum(1 for n, cap in zip(sizes, caps) if n > cap), max(sizes)
 
 
 def make_batches(items, texts, order, show, prefix, max_chars=MAX_CHARS, batch_parts=BATCH_PARTS,
@@ -716,7 +718,8 @@ def cmd_build(args):
     except FileExistsError:
         raise SystemExit('%s exists: a pass is built once' % out)
     parts = [p for b in made.values() for p in b]
-    over, largest = over_limit(made, doc['items'], texts, order, show, args.max_chars, dates, headings)
+    over, largest = over_limit(made, doc['items'], texts, order, show, args.max_chars, dates, headings,
+                               args.first_part_chars)
     print('items: %d (to answer: %d), groups: %d' % (len(items), sum(i['answer'] for i in items),
                                                     len({i['group'] for i in items})))
     print('batches: %d, parts: %d, parts per batch: %s' % (len(made), len(parts),

@@ -227,6 +227,17 @@ class ExactContext(unittest.TestCase):
         self.assertEqual(parts, [['q1', 'q2'], ['q3'], ['q4']])
         self.assertTrue(all(self.size(p) <= cap for p in parts))
 
+    def test_the_first_part_is_counted_against_its_own_cap(self):
+        first = self.size(['q1', 'q2'])
+        cap = max(self.size([p]) for p in self.ORDER)
+        self.assertGreater(first, cap)
+        got = batches.make_batches(self.items(), self.TEXTS, self.ORDER, self.SHOW, 'A', max_chars=cap,
+                                   first_part_chars=first)
+        self.assertEqual([p for b in got.values() for p in b][0], ['q1', 'q2'])
+        items = {i['id']: i for i in self.items()}
+        self.assertEqual(batches.over_limit(got, items, self.TEXTS, self.ORDER, self.SHOW, cap,
+                                            first_part_chars=first)[0], 0)
+
     def test_parts_over_the_limit_are_counted(self):
         got = batches.make_batches(self.items(), self.TEXTS, self.ORDER, self.SHOW, 'A', max_chars=10)
         items = {i['id']: i for i in self.items()}

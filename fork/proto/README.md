@@ -339,8 +339,8 @@ included), not the reader's instructions nor the lines that open and close the p
 looks ahead: a group goes whole into the current part when the part with it fits, else it starts a new part and
 goes into it whole when it fits there; a group that does not fit a part is cut into units (an item to answer with
 the context items after it), each going into the current part when the part with it fits, else into a new part.
-So every part has an item to answer, and a part goes over `--max-chars` only when one unit alone does; `build`
-prints how many parts do. `--group-starts-part` starts a new part at every group,
+So every part has an item to answer, and a part goes over `--max-chars` (the first part: `--first-part-chars`,
+when given) only when one unit alone does; `build` prints how many parts do, each against its own cap. `--group-starts-part` starts a new part at every group,
 `--group-in-one-batch` keeps the parts of a cut group in one batch. A second pass over the same items gets other
 batch edges with `--first-batch-parts` (and other part edges with `--first-part-chars`); `--shuffle-seed` (with
 `--shuffle-groups`) shuffles the items so their position tells the reader nothing. What `view` shows is fixed
