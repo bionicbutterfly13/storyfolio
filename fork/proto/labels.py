@@ -8,7 +8,10 @@ main readers (two, or three where a third read was made). add_extra() takes read
 example another model): they never settle or change a label, they can only put one back as unsure for review.
 """
 
+import re
+
 READERS = (2, 3)
+ROLE = re.compile(r'[a-z][a-z-]*')   # the role codes of rules.py
 
 
 def _check(passes, topics):
@@ -18,8 +21,8 @@ def _check(passes, topics):
             if topic not in known:
                 raise ValueError('a reader labelled an unknown topic: %r' % (topic,))
             if (not isinstance(vote, (tuple, list)) or len(vote) != 2 or not isinstance(vote[0], str)
-                    or not isinstance(vote[1], bool)):
-                raise ValueError('topic %s: a vote must be (role, unsure)' % topic)
+                    or not ROLE.fullmatch(vote[0]) or not isinstance(vote[1], bool)):
+                raise ValueError('topic %s: a vote must be (role code, unsure)' % topic)
 
 
 def _entry(votes, readers):
@@ -40,6 +43,7 @@ def merge_segment(passes, topics):
     dropped maps a topic only one reader gave to 'dropped' (three readers) or 'one of two, no third read'."""
     if len(passes) not in READERS:
         raise ValueError('a segment is merged from two or three readers, not %d' % len(passes))
+    topics = list(topics)
     _check(passes, topics)
     kept, dropped = {}, {}
     for topic in topics:
@@ -54,19 +58,26 @@ def merge_segment(passes, topics):
 def add_extra(kept, extra, topics, needs=None):
     """(labels, added): `kept` plus the topics every extra reader gives and `kept` lacks, each added as unsure
     with 'source': 'extra'. Needs at least two extra readers; a kept label is never changed. `needs` maps a
-    topic to the topic that must be kept or added with it."""
+    topic to the topic that must be kept or added with it: without that topic the label is not added, whatever
+    the order of `topics`."""
+    topics = list(topics)
     _check(extra, topics)
-    out, added = dict(kept), []
+    unknown = [t for t in kept if t not in topics]
+    if unknown:
+        raise ValueError('a kept label has an unknown topic: %r' % (unknown[0],))
+    out = {t: dict(e) for t, e in kept.items()}
     if len(extra) < 2:
-        return out, added
+        return out, []
     needs = needs or {}
-    for topic in topics:                      # topics are ordered: a needed topic comes before the one needing it
-        if topic in out or not all(topic in p for p in extra):
-            continue
-        if needs.get(topic) is not None and needs[topic] not in out:
-            continue
+    new = {t for t in topics if t not in out and all(t in p for p in extra)}
+    while True:                                # drop what needs a topic that is neither kept nor being added
+        lacking = {t for t in new if needs.get(t) is not None and needs[t] not in out and needs[t] not in new}
+        if not lacking:
+            break
+        new -= lacking
+    added = [t for t in topics if t in new]
+    for topic in added:
         entry = _entry([p[topic] for p in extra], len(extra))
         entry.update(unsure=True, source='extra')
         out[topic] = entry
-        added.append(topic)
     return out, added

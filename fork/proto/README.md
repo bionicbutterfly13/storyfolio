@@ -226,7 +226,8 @@ label is kept when at least two give it; its role is the one two of them chose (
 when no role has two votes); it is unsure when at least half of its votes are; a label only one reader gave is
 dropped. `add_extra` takes readers of another kind (another model): they never settle or change a label; a
 label that every one of at least two extra readers gives, and the kept set lacks, is added as unsure and marked
-`"source": "extra"`, so it goes to review. The module reads and writes no files.
+`"source": "extra"`, so it goes to review; a topic that needs another topic (`needs`) is added only when that
+topic is kept or added with it. Role codes are those of `rules.py`. The module reads and writes no files.
 
 Answer key and find-all scores. `answer_key.py` turns judged topic labels into a queries file that
 `run_offline.py`, `compare_runs.py` and `summarize_runs.py` read. A query's id is the topic id of its labels.
