@@ -299,6 +299,31 @@ class Commands(unittest.TestCase):
             items, _ = places.joined(found, groups, numbered)
             self.assertEqual(len(places.timeline(items, groups, 'city')), 2)
 
+    def test_segments_on_one_line_of_a_page_have_one_order_whatever_the_pass_order(self):
+        rows = [('q', '2001-01-01T08:00:00.000'), ('p', '2001-01-05T08:00:00.000')]
+        doc = {'items': {'s:0|q': {'page': 'q'}, 'a:1|p': {'page': 'p'}, 'b:1|p': {'page': 'p', 'from': 1, 'to': 2}}}
+        first = (doc, {'s:0|q': [mention('lives', 'Xtown')], 'a:1|p': [mention('moved-out', 'Xtown')]})
+        other = (doc, {'b:1|p': [mention('lives', 'Xtown')]})
+        got = []
+        for passes in ([first, other], [other, first]):
+            found = places.all_mentions(passes, rows)
+            numbered = places.numbered_places(found)
+            groups = places.parse_groups('1 | Xtown | city | -\n', 1)
+            items, _ = places.joined(found, groups, numbered)
+            got.append(places.timeline(items, groups, 'city'))
+        self.assertEqual(got[0], got[1])
+
+    def test_a_move_out_of_a_home_goes_to_the_stay_it_ends_not_a_later_return(self):
+        groups = places.parse_groups('1 | Xtown | city | -\n2 | Xhome | home | Xtown\n3 | Ytown | city | -\n', 3)
+        day = '2001-01-05'
+
+        def m(relation, place, line):
+            return dict(mention(relation, place), date=day, page='p', pos=0, line=line, seg='s:%d|p' % line)
+        items = [m('lives', 'Xhome', 1), m('moved-out', 'Xhome', 3), m('lives', 'Ytown', 5), m('lives', 'Xtown', 7)]
+        towns = places.timeline(items, groups, 'city')
+        self.assertEqual([(r['place'], r['moved_out']) for r in towns],
+                         [('Xtown', [day]), ('Ytown', []), ('Xtown', [])])
+
     def test_groups_never_replace_groups_saved_meanwhile(self):
         out = self.path('groups.json')
         with open(out, 'w') as f:

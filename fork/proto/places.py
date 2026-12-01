@@ -128,9 +128,10 @@ def _day(text):
 def _when(m):
     """The order of mentions: by date, then by the page's place in the page order (`pos`), then by the first line
     of the mention's segment on the page (`line`), as all_mentions gives them, so the pages of one day and the
-    segments of one page follow each other as they were written, whatever order the passes come in. The page id
-    only breaks a tie (or orders mentions that carry no pos). Mentions of one segment keep their order."""
-    return _day(m['date']), m.get('pos', -1), m.get('line', 0), m['page']
+    segments of one page follow each other as they were written, whatever order the passes come in. Segments that
+    start on the same line follow their ids (`seg`), and the page id breaks what is left (mentions that carry no
+    pos), so the order never depends on the order of the passes. Mentions of one segment keep their order."""
+    return _day(m['date']), m.get('pos', -1), m.get('line', 0), m.get('seg', ''), m['page']
 
 
 def stays(evidence):
@@ -173,9 +174,9 @@ def timeline(items, groups, level):
     last, mentions, unsure, pages, and
       moved_in     dates of reported moves in: a mention naming the place itself, or the first evidence of the
                    stay (a move between two homes of one town is not a move into the town);
-      moved_out    dates of reported moves out, each given to the latest stay of that place that began on or
-                   before that day: a mention naming the place itself, or one naming a smaller place inside it
-                   and dated on or after the stay's last evidence;
+      moved_out    dates of reported moves out, each given to the latest stay of that place that began at or
+                   before the mention (in the order of _when, not by the day alone): a mention naming the place
+                   itself, or one naming a smaller place inside it and coming at or after the stay's last evidence;
       workup_from  the first plan or thought of living there since the stay before began."""
     if level not in ('city', 'home'):
         raise ValueError('level must be city or home')
@@ -185,10 +186,11 @@ def timeline(items, groups, level):
         if m['relation'] in RESIDENCE:
             if not rows or rows[-1]['place'] != m['place'] or closed:
                 rows.append({'place': m['place'], 'first': m['date'], 'last': m['date'], 'mentions': 0, 'unsure': 0,
-                             'pages': [], 'moved_in': [], 'moved_out': []})
+                             'pages': [], 'moved_in': [], 'moved_out': [], '_first': _when(m)})
                 closed = False
             row = rows[-1]
             row['last'] = m['date']
+            row['_last'] = _when(m)
             row['mentions'] += 1
             row['unsure'] += 1 if m['unsure'] else 0
             if m['page'] not in row['pages']:
@@ -199,26 +201,30 @@ def timeline(items, groups, level):
             if m['own']:
                 if rows and rows[-1]['place'] == m['place']:
                     closed = True
-                _give_out(rows, m['place'], m['date'], None)
+                _give_out(rows, m, None)
             else:
                 inner_out.append(m)
     for m in inner_out:                                # known only now: is it after the stay's last evidence?
-        _give_out(rows, m['place'], m['date'], 'after the last evidence')
+        _give_out(rows, m, 'after the last evidence')
     for n, row in enumerate(rows):
         since = rows[n - 1]['first'] if n else ''
         workup = [m['date'] for m in placed if m['place'] == row['place'] and m['relation'] in WORKUP
                   and since <= m['date'] < row['first']]
         row['workup_from'] = min(workup) if workup else None
         row['moved_out'].sort()
+    for row in rows:
+        del row['_first'], row['_last']
     return rows
 
 
-def _give_out(rows, place, date, only):
-    """Give a move-out date to the latest stay of that place that began on or before that day."""
+def _give_out(rows, m, only):
+    """Give the date of a move-out mention to the latest stay of its place that began at or before the mention, in
+    the order of _when; with `only`, when the mention comes at or after the stay's last evidence."""
+    at = _when(m)
     for row in reversed(rows):
-        if row['place'] == place and row['first'] <= date:
-            if (only is None or date >= row['last']) and date not in row['moved_out']:
-                row['moved_out'].append(date)
+        if row['place'] == m['place'] and row['_first'] <= at:
+            if (only is None or at >= row['_last']) and m['date'] not in row['moved_out']:
+                row['moved_out'].append(m['date'])
             return
 
 
