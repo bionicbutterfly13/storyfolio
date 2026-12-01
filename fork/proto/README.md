@@ -238,6 +238,17 @@ lines for a part (every segment answered, six fields, known codes) and reports e
 `place_key` and `distinct_places` reduce place names for joining the same place written in different ways. The
 module reads and writes no files.
 
+Places and timeline. `places.py` joins and orders the mentions. A joiner groups the distinct place names
+(`mentions.distinct_places`, numbered from 1), one group per line: `<numbers> | <name> | <level> | <name of the
+group it lies in, or ->`; `parse_groups` checks that every number is in exactly one group, names are unique,
+and a parent is a larger place with no circles. `timeline(mentions, groups, "city"|"home")` takes mentions
+that carry `date`, `page`, `unsure`, `relation` and the name of their group, counts a room for its home and a
+home for its town, and returns the stays: runs of consecutive evidence (`lives`, `moved-in`, `address`) of one
+place, each with first and last date, how many mentions and how many unsure, its pages, `workup_from` (the
+first plan or thought of living there before the stay), `moved_in` and `moved_out` dates. A stay's dates are
+the first and last evidence, not the day of the move. `others` lists temporary stays and towns only planned or
+weighed. The module reads and writes no files.
+
 Answer key and find-all scores. `answer_key.py` turns judged topic labels into a queries file that
 `run_offline.py`, `compare_runs.py` and `summarize_runs.py` read. A query's id is the topic id of its labels.
 Per query and page of `--pool` (the pages the runs rank): `relevant` when any part of the page has a sure label
