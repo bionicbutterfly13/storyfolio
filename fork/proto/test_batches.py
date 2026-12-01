@@ -94,6 +94,44 @@ class GuardOutputs(Fixture):
                 batches.guard_outputs(outs, inputs, passes=[self.pass_a])
         batches.guard_outputs([out, self.path('other.json')], [self.pages], passes=[self.pass_a])
 
+    def test_outputs_that_differ_only_in_case_are_one_file(self):
+        with self.assertRaises(SystemExit) as cm:
+            batches.guard_outputs([self.path('Judging.json'), self.path('judging.json')])
+        self.assertIn('same file', str(cm.exception))
+
+    def test_a_pass_folder_with_glob_characters_is_read_literally(self):
+        outside = self.path('external.json')
+        write(outside, {'keep': True})
+        odd = self.path('reader[1]')
+        make_pass(odd, [{'id': 'p1', 'page': 'p1'}], {'kind': 'starts'}, None)
+        os.symlink(outside, os.path.join(odd, 'answers', 'A01-01.json'))
+        with self.assertRaises(SystemExit):
+            batches.guard_outputs([outside], passes=[odd])
+
+    def test_no_output_inside_any_pass_whether_given_or_not(self):
+        make_pass(self.pass_a, [{'id': 'p1', 'page': 'p1'}], {'kind': 'starts'}, {'p1': []})
+        for out in (os.path.join(self.pass_a, 'batches.json'), os.path.join(self.pass_a, 'answers', 'new.json'),
+                    os.path.join(self.pass_a, 'report.json')):
+            with self.assertRaises(SystemExit, msg=out):
+                batches.guard_outputs([out])
+        batches.guard_outputs([os.path.join(self.pass_a, 'answers', 'A01-01.json')], own_pass=self.pass_a)
+
+    def test_texts_and_their_hash_come_from_one_read(self):
+        with open(self.pages, 'rb') as f:
+            first = f.read()
+        real = batches.sha256_file
+
+        def replaced_meanwhile(path):                   # an export replaces the file between two opens
+            with open(self.pages, 'ab') as f:
+                f.write(json.dumps({'id': 'p9', 'date': '2002-01-01', 'visibility': 'timeline', 'text': 'Late.',
+                                    'clean': 'Late.'}).encode() + b'\n')
+            return real(path)
+        with mock.patch('batches.sha256_file', side_effect=replaced_meanwhile):
+            texts, _, sha = batches.load_texts(self.pages)
+        import hashlib
+        self.assertEqual(sha, hashlib.sha256(first).hexdigest())
+        self.assertNotIn('p9', texts)
+
 
 class Cut(unittest.TestCase):
     def test_greedy_parts(self):
@@ -474,6 +512,17 @@ class ViewPutStatus(Fixture):
                 self.put('A01', 1, self.answer_all('A01', 1))
         self.assertIn('already answered', str(cm.exception))
         self.assertEqual(load(path)['answers'], 'the other reader')
+
+    def test_put_never_writes_through_a_link_into_another_pass(self):
+        other = self.path('pass-b')
+        make_pass(other, [{'id': 'p1', 'page': 'p1'}], {'kind': 'choice', 'choices': ['C'], 'flags': []},
+                  {'p1': {'answer': 'C', 'unsure': False, 'flags': []}})
+        os.rename(os.path.join(other, 'answers', 'A01-01.json'), os.path.join(other, 'answers', 'keep.json'))
+        os.rmdir(os.path.join(self.pass_a, 'answers')) if os.path.isdir(os.path.join(self.pass_a, 'answers')) else None
+        os.symlink(os.path.join(other, 'answers'), os.path.join(self.pass_a, 'answers'))
+        with self.assertRaises(SystemExit):
+            self.put('A01', 1, self.answer_all('A01', 1), '--replace')
+        self.assertEqual(sorted(os.listdir(os.path.join(other, 'answers'))), ['keep.json'])
 
     def test_load_pass(self):
         with self.assertRaises(ValueError):

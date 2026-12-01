@@ -22,7 +22,6 @@ import os
 import re
 import sys
 
-import entries
 import export_pages
 import rules as rules_mod
 
@@ -70,8 +69,8 @@ def load_types(path):
 
 
 def cmd_add(args):
-    export_pages.refuse_unsafe_outputs([args.types])
-    entries.refuse_output_is_input(args.types, [args.names])
+    import batches                      # the one output guard; imported here as batches reads types files
+    batches.guard_outputs([args.types], [args.names])
     try:
         types = load_types(args.types)
         blocked = name_words(rules_mod.read_json(args.names), [w for w in (args.allow or '').split(',') if w])

@@ -31,8 +31,6 @@ import argparse
 import sys
 
 import answer_key
-import entries
-import export_pages
 import rules as rules_mod
 
 UNSURE = 'unsure'
@@ -110,6 +108,7 @@ def key(queries, kinds, wording, cap, labels, yes='y', part='p', no='n'):
 # ---------- commands ----------
 def _write(out, obj, inputs):
     import batches                      # imported here: the pure functions above need no files
+    batches.guard_outputs([out], inputs)
     batches.write_json(out, obj, inputs)
 
 
@@ -121,8 +120,8 @@ def _kinds(text):
 
 
 def cmd_pool(args):
-    export_pages.refuse_unsafe_outputs([args.out])
-    entries.refuse_output_is_input(args.out, [args.queries] + args.runs)
+    import batches
+    batches.guard_outputs([args.out], [args.queries] + args.runs)
     try:
         ids = [q['id'] for q in _queries(rules_mod.read_json(args.queries), _kinds(args.kinds))]
         if not ids:

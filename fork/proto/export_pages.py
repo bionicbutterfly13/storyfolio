@@ -91,8 +91,11 @@ def safe_target(out):
     """The path a write to `out` really lands on, after the guards: symbolic links are resolved before any '..',
     as the system resolves them, so the file and its temporary copy go where the guard looked, never by a lexical
     reading of the path."""
-    refuse_unsafe_outputs([out])
-    return os.path.realpath(out)
+    if os.path.islink(out):
+        raise SystemExit('refusing to write %s: it is a symbolic link' % out)
+    target = os.path.realpath(out)          # resolved once: the path checked is the path written
+    refuse_in_git_worktree(target)
+    return target
 
 
 def write_atomic(out, lines):

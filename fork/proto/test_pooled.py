@@ -156,6 +156,19 @@ class Commands(unittest.TestCase):
                 self.run_cmd(cmd[:1] + ['--queries', self.queries, '--final', self.path('pool.json')] + cmd[1:])
             self.assertIn('labels', str(cm.exception))
 
+    def test_no_writer_lands_in_a_pass(self):
+        make_pass(self.path('P'), [{'id': 'e1|a', 'page': 'a'}], YPN, None)
+        final = write(self.path('final.json'), {'labels': {'e1': {'a': 'y'}}})
+        for out in (os.path.join(self.path('P'), 'batches.json'), os.path.join(self.path('P'), 'answers', 'k.json')):
+            with self.assertRaises(SystemExit, msg=out) as cm:
+                self.run_cmd(['key', '--queries', self.queries, '--kinds', ','.join(KINDS), '--cap', '5',
+                              '--final', final, '--out', out])
+            self.assertIn('pass', str(cm.exception))
+        write(self.path('pool.json'), {'pool': {'e1': ['a']}})
+        with self.assertRaises(SystemExit):
+            self.run_cmd(['items', '--pool', self.path('pool.json'), '--queries', self.queries,
+                          '--out', os.path.join(self.path('P'), 'items.json')])
+
     def test_key_and_confirm_commands(self):
         final = write(self.path('final.json'), {'labels': {'e1': {'a': 'y', 'b': 'unsure'}, 'e2': {'c': 'n'}}})
         text = self.run_cmd(['key', '--queries', self.queries, '--kinds', ','.join(KINDS), '--cap', '50',

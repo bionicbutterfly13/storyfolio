@@ -30,7 +30,6 @@ Several independent readers each get their own pass of the same items; a pass wh
   tally        how many items got each choice answer, by item class
 """
 import argparse
-import glob
 import hashlib
 import json
 import os
@@ -347,9 +346,12 @@ def sha256_file(path):
 
 
 def load_texts(path):
-    """({page id: text}, {page id: date}, sha256) of a pages.jsonl."""
-    got = pages_mod.load_pages(path)
-    return {p.id: p.text for p in got}, {p.id: p.date for p in got}, sha256_file(path)
+    """({page id: text}, {page id: date}, sha256) of a pages.jsonl, from one read of the file, so the hash is the
+    hash of the text returned."""
+    with open(path, 'rb') as f:
+        data = f.read()
+    got = pages_mod.parse_pages(data)
+    return {p.id: p.text for p in got}, {p.id: p.date for p in got}, hashlib.sha256(data).hexdigest()
 
 
 def load_order_ids(path):
@@ -372,28 +374,51 @@ def write_json(out, obj, inputs=()):
 
 
 def pass_files(pass_dir):
-    """The files of a pass that a command reading it reads: batches.json and every stored part."""
-    return [batches_path(pass_dir)] + sorted(glob.glob(os.path.join(pass_dir, 'answers', '*.json')))
+    """The files of a pass that a command reading it reads: batches.json and every stored part (listed, not
+    globbed, so a folder name is never read as a pattern)."""
+    folder = os.path.join(pass_dir, 'answers')
+    stored = sorted(n for n in os.listdir(folder) if n.endswith('.json')) if os.path.isdir(folder) else []
+    return [batches_path(pass_dir)] + [os.path.join(folder, n) for n in stored]
 
 
 def _same_file(a, b):
-    if os.path.realpath(a) == os.path.realpath(b):
+    """True when two paths are, or may be, one file: the same resolved path, the same existing file, or names in
+    one folder that differ only in case (one file on a case-insensitive volume)."""
+    ra, rb = os.path.realpath(a), os.path.realpath(b)
+    if ra == rb or os.path.exists(a) and os.path.exists(b) and os.path.samefile(a, b):
         return True
-    return os.path.exists(a) and os.path.exists(b) and os.path.samefile(a, b)
+    pa, pb = os.path.dirname(ra), os.path.dirname(rb)
+    return (os.path.basename(ra).casefold() == os.path.basename(rb).casefold()
+            and (pa == pb or os.path.isdir(pa) and os.path.isdir(pb) and os.path.samefile(pa, pb)))
 
 
-def guard_outputs(outs, inputs=(), passes=()):
+def pass_of(path):
+    """The pass folder (one holding a batches.json) that a path lies in, or None."""
+    d = os.path.dirname(os.path.realpath(path))
+    while True:
+        if os.path.isfile(os.path.join(d, 'batches.json')):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            return None
+        d = parent
+
+
+def guard_outputs(outs, inputs=(), passes=(), own_pass=None):
     """The one guard of every command that writes files: each output must be safe to write (not a link, not in a
-    git work tree), may not be an input or a file of a pass it reads, may not lie inside such a pass folder, and
-    two outputs may not be one file under two spellings."""
+    git work tree), may not be an input or a file of a pass it reads, may not lie inside any pass folder (but
+    `own_pass`, where put stores its answers), and two outputs may not be one file under two spellings."""
     outs = [o for o in outs if o]
     export_pages.refuse_unsafe_outputs(outs)
     files = [x for x in inputs if x] + [f for p in passes for f in pass_files(p)]
     for n, out in enumerate(outs):
-        entries.refuse_output_is_input(out, files)
-        for p in passes:
-            if os.path.realpath(out).startswith(os.path.realpath(p) + os.sep):
-                raise SystemExit('refusing to write %s: it lies inside a pass that is read' % out)
+        for f in files:
+            if _same_file(out, f):
+                raise SystemExit('refusing to write %s: it is also an input' % out)
+        home = pass_of(out)
+        inside_read = any(os.path.realpath(out).startswith(os.path.realpath(p) + os.sep) for p in passes)
+        if inside_read or home is not None and not (own_pass and _same_file(home, own_pass)):
+            raise SystemExit('refusing to write %s: it lies inside a pass folder' % out)
         for other in outs[:n]:
             if _same_file(out, other):
                 raise SystemExit('refusing to write %s: two outputs are the same file' % out)
@@ -414,6 +439,7 @@ def same_pages(docs):
     if None in shas or len(shas) != 1:
         raise ValueError('the passes were not all built from one pages file')
     return shas.pop()
+
 
 def batches_path(pass_dir):
     return os.path.join(pass_dir, 'batches.json')
@@ -623,9 +649,9 @@ def _spec(args):
 
 def cmd_build(args):
     out = batches_path(args.pass_dir)
-    guard_outputs([out], [args.items, args.pages, args.order, args.codes, args.rules])
     if os.path.exists(out):
         raise SystemExit('%s exists: a pass is built once' % out)
+    guard_outputs([out], [args.items, args.pages, args.order, args.codes, args.rules])
     show = {'before_chars': args.before_chars, 'before_page': args.before_page, 'after_chars': args.after_chars,
             'line_numbers': args.line_numbers}
     try:
@@ -721,8 +747,11 @@ def cmd_put(args):
         _fail(e)
     k, part = _part(doc, args.batch, args.part)
     path = answers_path(args.pass_dir, args.batch, k)
-    export_pages.refuse_unsafe_outputs([path])
-    entries.refuse_output_is_input(path, [args.pages, args.rules, args.types])
+    guard_outputs([path], [args.pages, args.rules, args.types], own_pass=args.pass_dir)
+    folder = os.path.join(args.pass_dir, 'answers')
+    if os.path.exists(folder) and (os.path.islink(folder) or os.path.realpath(folder) !=
+                                   os.path.join(os.path.realpath(args.pass_dir), 'answers')):
+        raise SystemExit('refusing to write %s: the answers folder of the pass leads elsewhere' % path)
     texts = _check_inputs(doc, args, with_order=False)[0]
     ids = to_answer(doc, part)
     spec = doc['format']

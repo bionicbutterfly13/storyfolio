@@ -5,7 +5,7 @@ import unittest
 from contextlib import redirect_stdout
 
 import borderline
-from test_batches import load, write
+from test_batches import load, make_pass, write
 
 NAMES = {'A.B.': ['Ann', 'Annie B.'], 'aunt': ['Auntie Jo', 'Jo']}
 
@@ -61,6 +61,10 @@ class Commands(unittest.TestCase):
             self.assertNotIn('ann', str(cm.exception))
             with self.assertRaises(SystemExit):
                 borderline.main(['add', '--types', names, '--names', names, 'a description long enough'])
+            make_pass(os.path.join(d, 'P'), [{'id': 'p1', 'page': 'p1'}], {'kind': 'starts'}, None)
+            with self.assertRaises(SystemExit):
+                borderline.main(['add', '--types', os.path.join(d, 'P', 'types.json'), '--names', names,
+                                 'a description long enough'])
             os.mkdir(os.path.join(d, '.git'))
             with self.assertRaises(SystemExit):
                 borderline.main(['add', '--types', os.path.join(d, 't2.json'), '--names', names,

@@ -159,6 +159,24 @@ class Write(unittest.TestCase):
             self.assertEqual(made, [os.path.realpath(data)])
             self.assertEqual(sorted(os.listdir(repo)), ['.git', 'link'])
 
+    def test_the_path_is_resolved_once_for_the_check_and_the_write(self):
+        """A parent link that moves into a work tree after the check must not move the write: the path checked is
+        the path written."""
+        with tempfile.TemporaryDirectory() as d:
+            safe, repo = os.path.join(d, 'safe'), os.path.join(d, 'repo')
+            os.makedirs(safe)
+            os.makedirs(os.path.join(repo, '.git'))
+            out = os.path.join(d, 'link', 'out.json')
+            answers = iter([os.path.join(safe, 'out.json'), os.path.join(repo, 'out.json')])
+            real = os.path.realpath
+
+            def moving(path, *a, **kw):                 # the link points elsewhere at the second look
+                return next(answers) if path == out else real(path, *a, **kw)
+            with mock.patch('os.path.realpath', side_effect=moving):
+                ep.write_atomic(out, ['{}'])
+            self.assertTrue(os.path.exists(os.path.join(safe, 'out.json')))
+            self.assertEqual(sorted(os.listdir(repo)), ['.git'])
+
     def test_failure_leaves_no_temp_and_keeps_old(self):
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, 'pages.jsonl')
