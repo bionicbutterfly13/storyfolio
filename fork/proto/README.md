@@ -414,7 +414,9 @@ refuses a pass whose item of a segment shows other lines than the spans hold:
 Later batches. `changes.py to-read` writes the pages to read again as an ids file (`page-items --ids --runs` makes
 each stretch of them a group, `build --group-starts-part --before-chars N` shows each stretch with the end of the
 page before it, and `starts.py update` keeps the starts of the other pages). `changes.py carry` writes the segments whose labels still stand (`carried_spans`, every segment read before,
-same rule version); `span-items --skip` leaves them out and `labels.py merge --carried --old` keeps their labels:
+same rule version); `span-items --skip` leaves them out and `labels.py merge --carried --old` keeps the labels
+readers settled on them, kept or set aside, and applies the rules by date to them again from the current page
+dates, so a corrected date is never overruled by an earlier decision:
 
     python3 changes.py to-read --old-order ... --new-order ... --old-pages ... --new-pages ... --out <read.json>
     python3 changes.py carry --old-order ... --new-order ... --old-pages ... --new-pages ... --old-spans ... \

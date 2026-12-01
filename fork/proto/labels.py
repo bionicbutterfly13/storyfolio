@@ -151,12 +151,22 @@ def _kept_state(e):
     return 'kept unsure' if e['unsure'] else ('kept' if e['role'] else 'kept, role open')
 
 
+def undated(kept, set_aside):
+    """Every label readers settled on a segment, before the rules by date: the labels kept and those set aside
+    (without the reason). A page's date can be corrected, so the rules by date are never carried as a past
+    decision: merge_labels applies them again, from the current date, to carried labels as to fresh ones."""
+    if set(kept) & set(set_aside):
+        raise ValueError('a label is both kept and set aside')
+    return dict(kept, **{t: {k: v for k, v in e.items() if k != 'why'} for t, e in set_aside.items()})
+
+
 def merge_labels(segments, a, b, third, extra, rule_set, dates, carried=(), old=None):
     """(labels, set_aside, stats) for every segment. a, b: {segment: {topic: (role, unsure)}} of the two main
     readers; third: the same for the segments read a third time; extra: a list of such readings by readers of
     another kind (used on the segments all of them read); dates: segment -> date of its page. Segments in
-    `carried` keep their labels in `old` (an earlier merge under the same rule version). stats counts, per topic,
-    what happened to its labels."""
+    `carried` keep the labels readers settled in `old` (an earlier merge under the same rule version), kept or set
+    aside; the rules by date are applied to every segment from `dates`, so a corrected page date counts. stats
+    counts, per topic, what happened to its labels."""
     topics = rules_mod.topic_ids(rule_set)
     needs = {t['id']: t['needs'] for t in rule_set['topics'] if t.get('needs')}
     carried = set(carried)
@@ -172,27 +182,23 @@ def merge_labels(segments, a, b, third, extra, rule_set, dates, carried=(), old=
     stats = {t: collections.Counter() for t in topics}
     for s in segments:
         if s in carried:
-            kept, gone = rules_mod.apply_dates(old['labels'].get(s, {}), dates[s], rule_set)
-            if gone:
-                raise ValueError('a carried label falls under a rule by date now: look at it before merging')
-            if s in old.get('set_aside', {}):
-                aside[s] = old['set_aside'][s]
-            for t in kept:
+            settled = undated(old['labels'].get(s, {}), old.get('set_aside', {}).get(s, {}))
+            for t in settled:
                 stats[t]['carried'] += 1
         else:
-            kept, dropped = merge_segment([a[s], b[s]] + ([third[s]] if s in third else []), topics)
+            settled, dropped = merge_segment([a[s], b[s]] + ([third[s]] if s in third else []), topics)
             for t, why in dropped.items():
                 stats[t][why] += 1
             if extra and all(s in e for e in extra):
-                kept, added = add_extra(kept, [e[s] for e in extra], topics, needs)
+                settled, added = add_extra(settled, [e[s] for e in extra], topics, needs)
                 for t in added:
                     stats[t]['added by extra readers'] += 1
-            before = kept
-            kept, gone = rules_mod.apply_dates(kept, dates[s], rule_set)
-            if gone:
-                aside[s] = {t: dict(before[t], why=why) for t, why in gone.items()}
-            for t in gone:
-                stats[t]['set aside by date'] += 1
+        kept, gone = rules_mod.apply_dates(settled, dates[s], rule_set)     # always from the current page date
+        if gone:
+            aside[s] = {t: dict(settled[t], why=why) for t, why in gone.items()}
+        for t in gone:
+            stats[t]['set aside by date'] += 1
+        if s not in carried:
             for t, e in kept.items():
                 stats[t][_kept_state(e)] += 1
         if kept:

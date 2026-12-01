@@ -199,6 +199,23 @@ class MergeLabels(unittest.TestCase):
             labels.merge_labels(list(self.DATES), a, dict(a), {}, [], rule_set(), self.DATES,
                                 carried={'y:1|p3'}, old=dict(old, rules_version='v0'))
 
+    def test_carried_labels_are_dated_again_from_the_current_dates(self):
+        """A page's date was corrected: a label set aside under the old date comes back, and a label kept under
+        the old date is set aside, as a fresh merge would decide."""
+        e = {'role': 'plain', 'roles': ['plain'], 'unsure': False, 'votes': 2, 'of': 2}
+        old = {'rules_version': 'v1',
+               'labels': {'x:1|p1': {'t02': dict(e)}},                               # p1 was dated 2001
+               'set_aside': {'y:1|p3': {'t02': dict(e, why='another-person')}}}      # p3 was dated 1998
+        dates = dict(self.DATES, **{'x:1|p1': '1998-05-01', 'y:1|p3': '2001-01-02'})
+        a = {'x:1|p2': {}}
+        final, aside, stats = labels.merge_labels(list(dates), a, dict(a), {}, [], rule_set(), dates,
+                                                  carried={'x:1|p1', 'y:1|p3'}, old=old)
+        self.assertEqual(final['y:1|p3'], {'t02': e})
+        self.assertNotIn('y:1|p3', aside)
+        self.assertNotIn('x:1|p1', final)
+        self.assertEqual(aside['x:1|p1']['t02']['why'], 'another-person')
+        self.assertEqual(stats['t02']['set aside by date'], 1)
+
     def test_missing_reads_are_refused(self):
         with self.assertRaises(ValueError):
             labels.merge_labels(list(self.DATES), {}, {}, {}, [], rule_set(), self.DATES)
