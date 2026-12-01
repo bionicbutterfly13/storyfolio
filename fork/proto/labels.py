@@ -209,18 +209,6 @@ def _labels_pass(path, partial=False):
     return doc, {i: {t: tuple(v) for t, v in labels.items()} for i, labels in got.items()}
 
 
-def _lines(item):
-    return item['page'], item.get('from'), item.get('to')
-
-
-def _same_lines(docs, want):
-    """Refuse a pass whose item of a segment shows other lines than `want` ({item id: (page, from, to)}): its
-    answers are about other text, though the ids are the same."""
-    for doc in docs:
-        if any(i in want and _lines(item) != want[i] for i, item in doc['items'].items()):
-            raise ValueError('a pass read other lines under a segment id than the spans hold: build it again')
-
-
 def _topics(spec, rules_path):
     if 'codes' in spec:
         return spec['codes']
@@ -248,7 +236,7 @@ def cmd_agree(args):
         if doc_a['format'] != doc_b['format']:
             raise ValueError('the two passes have other answer formats')
         batches.same_pages([doc_a, doc_b])
-        _same_lines([doc_a, doc_b], {i: _lines(doc_a['items'][i]) for i in doc_a['items']})
+        batches.same_lines([doc_a, doc_b], {i: batches.shown(doc_a['items'][i]) for i in doc_a['items']})
         if not args.partial and set(a) != set(b):
             raise ValueError('the two passes did not read the same items')
         both = [i for i in a if i in b]
@@ -311,7 +299,7 @@ def cmd_merge(args):
             loaded.append(got)
             docs.append(doc)
         batches.same_pages(docs)
-        _same_lines(docs, {s: _lines(p) for s, p in parts.items()})
+        batches.same_lines(docs, {s: batches.shown(p) for s, p in parts.items()})
         a, b = loaded[0], loaded[1]
         third = loaded[2] if args.c else {}
         extra = loaded[3:] if args.c else loaded[2:]

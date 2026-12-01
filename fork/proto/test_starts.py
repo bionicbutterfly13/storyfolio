@@ -189,15 +189,16 @@ class Commands(unittest.TestCase):
                 f.write(json.dumps({'id': p, 'ts': '2001-01-01T10:0%d:00.000' % n}) + '\n')
         return pages, order
 
-    def update_inputs(self, sha=None):
+    def update_inputs(self, sha=None, order_sha=None):
         pages, order = self.fixture_update()
         sha = sha or sha256_file(pages)
+        order_sha = order_sha or sha256_file(order)
         write(self.path('old-s.json'), {'starts': {'a': [[1, 'd']], 'b': [[1, 'n']], 'c': []}})
         write(self.path('old-b.json'), {'breaks': ['b']})
         for name, b_answer in (('TA', 'C'), ('TB', 'G')):
             make_pass(self.path(name), [{'id': p, 'page': p} for p in 'bc'], TRANS,
                       {'b': {'answer': b_answer, 'unsure': False, 'flags': []},
-                       'c': {'answer': 'G', 'unsure': False, 'flags': []}}, pages_sha256=sha)
+                       'c': {'answer': 'G', 'unsure': False, 'flags': []}}, pages_sha256=sha, order_sha256=order_sha)
         argv = ['update', '--settled', self.path('s.json'), '--trans-a', self.path('TA'), '--trans-b', self.path('TB'),
                 '--old-starts', self.path('old-s.json'), '--old-breaks', self.path('old-b.json'), '--order', order,
                 '--pages', pages, '--starts-out', self.path('starts.json'), '--breaks-out', self.path('breaks.json')]
@@ -215,6 +216,18 @@ class Commands(unittest.TestCase):
         self.assertIn('blank', str(cm.exception))
         write(self.path('s.json'), {'starts': {'b': [[3, 'd']], 'c': []}, 'open': [], 'pages_sha256': sha})
         self.run_cmd(argv)
+
+    def test_update_refuses_transitions_read_in_another_page_order(self):
+        pages, sha, argv = self.update_inputs(order_sha='an order before a correction')
+        write(self.path('s.json'), {'starts': {'b': [], 'c': [[2, 'd']]}, 'open': [], 'pages_sha256': sha})
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(argv)
+        self.assertIn('order', str(cm.exception))
+        pages, sha, argv = self.update_inputs()
+        write(self.path('s.json'), {'starts': {'b': [], 'c': [[2, 'd']]}, 'open': [], 'pages_sha256': sha,
+                                    'order_sha256': 'an order before a correction'})
+        with self.assertRaises(SystemExit):                     # starts marked with context of another order
+            self.run_cmd(argv)
 
     def test_update_refuses_two_outputs_that_are_one_file(self):
         pages, sha, argv = self.update_inputs()
@@ -247,10 +260,10 @@ class Commands(unittest.TestCase):
         write(self.path('old-b.json'), {'breaks': ['b']})
         make_pass(self.path('TA'), [{'id': p, 'page': p} for p in 'bc'], TRANS,
                   {'b': {'answer': 'C', 'unsure': False, 'flags': []}, 'c': {'answer': 'G', 'unsure': False, 'flags': []}},
-                  pages_sha256=sha256_file(pages))
+                  pages_sha256=sha256_file(pages), order_sha256=sha256_file(order))
         make_pass(self.path('TB'), [{'id': p, 'page': p} for p in 'bc'], TRANS,
                   {'b': {'answer': 'G', 'unsure': False, 'flags': []}, 'c': {'answer': 'G', 'unsure': False, 'flags': []}},
-                  pages_sha256=sha256_file(pages))
+                  pages_sha256=sha256_file(pages), order_sha256=sha256_file(order))
         argv = ['update', '--settled', self.path('s.json'), '--trans-a', self.path('TA'), '--trans-b', self.path('TB'),
                 '--old-starts', self.path('old-s.json'), '--old-breaks', self.path('old-b.json'), '--order', order,
                 '--pages', pages, '--starts-out', self.path('starts.json'), '--breaks-out', self.path('breaks.json')]

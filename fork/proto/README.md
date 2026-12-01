@@ -378,8 +378,9 @@ Entry starts. Two passes of the pages in stored order (format `starts`, `--befor
 transition passes (format `choice`, one code per page for how it follows the page before; a break is `G`).
 `settle` settles the pages both readers marked alike and writes the others as items for a third reader; with
 `--c`, the third read of exactly those pages, every page is settled (`starts.settle`); the settled file names the
-pages file the marks were made on (its sha256). `update` refuses other pages, and a settled start on a blank line,
-and writes the
+pages file the marks were made on (its sha256), and the page order when the passes used one. `update` refuses
+other pages, transitions read (or starts marked) in another page order than `--order`, and a settled start on a
+blank line, and writes the
 `--starts` and `--breaks` files of `entries.py spans`: the settled pages take their new starts and are a break when
 both transition readers (who read exactly these pages) say so; the other pages keep `--old-starts` and
 `--old-breaks`. `entries.py transitions` checks the time-gap grouping against a transition pass: the step to a page
@@ -432,7 +433,8 @@ place names: the joiner's own list), `groups` checks and saves the joiner's grou
 places they were made for, and `table` writes the tables to a private file (towns and homes once each and run by
 run, temporary stays, towns only planned or weighed, towns only looked back on; dates written out,
 `--link-format` with `%s` links each to its page); it refuses groups made for other places than the mentions name.
-Mentions of one day follow the page order (`pos`), not the page ids:
+Mentions of one day follow the page order (`pos`) and, on one page, the lines of their segments (`line`), never
+the page ids or the order of the passes:
 
     python3 places.py list --mentions <pass> [--mentions <pass> ...] --order ...
     python3 places.py groups --mentions ... --order ... --out <groups.json> [--replace] < group lines
@@ -444,7 +446,7 @@ takes per query the first `--depth` pages of every pooling run (a list shorter t
 for two passes (format `choice --choices y,p,n --unsure`, `--group-starts-part`, other `--shuffle-seed` values and
 `--shuffle-groups`). `merge` settles a pair when two readers give the same answer and not both add `?`, else
 `unsure`, and writes the pairs where A and B differ as items for a third pass; it refuses third answers to
-pairs where A and B agree. `pool` refuses a run that holds a query twice, `key` and `confirm` a `--final` file
+pairs where A and B agree, and a pass whose item of a pair shows another page or only some of its lines. `pool` refuses a run that holds a query twice, `key` and `confirm` a `--final` file
 without settled labels. `key` writes the queries file the
 runs read (relevant = yes, judged_partial = part or unsure, judged_not = no; without `--final` every set is empty,
 for the pooling runs), `confirm` the pages settled per query for a final check, and `summarize_runs.py --by-category`

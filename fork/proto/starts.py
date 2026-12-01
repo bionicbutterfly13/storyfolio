@@ -180,11 +180,12 @@ def cmd_settle(args):
             voted, _ = settle({p: [a[p], b[p], third[p]] for p in open_pages})
             got.update(voted)
         sha = batches.same_pages(docs)          # the readers marked lines of one and the same text
+        order_sha = batches.same_source(docs, 'order_sha256', 'page order', needed=False)
     except ValueError as e:
         raise SystemExit('error: %s' % e)
     still = [] if third is not None else [p for p in pages if p in set(open_pages)]
     batches.write_json(args.out, {'starts': {p: got[p] for p in pages if p in got}, 'open': still,
-                                  'pages_sha256': sha})
+                                  'pages_sha256': sha, 'order_sha256': order_sha})
     print('pages %d, same lines %d, differ %d' % (len(pages), len(pages) - len(open_pages), len(open_pages)))
     print('starts marked: A %d, B %d' % (sum(len(a[p]) for p in pages), sum(len(b[p]) for p in pages)))
     if third is not None:
@@ -215,9 +216,14 @@ def cmd_update(args):
         doc_ta, ta = _pass(args.trans_a, 'choice')
         doc_tb, tb = _pass(args.trans_b, 'choice')
         ta, tb = ({p: v['answer'] for p, v in x.items()} for x in (ta, tb))
-        sha = batches.sha256_file(args.pages)
+        texts, _, sha = batches.load_texts(args.pages)       # one read: the text checked is the text hashed
         if settled.get('pages_sha256') != sha or batches.same_pages([doc_ta, doc_tb]) != sha:
             raise ValueError('the starts were settled, or the transitions read, on other pages than --pages')
+        order_sha = batches.load_order_ids(args.order)[1]
+        if batches.same_source([doc_ta, doc_tb], 'order_sha256', 'page order') != order_sha \
+                or settled.get('order_sha256') not in (None, order_sha):
+            raise ValueError('the transitions were read, or the starts marked, in another page order than --order: '
+                             'a break says how a page follows the page before it in that order')
         if set(ta) != set(new) or set(tb) != set(new):
             raise ValueError('the transition readers did not read exactly the settled pages')
         order = batches.load_order_ids(args.order)[0]
@@ -226,7 +232,6 @@ def cmd_update(args):
             if args.old_starts else {}
         old_breaks = sorted(entries.load_breaks(args.old_breaks)) if args.old_breaks else []
         got = update(old_starts, old_breaks, new, new_breaks, order)
-        texts = batches.load_texts(args.pages)[0]
         if any(p not in texts for p in order):
             raise ValueError('an ordered page is not in the pages file')
         lines = {p: entries.page_lines(texts[p]) for p in order}

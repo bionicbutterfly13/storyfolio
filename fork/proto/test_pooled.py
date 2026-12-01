@@ -137,6 +137,21 @@ class Commands(unittest.TestCase):
                           '--c', self.path('C'), '--out', self.path('final.json')])
         self.assertIn('differ', str(cm.exception))
 
+    def test_merge_refuses_a_pair_shown_with_another_page(self):
+        write(self.path('pool.json'), {'pool': {'e1': ['a']}})
+        shown_b = [{'id': 'e1|a', 'page': 'b', 'group': 'e1'}]
+        make_pass(self.path('A'), shown_b, YPN, {'e1|a': ans('y')})
+        make_pass(self.path('B'), shown_b, YPN, {'e1|a': ans('y')})
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(['merge', '--pool', self.path('pool.json'), '--a', self.path('A'), '--b', self.path('B'),
+                          '--out', self.path('final.json')])
+        self.assertIn('lines', str(cm.exception))
+        lines = [{'id': 'e1|a', 'page': 'a', 'from': 1, 'to': 1, 'group': 'e1'}]    # a part of the page only
+        make_pass(self.path('A'), lines, YPN, {'e1|a': ans('y')})
+        with self.assertRaises(SystemExit):
+            self.run_cmd(['merge', '--pool', self.path('pool.json'), '--a', self.path('A'), '--b', self.path('B'),
+                          '--out', self.path('final.json')])
+
     def test_merge_refuses_one_pass_twice_and_one_file_for_both_outputs(self):
         self.passes({'e1|a': ans('y'), 'e1|b': ans('p'), 'e2|c': ans('n')})
         base = ['merge', '--pool', self.path('pool.json'), '--a', self.path('A')]

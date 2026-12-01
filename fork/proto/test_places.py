@@ -286,6 +286,32 @@ class Commands(unittest.TestCase):
         self.assertEqual([r['place'] for r in places.timeline(items, groups, 'city')], ['Xtown', 'Ytown'])
         self.assertEqual([r['place'] for r in places.stays(items)], ['Xtown', 'Ytown'])
 
+    def test_segments_of_one_page_follow_their_lines_whatever_the_pass_order(self):
+        rows = [('q', '2001-01-01T08:00:00.000'), ('p', '2001-01-05T08:00:00.000')]
+        doc = {'items': {'s:0|q': {'page': 'q', 'from': 1, 'to': 2}, 's:1|p': {'page': 'p', 'from': 1, 'to': 2},
+                         's:2|p': {'page': 'p', 'from': 3, 'to': 5}}}
+        first = (doc, {'s:0|q': [mention('lives', 'Xtown')], 's:1|p': [mention('moved-out', 'Xtown')]})
+        later = (doc, {'s:2|p': [mention('lives', 'Xtown')]})        # the author came back, lower on the page
+        for passes in ([first, later], [later, first]):
+            found = places.all_mentions(passes, rows)
+            numbered = places.numbered_places(found)
+            groups = places.parse_groups('1 | Xtown | city | -\n', 1)
+            items, _ = places.joined(found, groups, numbered)
+            self.assertEqual(len(places.timeline(items, groups, 'city')), 2)
+
+    def test_groups_never_replace_groups_saved_meanwhile(self):
+        out = self.path('groups.json')
+        with open(out, 'w') as f:
+            f.write('saved by the other joiner')
+        real = os.path.exists
+        with mock.patch('os.path.exists', side_effect=lambda p: False if p == out else real(p)):
+            with self.assertRaises(SystemExit) as cm:      # its check saw no file: the write must still not replace
+                self.run_cmd(['groups'] + self.common + ['--out', out], stdin='1 | A | city | -\n2 | B | city | -\n'
+                                                                              '3 | C | city | -\n')
+        self.assertIn('NOT SAVED', str(cm.exception))
+        with open(out) as f:
+            self.assertEqual(f.read(), 'saved by the other joiner')
+
     def test_table_never_writes_into_a_pass_it_reads(self):
         with self.assertRaises(SystemExit) as cm:
             self.run_cmd(['table'] + self.common + ['--groups', self.order,

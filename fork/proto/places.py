@@ -127,10 +127,11 @@ def _day(text):
 
 
 def _when(m):
-    """The order of mentions: by date, then by the page's place in the page order (`pos`, as all_mentions gives
-    it), so the pages of one day follow each other as they were written; the page id only breaks a tie (or orders
-    mentions that carry no pos). Mentions of one page keep their order."""
-    return _day(m['date']), m.get('pos', -1), m['page']
+    """The order of mentions: by date, then by the page's place in the page order (`pos`), then by the first line
+    of the mention's segment on the page (`line`), as all_mentions gives them, so the pages of one day and the
+    segments of one page follow each other as they were written, whatever order the passes come in. The page id
+    only breaks a tie (or orders mentions that carry no pos). Mentions of one segment keep their order."""
+    return _day(m['date']), m.get('pos', -1), m.get('line', 0), m['page']
 
 
 def stays(evidence):
@@ -251,8 +252,8 @@ MONTHS = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'Augus
 
 def all_mentions(passes, order_rows):
     """Every mention of the passes ([(batches doc, {segment: [mention, ...]}), ...]), with seg, page (of the pass's
-    item), date (the day of the page's time) and pos (the page's place in the page order, entries.sort_order of
-    `order_rows` [(page id, time)]). A segment may be answered in one pass only."""
+    item), date (the day of the page's time), pos (the page's place in the page order, entries.sort_order of
+    `order_rows` [(page id, time)]) and line (the first line of the segment on its page). A segment may be answered in one pass only."""
     ordered = entries.sort_order(order_rows)
     ts_of, pos = dict(ordered), {p: n for n, (p, _) in enumerate(ordered)}
     rows, seen = [], set()
@@ -264,7 +265,8 @@ def all_mentions(passes, order_rows):
             if page not in ts_of:
                 raise ValueError('the page of a segment is not in the page order')
             seen.add(seg)
-            rows += [dict(m, seg=seg, page=page, date=ts_of[page][:10], pos=pos[page]) for m in found]
+            line = doc['items'][seg].get('from', 1)
+            rows += [dict(m, seg=seg, page=page, date=ts_of[page][:10], pos=pos[page], line=line) for m in found]
     return rows
 
 
@@ -394,10 +396,16 @@ def cmd_groups(args):
         groups = parse_groups(text, len(numbered))
     except ValueError as e:
         raise SystemExit('NOT SAVED:\n  ' + '\n  '.join(str(e).splitlines()))
-    if os.path.exists(args.out) and not args.replace:
-        raise SystemExit('NOT SAVED: the groups are saved already (add --replace to overwrite them)')
-    export_pages.write_atomic(args.out, [json.dumps({'places': len(numbered), 'places_sha256': places_sha256(numbered),
-                                                     'lines': text}, ensure_ascii=False)])
+    import rules
+    saved = json.dumps({'places': len(numbered), 'places_sha256': places_sha256(numbered), 'lines': text},
+                       ensure_ascii=False)
+    if args.replace:
+        export_pages.write_atomic(args.out, [saved])
+    else:
+        try:
+            rules.write_new(args.out, saved)      # never replaces groups another joiner saved meanwhile
+        except FileExistsError:
+            raise SystemExit('NOT SAVED: the groups are saved already (add --replace to overwrite them)')
     levels = {}
     for g in groups['names'].values():
         levels[g['level']] = levels.get(g['level'], 0) + 1

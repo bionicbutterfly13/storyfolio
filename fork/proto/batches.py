@@ -432,13 +432,31 @@ def distinct_passes(paths):
             raise SystemExit('the same pass is given twice: %s' % p)
 
 
-def same_pages(docs):
-    """The sha256 of the pages file all these passes were built from; raises ValueError when one has none or
-    they differ (their answers would be about other texts)."""
-    shas = {d.get('pages_sha256') for d in docs}
-    if None in shas or len(shas) != 1:
-        raise ValueError('the passes were not all built from one pages file')
+def same_source(docs, key='pages_sha256', what='pages file', needed=True):
+    """The sha256 under `key` that all these passes were built from (pages_sha256: the pages file; order_sha256:
+    the page order). Raises ValueError when they differ, or, if needed, when one has none: their answers would be
+    about other texts, or other neighbours."""
+    shas = {d.get(key) for d in docs}
+    if len(shas) != 1 or needed and None in shas:
+        raise ValueError('the passes were not all built from one %s' % what)
     return shas.pop()
+
+
+def shown(item):
+    """What an item shows: (page, from, to); from and to are None for a whole page."""
+    return item['page'], item.get('from'), item.get('to')
+
+
+def same_lines(docs, want):
+    """Refuse a pass whose item shows other text than `want` ({item id: shown(...)}): its answers would be about
+    other text under the same id."""
+    for doc in docs:
+        if any(i in want and shown(item) != want[i] for i, item in doc['items'].items()):
+            raise ValueError('a pass showed other lines under an item id than they stand for: build it again')
+
+
+def same_pages(docs):
+    return same_source(docs)
 
 
 def batches_path(pass_dir):
