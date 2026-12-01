@@ -53,6 +53,7 @@ export class ExpandingSearch {
   #page = 1;
   #items: AssetResponseDto[] = [];
   #relatedBatches = 0;
+  #relatedFailed = false;
   readonly #sections = new Map<string, ResultSection>();
 
   constructor(fetchers: SectionFetchers, { descending = false }: { descending?: boolean } = {}) {
@@ -78,7 +79,7 @@ export class ExpandingSearch {
   get canAutoLoad() {
     // fork: meaning search - related pages sit apart under a divider; their first batch loads by itself, because the
     // top-bar switch is the request (before that only on a button under the list)
-    return !this.done && (this.stage !== 'related' || this.#relatedBatches === 0);
+    return !this.done && (this.stage !== 'related' || (this.#relatedBatches === 0 && !this.#relatedFailed));
   }
 
   /** All results so far in display order. */
@@ -120,9 +121,23 @@ export class ExpandingSearch {
       if (section === 'related' && request > 0 && this.#relatedBatches > 0) {
         break; // more related pages only on request (a load that starts in the related group)
       }
-      const { items, nextPage } = await this.#fetchers[section]!(this.#page);
+      let fetched: SearchPage;
+      try {
+        fetched = await this.#fetchers[section]!(this.#page);
+      } catch (error) {
+        // fork: meaning search - the first related batch shares a load with the word matches: when it fails (text
+        // embedding off or down) the matches already found still show, and no scroll tries again; an explicit
+        // request does, and shows the failure. With nothing else to show the failure is reported at once.
+        if (section === 'related' && request > 0 && this.#items.length > 0) {
+          this.#relatedFailed = true;
+          break;
+        }
+        throw error;
+      }
+      const { items, nextPage } = fetched;
       if (section === 'related') {
         this.#relatedBatches++;
+        this.#relatedFailed = false;
       }
       const hasMore = !!nextPage && items.length > 0;
       if (hasMore) {

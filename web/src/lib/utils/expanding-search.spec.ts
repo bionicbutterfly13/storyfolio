@@ -86,6 +86,30 @@ describe(ExpandingSearch.name, () => {
     expect(search.canAutoLoad).toBe(false);
   });
 
+  // fork: meaning search - the first related batch shares a load with the word matches; its failure (text embedding
+  // switched off or down) must not take them along
+  it('keeps the word matches when the first related batch fails, and never retries it on a scroll', async () => {
+    const related = vi.fn(() => Promise.reject(new Error('embedding service down')));
+    const search = new ExpandingSearch({
+      word: pages({ items: [asset('w1', '1994-01-01')], nextPage: null }),
+      related,
+    });
+    expect(await search.next()).toBe(1);
+    expect(search.items.map(({ id }) => id)).toEqual(['w1']);
+    expect(search.stage).toBe('related');
+    expect(search.canAutoLoad).toBe(false);
+    // an explicit request ("more related pages") tries again and shows the failure
+    await expect(search.next()).rejects.toThrow('embedding service down');
+    expect(related).toHaveBeenCalledTimes(2);
+    expect(search.items.map(({ id }) => id)).toEqual(['w1']);
+  });
+
+  it('reports a failed first related batch when there is nothing else to show', async () => {
+    const related = vi.fn(() => Promise.reject(new Error('embedding service down')));
+    const search = new ExpandingSearch({ word: pages({ items: [], nextPage: null }), related });
+    await expect(search.next()).rejects.toThrow('embedding service down');
+  });
+
   it('without forms and related fetchers it is the plain whole-word search, paged', async () => {
     const word = pages(
       { items: [asset('a', '2019-01-01')], nextPage: '2' },
