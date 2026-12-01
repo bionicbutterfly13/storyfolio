@@ -89,4 +89,8 @@ describe('dot', () => {
     expect(dot([1, 2, 3], [4, 5, 6])).toBe(32);
     expect(dot(new Float32Array([1, 0]), [0, 1])).toBe(0);
   });
+
+  it('refuses vectors of different lengths', () => {
+    expect(() => dot([1, 0, 0], [1, 0])).toThrow('Cannot compare vectors of length 3 and 2');
+  });
 });

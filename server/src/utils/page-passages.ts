@@ -124,9 +124,12 @@ export const splitPagePassages = (page: string): PagePassage[] => {
 
 /** Dot product of two vectors of the same length (cosine similarity for normalized vectors). */
 export const dot = (a: ArrayLike<number>, b: ArrayLike<number>) => {
+  // fork: meaning highlight - vectors of different lengths come from different models; no score is meaningful
+  if (a.length !== b.length) {
+    throw new Error(`Cannot compare vectors of length ${a.length} and ${b.length}`);
+  }
   let sum = 0;
-  const length = Math.min(a.length, b.length);
-  for (let index = 0; index < length; index++) {
+  for (let index = 0; index < a.length; index++) {
     sum += a[index] * b[index];
   }
   return sum;

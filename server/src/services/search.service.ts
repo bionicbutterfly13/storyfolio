@@ -256,9 +256,20 @@ export class SearchService extends BaseService {
     let embedding = this.embeddingCache.get(key);
     if (!embedding) {
       embedding = await this.textEmbeddingRepository.embed(url, query);
+      SearchService.checkVectorLength((JSON.parse(embedding) as number[]).length, model); // fork: meaning highlight
       this.embeddingCache.set(key, embedding);
     }
     return embedding;
+  }
+
+  // fork: meaning highlight - a vector is checked before it is cached, so the caches (keyed by model and dimension)
+  // only ever hold vectors of the model's dimension, and query and passage vectors always have the same length
+  private static checkVectorLength(length: number, model: { dimension: number }) {
+    if (length !== model.dimension) {
+      throw new BadRequestException(
+        `Text embedding returned a vector of length ${length}, but the model dimension is ${model.dimension}`,
+      );
+    }
   }
 
   /**
@@ -353,6 +364,9 @@ export class SearchService extends BaseService {
     const flat: Float32Array[] = [];
     for (const batch of batches) {
       const embedded = await this.textEmbeddingRepository.embedMany(url, batch);
+      for (const vector of embedded) {
+        SearchService.checkVectorLength(vector.length, model);
+      }
       flat.push(...embedded.map((vector) => Float32Array.from(vector)));
     }
 

@@ -397,6 +397,38 @@ describe(SearchService.name, () => {
       await sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first] });
       expect(mocks.textEmbedding.embedMany.mock.calls.map(([, texts]) => texts.length)).toEqual([32, 8]);
     });
+
+    it('rejects a query vector whose length is not the model dimension, and does not cache it', async () => {
+      mocks.textEmbedding.embed.mockResolvedValueOnce('[1,0,0]');
+      await expect(sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first] })).rejects.toThrow(
+        'Text embedding returned a vector of length 3, but the model dimension is 2',
+      );
+      const { items } = await sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first] });
+      expect(items).toHaveLength(1);
+      expect(mocks.textEmbedding.embed).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects passage vectors whose length is not the model dimension, and does not cache them', async () => {
+      mocks.textEmbedding.embedMany.mockImplementationOnce((_url, texts) =>
+        Promise.resolve(texts.map(() => [1, 0, 0])),
+      );
+      await expect(sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first] })).rejects.toThrow(
+        'Text embedding returned a vector of length 3, but the model dimension is 2',
+      );
+      const { items } = await sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first] });
+      expect(items).toEqual([expect.objectContaining({ assetId: first, score: 1 })]);
+      expect(mocks.textEmbedding.embedMany).toHaveBeenCalledTimes(2);
+    });
+
+    it('rejects when the embedding service changes vector length while vectors of the old length are cached', async () => {
+      await sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first, second] });
+      // the service now returns longer vectors: the cached query meets new passage vectors of another length
+      mocks.textEmbedding.embedMany.mockImplementation((_url, texts) => Promise.resolve(texts.map(() => [1, 0, 0])));
+      mocks.descriptionSearch.getPageTexts.mockResolvedValue([{ assetId: first, description: page('river', 'mud') }]);
+      await expect(sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first] })).rejects.toThrow(
+        'Text embedding returned a vector of length 3, but the model dimension is 2',
+      );
+    });
   });
 
   describe('searchDescriptionSemantic', () => {
@@ -454,6 +486,17 @@ describe(SearchService.name, () => {
       expect(result.assets.items).toEqual([mapAsset(getForAsset(asset), { auth: authStub.user1 })]);
       expect(result.assets.nextPage).toBe('3');
       expect(mocks.descriptionSearch.search).toHaveBeenCalledWith({ page: 2, size: 1 }, expect.any(Object));
+    });
+
+    // fork: meaning highlight
+    it('rejects a query vector whose length is not the model dimension before searching', async () => {
+      mocks.textEmbedding.embed.mockResolvedValueOnce('[1,2]');
+      await expect(sut.searchDescriptionSemantic(authStub.user1, dto)).rejects.toThrow(
+        'Text embedding returned a vector of length 2, but the model dimension is 3',
+      );
+      expect(mocks.descriptionSearch.search).not.toHaveBeenCalled();
+      await sut.searchDescriptionSemantic(authStub.user1, dto);
+      expect(mocks.textEmbedding.embed).toHaveBeenCalledTimes(2);
     });
 
     it('caches query vectors per model and invalidates them when the model id changes', async () => {
