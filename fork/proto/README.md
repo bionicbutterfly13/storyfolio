@@ -213,7 +213,8 @@ rules)`, which sets aside that topic and every topic that needs it; the page dat
 followed by `THH:MM:SS` and an optional fraction, as `export-order` writes it. `check` validates a rule set; with
 both sources it also fails unless the file is, as JSON, exactly what they build. An existing rule set is
 replaced only with `--replace` and a new version; without `--replace` an existing file is never written over,
-also when it appears while the build runs. Neither command prints rule text:
+also when it appears while the build runs. Neither command prints rule text (`render`, under Judging in
+batches, prints it for a judge):
 
     python3 rules.py build --rulings <data dir>/rulings.json --topics <data dir>/topics.json \
         --version <new version> --out <data dir>/topic-rules.json [--replace]
@@ -227,7 +228,8 @@ when no role has two votes); it is unsure when at least half of its votes are; a
 dropped. `add_extra` takes readers of another kind (another model): they never settle or change a label; a
 label that every one of at least two extra readers gives, and the kept set lacks, is added as unsure and marked
 `"source": "extra"`, so it goes to review; a topic that needs another topic (`needs`) is added only when that
-topic is kept or added with it. Role codes are those of `rules.py`. The module reads and writes no files.
+topic is kept or added with it. Role codes are those of `rules.py`. These functions read and write no files; the
+command lines `agree` and `merge` are under Judging in batches.
 
 Place mentions. For the lists a find-all question really asks for (where the author lived, and when),
 labelled entries are read once more and each mention of a place is recorded on one line, `mentions.py`:
@@ -250,7 +252,7 @@ reported move out of the place itself ends the stay, so coming back starts a new
 of one town is no move of town; a move-out goes to the latest stay of that place that began on or before that
 day. A stay's dates are the first and last evidence, not the day of the move. `others` lists temporary stays,
 towns only planned or weighed, and towns the author only looks back on or left. Every date is checked. The
-module reads and writes no files.
+functions read and write no files; the command lines `list`, `groups` and `table` are under Judging in batches.
 
 Answer key and find-all scores. `answer_key.py` turns judged topic labels into a queries file that
 `run_offline.py`, `compare_runs.py` and `summarize_runs.py` read. A query's id is the topic id of its labels.
@@ -299,3 +301,149 @@ not change the result. `breaks(answers_a, answers_b, order)` names the pages bot
 page does not follow on from the page before it). `update(old_starts, old_breaks, new_starts, new_breaks, order)`
 gives the starts and breaks of every ordered page after a later batch: pages read again take the new result,
 the others keep what they had. Its two parts are the `--starts` and `--breaks` inputs of `entries.py spans`.
+
+Judging in batches. Several readers (people or model agents) judge the same items, each in a pass of their own,
+without seeing each other's answers; two passes, and a third where they differ, are combined by the rules above.
+`batches.py` runs the reading. Page text, the readers' instructions and every answer stay in the data folder:
+every command prints numbers only, except `view`, which prints one part for the reader who answers it (never copy
+it anywhere), and `places.py list` and `rules.py render`, the joiner's and the judge's own reading.
+
+An item is one thing a reader answers. An items file is `{"items": [...], "headings": {group: text}}`, an item
+`{"id", "page", "from", "to", "group", "answer", "note", "class"}`: `id` is what the answer is stored under (a
+page id, `<span id>|<page id>`, `<query id>|<page id>`); `page` the page shown, `from`/`to` only those lines of it;
+items of one `group` (a run of pages, an entry, a query) stand next to each other and its heading is printed
+above them; `"answer": false` marks an item shown only as context (it gets no number, and every group holds an
+item to answer); `note` is printed with the item, `class` is what `tally` counts by. An ids file is
+`{"ids": [...]}`. Three commands make items files:
+
+    python3 batches.py page-items --pages <data dir>/pages.jsonl --order <data dir>/page-order.jsonl \
+        [--sort order|date] [--ids <ids.json> ...] [--sample <ids.json> N --seed S] [--runs] --out <items.json>
+    python3 batches.py span-items --spans <data dir>/spans.json [--skip <labels or carried.json> --rules <rules>] \
+        [--only <span ids.json>] --out <items.json>
+    python3 batches.py topic-items --spans ... --pages ... --labels <final.json> --topic <id> [--whole-chars 14500] \
+        [--answered <pass> ...] --out <items.json>
+
+`page-items` takes every page (in stored order, or by date with `--sort date`), or the union of the ids files, and
+with `--sample` draws N more pages of an ids file that are not chosen yet (fixed by `--seed`); `--runs` makes pages
+that follow each other in the order one group. `span-items` gives the segments of entry spans (the lines of one
+page inside one span), one group per span, leaving out spans whose every segment `--skip` lists as read under the
+same rule version. `topic-items` gives the segments that carry a topic label and were not answered in the
+`--answered` passes, with the rest of their entry as context: the whole entry up to `--whole-chars` characters,
+else its first segment and the neighbours of each labelled segment.
+
+A pass is a folder: `batches.json` from `build` and `answers/` from `put`. `build` cuts the items into parts of at
+most `--max-chars` characters (context included) and batches of `--batch-parts` parts, named `<prefix>01`, ...;
+a group that fits the current part goes in whole, else it starts a new part, and a group larger than a part is
+cut only before an item to answer, so every part has one. `--group-starts-part` starts a new part at every group,
+`--group-in-one-batch` keeps the parts of a cut group in one batch. A second pass over the same items gets other
+batch edges with `--first-batch-parts` (and other part edges with `--first-part-chars`); `--shuffle-seed` (with
+`--shuffle-groups`) shuffles the items so their position tells the reader nothing. What `view` shows is fixed
+here: `--before-chars N` or `--before-page` (the end, or all, of the page before an item, unless the item before
+it is that page), `--after-chars N`, `--line-numbers` (the page's own line numbers). A pass is built once; `view`
+and `put` refuse a pages file, and `view` an order file, other than the one the pass was built from:
+
+    python3 batches.py build --items <items.json> --pages ... [--order ...] --pass <data dir>/<pass> --prefix A \
+        --format choice|labels|starts|mentions [--choices C,S,G --flags m --unsure --with-types] \
+        [--codes <codes.json> | --rules <rules>] [--max-chars 14500] [--batch-parts 10] [--first-batch-parts 5] \
+        [--first-part-chars N] [--group-starts-part] [--group-in-one-batch] [--before-chars N | --before-page] \
+        [--after-chars N] [--line-numbers] [--shuffle-seed S [--shuffle-groups]]
+    python3 batches.py view --pass ... --pages ... [--order ...] [--instructions <text file>] [--rules ...] \
+        [--types ...] [--format-help] BATCH PART|--info
+    python3 batches.py put --pass ... --pages ... [--rules ...] [--types ...] [--replace] BATCH PART < answers
+    python3 batches.py status --pass ... [BATCH ...]
+
+A reader answers the numbered items of a part one line each, `<number>: <answer>`, every number once; `put` checks
+the whole part and stores nothing unless every line is right, listing every problem (`answers.py`). The formats:
+`choice` (one code of `--choices`, then any `--flags`; `?` after the code with `--unsure`; with `--with-types` also
+the letters of a types file), `labels` (`-` or labels, each with `?` when unsure: codes of `--codes`
+`{"codes": [...], "needs": {code: code}}`, or `<topic>.<role>` of the rule set; a label that needs another stands
+only with it), `starts` (`-` or `7d 22n`: lines of the whole page that rise and are not blank) and `mentions`
+(`mentions.py`). A stored part is overwritten only with `--replace`.
+
+    python3 batches.py compare --a <pass> --b <pass> [--ids <ids.json>] [--partial] [--out <confirmed.json>]
+    python3 batches.py tally --pass <pass> [--partial]
+
+`compare` takes two passes of choice answers: same answers, Cohen's kappa, a table of A's answers against B's, and
+with `--out` what both answered alike (`confirmed`, with the flags both gave) and the items where they differ
+(`ids`). `tally` counts the answers of a pass by item class.
+
+Entry starts. Two passes of the pages in stored order (format `starts`, `--before-chars`, `--line-numbers`) and two
+transition passes (format `choice`, one code per page for how it follows the page before; a break is `G`).
+`settle` settles the pages both readers marked alike and writes the others as items for a third reader; with
+`--c`, the third read of exactly those pages, every page is settled (`starts.settle`). `update` writes the
+`--starts` and `--breaks` files of `entries.py spans`: the settled pages take their new starts and are a break when
+both transition readers (who read exactly these pages) say so; the other pages keep `--old-starts` and
+`--old-breaks`. `entries.py transitions` checks the time-gap grouping against a transition pass: the step to a page
+is inside an entry or at a boundary, `--expect` gives the answer each should get:
+
+    python3 starts.py settle --a <pass> --b <pass> [--c <pass>] --out <settled.json> [--items-out <items.json>]
+    python3 starts.py update --settled <settled.json> --trans-a <pass> --trans-b <pass> --order ... --pages ... \
+        [--old-starts <starts.json> --old-breaks <breaks.json>] --starts-out <starts.json> --breaks-out <breaks.json>
+    python3 entries.py transitions --entries <entries.json> --pass <pass> --expect inside=C,boundary=S \
+        [--partial] [--out <differ.json>]
+
+Topic labels. Two passes of `span-items` (format `labels --rules`, `--group-in-one-batch`; the judge reads the rule
+set once with `rules.py render`, with a line per topic on how its person is written). `agree` reports, per topic,
+the states `agreed`, `role-split`, `unsure`, `one-only` and `one-unsure` and Cohen's kappa of giving the label (any,
+and sure only); `--items-out --select one-pass --whole-groups` writes the whole entries holding a label one pass
+gave alone, for a third pass. `merge` settles every segment of the spans (`merge_segment` over A and B, and C where
+it read; `add_extra` for passes by readers of another kind on the segments they all read; then the rules by
+date, whose labels go to `set_aside` with the reason) and writes the labels file `answer_key.py` reads:
+
+    python3 rules.py render --rules <rules> [--names <names.json>]
+    python3 labels.py agree --a <pass> --b <pass> [--rules <rules>] [--partial] [--out <agree.json>] \
+        [--items-out <items.json> --select one-pass|not-agreed [--topic <id>] [--whole-groups]]
+    python3 labels.py merge --spans ... --rules ... --order ... --a <pass> --b <pass> [--c <pass>] \
+        [--extra <pass> ...] [--carried <carried.json> --old <final.json>] --out <final.json>
+
+Later batches. `changes.py to-read` writes the pages to read again as an ids file (`page-items --ids --runs` makes
+each stretch of them a group, `build --group-starts-part --before-chars N` shows each stretch with the end of the
+page before it, and `starts.py update` keeps the starts of the other pages). `changes.py carry` writes the segments whose labels still stand (`carried_spans`, every segment read before,
+same rule version); `span-items --skip` leaves them out and `labels.py merge --carried --old` keeps their labels:
+
+    python3 changes.py to-read --old-order ... --new-order ... --old-pages ... --new-pages ... --out <read.json>
+    python3 changes.py carry --old-order ... --new-order ... --old-pages ... --new-pages ... --old-spans ... \
+        --new-spans ... --old-labels <final.json> --rules <rules> --out <carried.json>
+
+Borderline types. To learn what the readers disagree about, `labels.py agree --select not-agreed --topic <id>`
+writes the disputed items of one topic, each with the class `one-sure` or `unsure-only`; a pass over them (format
+`choice --with-types`, fixed answers such as plainly met, plainly not met, rare) lets the reader sort each item
+into a type of borderline case, which the reader adds with `borderline.py add` when the first item of its kind
+comes up (letters a, b, ...; a description is neutral: lower-case letters and , ; ( ) / ' - only, 15 to 160
+characters, no word of a name in `--names`, at most `--max-types`). `batches.py tally` counts the answers by class;
+the types become rows to rule on (`rules.py`):
+
+    python3 borderline.py add --types <types.json> --names <names.json> [--allow word,word] [--max-types 12] "<description>"
+    python3 borderline.py list --types <types.json>
+
+Places, from the reading. A pass of `topic-items` for a topic about places (format `mentions`;
+`view --format-help` prints the format). `places.py list` numbers the distinct places for the joiner (it prints
+place names: the joiner's own list), `groups` checks and saves the joiner's group lines (`parse_groups`) with the
+places they were made for, and `table` writes the tables to a private file (towns and homes once each and run by
+run, temporary stays, towns only planned or weighed, towns only looked back on; dates written out,
+`--link-format` with `%s` links each to its page); it refuses groups made for other places than the mentions name:
+
+    python3 places.py list --mentions <pass> [--mentions <pass> ...] --order ...
+    python3 places.py groups --mentions ... --order ... --out <groups.json> [--replace] < group lines
+    python3 places.py table --mentions ... --order ... --groups <groups.json> --out <places.md> [--link-format URL]
+
+Pooled judging of single-answer queries. For queries that ask for one event, and queries with no answer, `pool`
+takes per query the first `--depth` pages of every pooling run (a list shorter than the depth is refused unless
+`--allow-short`, for a word ranking), `items` makes the (query, page) pairs, grouped by query under its wording,
+for two passes (format `choice --choices y,p,n --unsure`, `--group-starts-part`, other `--shuffle-seed` values and
+`--shuffle-groups`). `merge` settles a pair when two readers give the same answer and not both add `?`, else
+`unsure`, and writes the pairs where A and B differ as items for a third pass. `key` writes the queries file the
+runs read (relevant = yes, judged_partial = part or unsure, judged_not = no; without `--final` every set is empty,
+for the pooling runs), `confirm` the pages settled per query for a final check, and `summarize_runs.py --by-category`
+one row per run and category (queries, with relevant pages, at rank 3 and 10 or better, MRR, top-10 slots by label):
+
+    python3 pooled.py pool --queries <queries.json> --kinds single-event,no-answer --depth 20 [--allow-short] \
+        --out <pool.json> <runs dir>/<run>.json ...
+    python3 pooled.py items --pool <pool.json> --queries <queries.json> --out <items.json>
+    python3 pooled.py merge --pool <pool.json> --a <pass> --b <pass> [--c <pass>] [--partial] \
+        [--items-out <items.json>] [--out <final.json>]
+    python3 pooled.py key --queries <queries.json> --kinds ... --cap <candidates> [--final <final.json>] \
+        [--wording original|simplified] --out <key.json>
+    python3 pooled.py confirm --final <final.json> --queries ... --kind single-event --pages ... --order ... \
+        [--link-format URL] --out <confirm.json>
+    python3 summarize_runs.py <runs dir>/<run>.json ... --queries <key.json> --by-category
