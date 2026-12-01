@@ -125,6 +125,20 @@ class Summary(unittest.TestCase):
         code, out = self.go(self.write_run('whole', whole))
         self.assertEqual(out.split('\n')[2].split()[12:14], ['0.5000', '1'])
 
+    def test_by_category_hand_computed(self):
+        code, out = self.go(self.write_run('alpha'), '--by-category')
+        self.assertEqual(code, 0)
+        lines = out.rstrip('\n').split('\n')
+        self.assertEqual(lines[0].split(), list(sr.CATEGORY_COLUMNS))
+        # known-item: first relevant at 2; top 10 x1 not, r1 relevant, x2 partial. late-page: none found.
+        # no-answer: no relevant page, so every top-10 slot counts against it. theme-a: first at 1.
+        self.assertEqual([ln.split() for ln in lines[1:5]], [
+            ['alpha', 'known-item', '1', '1', '1', '1', '0.5000', '1', '1', '1', '0'],
+            ['alpha', 'late-page', '1', '1', '0', '0', '0.0000', '0', '0', '0', '2'],
+            ['alpha', 'no-answer', '1', '0', '0', '0', '-', '0', '0', '0', '1'],
+            ['alpha', 'theme-a', '1', '1', '1', '1', '1.0000', '1', '0', '0', '1']])
+        self.assertTrue(lines[5].startswith('note: '))
+
     def test_run_label(self):
         self.assertEqual(sr.run_label('/x/run-20261129-120000-rrf-all.json'), 'rrf-all')
         self.assertEqual(sr.run_label('other.json'), 'other')

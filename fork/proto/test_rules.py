@@ -363,6 +363,18 @@ class CommandLine(unittest.TestCase):
         self.assertIn('topics: 3', printed)
         self.assertNotIn('journey', printed)
 
+    def test_render_prints_the_rule_set_for_a_judge(self):
+        self.build()
+        names = os.path.join(self.dir.name, 'names.json')
+        with open(names, 'w', encoding='utf-8') as f:
+            json.dump({'t02': 'NAMES LINE'}, f)
+        printed = self.run_main('render', '--rules', self.out, '--names', names)
+        self.assertEqual(printed.rstrip('\n'), rules.render(built(), {'t02': 'NAMES LINE'}))
+        with open(names, 'w', encoding='utf-8') as f:
+            json.dump({'t02': 7}, f)
+        with self.assertRaises(SystemExit):
+            self.run_main('render', '--rules', self.out, '--names', names)
+
     def test_build_does_not_replace_a_rule_set_unless_told_to(self):
         self.build()
         with self.assertRaises(SystemExit):

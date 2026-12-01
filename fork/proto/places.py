@@ -10,10 +10,30 @@ per line:
 
 parse_groups() checks those lines. timeline() turns dated mentions, each naming a group, into stays: runs of
 evidence that the author lived in one place. others() lists what is not a stay.
-"""
-import datetime
-import re
 
+Command lines. The mentions are passes of batches.py (format mentions) whose items are segments
+"<span id>|<page id>"; a mention takes the date of its page from the page order (entries.py export-order):
+
+  places.py list --mentions <pass> [--mentions <pass> ...] --order <page-order.jsonl>
+      The numbered distinct places, for the joiner: number | place | in | level | mentions | years | relations.
+      It prints place names (the joiner's own list: never copy it anywhere).
+  places.py groups --mentions ... --order O --out <data dir>/groups.json [--replace]  < group lines
+      Check the joiner's group lines (parse_groups) and save them with the places they were made for.
+  places.py table --mentions ... --order O --groups groups.json --out <data dir>/places.md [--link-format URL]
+      Write the tables (towns and homes once each and run by run, temporary stays, towns only planned or
+      weighed, towns only looked back on) to a private file, mode 600; prints counts only. --link-format
+      (with %s for the page id) links each date to its page.
+"""
+import argparse
+import datetime
+import hashlib
+import json
+import os
+import re
+import sys
+
+import entries
+import export_pages
 import mentions
 
 RESIDENCE = ('lives', 'moved-in', 'address')      # evidence that the author lives there on the day of the entry
@@ -215,3 +235,211 @@ def others(items, groups):
         return sorted(found.values(), key=lambda r: (r['first'], r['place']))
     temporary = sorted((m for m in items if m['relation'] == 'stays'), key=lambda m: (_day(m['date']), m['page']))
     return {'stays': temporary, 'never_lived': towns(WORKUP, stayed | past), 'recalled': towns(PAST, stayed)}
+
+
+# ---------- mentions of passes ----------
+MONTHS = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October',
+          'November', 'December')
+
+
+def all_mentions(answer_sets, ts_of):
+    """Every mention of the answers ({segment "<span>|<page>": [mention, ...]} per pass), with seg, page and date
+    (the day of the page's time in `ts_of`). A segment may be answered in one pass only."""
+    rows, seen = [], set()
+    for got in answer_sets:
+        for seg, found in got.items():
+            page = seg.rpartition('|')[2]
+            if seg in seen:
+                raise ValueError('a segment is answered in two passes')
+            if page not in ts_of:
+                raise ValueError('the page of a segment is not in the page order')
+            seen.add(seg)
+            rows += [dict(m, seg=seg, page=page, date=ts_of[page][:10]) for m in found]
+    return rows
+
+
+def numbered_places(rows):
+    """The distinct named places of the mentions, numbered from 1 (mentions.distinct_places)."""
+    return list(enumerate(mentions.distinct_places(rows), 1))
+
+
+def places_sha256(numbered):
+    return hashlib.sha256(json.dumps([list(p['key']) for _, p in numbered]).encode('utf-8')).hexdigest()
+
+
+def joined(rows, groups, numbered):
+    """(mentions renamed to their group, count of mentions that name no place)."""
+    name_of = {p['key']: groups['of'][n] for n, p in numbered}
+    items, unnamed = [], 0
+    for m in rows:
+        if m.get('place') is None:
+            unnamed += 1
+            continue
+        key = (mentions.place_key(m['place']), mentions.place_key(m.get('in')), m['level'])
+        items.append(dict(m, place=name_of[key]))
+    return items, unnamed
+
+
+def day_text(text):
+    d = datetime.date.fromisoformat(text)
+    return '%s %d, %d' % (MONTHS[d.month - 1], d.day, d.year)
+
+
+def table_lines(items, groups, unnamed, link=None):
+    """The places tables as Markdown lines. `link` (with %s for a page id) links a date to its page."""
+    def dated(date, page):
+        return '[%s](%s)' % (day_text(date), link % page) if link else day_text(date)
+
+    def days(dates):
+        return '; '.join(day_text(d) for d in dates)
+
+    out = ['# Places lived', '',
+           'A row is a run of pages that say the author lives in that place, with no other place in between. First '
+           'and last evidence are the first and last such page, not the day of a move.', '']
+    for level, title in (('city', 'Towns'), ('home', 'Homes')):
+        once = {}
+        for r in timeline(items, groups, level):
+            b = once.setdefault(r['place'], {'first': r['first'], 'a': r['pages'][0], 'last': r['last'],
+                                             'z': r['pages'][-1], 'mentions': 0, 'runs': 0})
+            if r['last'] >= b['last']:
+                b['last'], b['z'] = r['last'], r['pages'][-1]
+            b['mentions'] += r['mentions']
+            b['runs'] += 1
+        out += ['## %s, each once' % title, '', '| Place | First evidence | Last evidence | Mentions | Runs |',
+                '|---|---|---|---|---|']
+        out += ['| %s | %s | %s | %d | %d |' % (p, dated(b['first'], b['a']), dated(b['last'], b['z']), b['mentions'],
+                                                 b['runs']) for p, b in sorted(once.items(), key=lambda kv: kv[1]['first'])]
+        out.append('')
+    for level, title in (('city', 'Towns'), ('home', 'Homes')):
+        town = level == 'home'
+        out += ['## %s, run by run' % title, '',
+                '| Place |%s First evidence | Last evidence | Mentions | Unsure | Moved in | Moved out | Planned or '
+                'weighed from |' % (' Town |' if town else ''), '|---|%s---|---|---|---|---|---|---|' % ('---|' if town else '')]
+        for r in timeline(items, groups, level):
+            out.append('| %s |%s %s | %s | %d | %d | %s | %s | %s |' % (
+                r['place'], ' %s |' % (city_of(r['place'], groups) or '') if town else '',
+                dated(r['first'], r['pages'][0]), dated(r['last'], r['pages'][-1]), r['mentions'], r['unsure'],
+                days(r['moved_in']), days(r['moved_out']), day_text(r['workup_from']) if r['workup_from'] else ''))
+        out.append('')
+    other = others(items, groups)
+    out += ['## Temporary stays', '', '| Date | Place | Time in the text | Unsure |', '|---|---|---|---|']
+    out += ['| %s | %s | %s | %s |' % (dated(m['date'], m['page']), m['place'], m.get('when') or '',
+                                       'yes' if m['unsure'] else '') for m in other['stays']]
+    for key, title in (('never_lived', 'Towns only planned or weighed'),
+                       ('recalled', 'Towns only looked back on or left')):
+        out += ['', '## %s' % title, '', '| Place | First mention | Last mention | Mentions |', '|---|---|---|---|']
+        out += ['| %s | %s | %s | %d |' % (r['place'], day_text(r['first']), day_text(r['last']), r['mentions'])
+                for r in other[key]]
+    out += ['', '%d mentions name no place; homes whose town is not given are missing from the towns.' % unnamed, '']
+    return out
+
+
+# ---------- commands ----------
+def _rows(args):
+    import batches                      # imported here: the functions above need no files
+    sets = []
+    for path in args.mentions:
+        doc, got = batches.load_pass(path)
+        if doc['format']['kind'] != 'mentions':
+            raise ValueError('a pass of mentions is needed')
+        sets.append(got)
+    rows = all_mentions(sets, dict(entries.load_order(args.order)[0]))
+    return rows, numbered_places(rows)
+
+
+def _inputs(args):
+    import batches
+    return [args.order, getattr(args, 'groups', None)] + [batches.batches_path(p) for p in args.mentions]
+
+
+def cmd_list(args):
+    try:
+        rows, numbered = _rows(args)
+    except ValueError as e:
+        raise SystemExit('error: %s' % e)
+    by = {}
+    for m in rows:
+        if m.get('place') is not None:
+            by.setdefault((mentions.place_key(m['place']), mentions.place_key(m.get('in')), m['level']), []).append(m)
+    print('%d places. number | place | in | level | mentions | years | relations' % len(numbered))
+    for n, p in numbered:
+        ms = by[p['key']]
+        rel = {}
+        for m in ms:
+            rel[m['relation']] = rel.get(m['relation'], 0) + 1
+        print('%d | %s | %s | %s | %d | %s-%s | %s' % (
+            n, p['place'], p['in'] or '-', p['level'], p['count'], min(m['date'] for m in ms)[:4],
+            max(m['date'] for m in ms)[:4], ' '.join('%s:%d' % kv for kv in sorted(rel.items(), key=lambda kv: -kv[1]))))
+
+
+def cmd_groups(args):
+    export_pages.refuse_unsafe_outputs([args.out])
+    entries.refuse_output_is_input(args.out, _inputs(args))
+    try:
+        rows, numbered = _rows(args)
+    except ValueError as e:
+        raise SystemExit('error: %s' % e)
+    text = sys.stdin.read()
+    try:
+        groups = parse_groups(text, len(numbered))
+    except ValueError as e:
+        raise SystemExit('NOT SAVED:\n  ' + '\n  '.join(str(e).splitlines()))
+    if os.path.exists(args.out) and not args.replace:
+        raise SystemExit('NOT SAVED: the groups are saved already (add --replace to overwrite them)')
+    export_pages.write_atomic(args.out, [json.dumps({'places': len(numbered), 'places_sha256': places_sha256(numbered),
+                                                     'lines': text}, ensure_ascii=False)])
+    levels = {}
+    for g in groups['names'].values():
+        levels[g['level']] = levels.get(g['level'], 0) + 1
+    print('saved: places %d, groups %d (%s), with a parent %d' % (
+        len(numbered), len(groups['names']), ', '.join('%s %d' % kv for kv in sorted(levels.items())),
+        sum(1 for g in groups['names'].values() if g['parent'])))
+
+
+def cmd_table(args):
+    import rules
+    export_pages.refuse_unsafe_outputs([args.out])
+    entries.refuse_output_is_input(args.out, _inputs(args))
+    if args.link_format and args.link_format.count('%s') != 1:
+        raise SystemExit('--link-format holds %s once, for the page id')
+    try:
+        rows, numbered = _rows(args)
+        saved = rules.read_json(args.groups)
+        if saved.get('places') != len(numbered) or saved.get('places_sha256') != places_sha256(numbered):
+            raise ValueError('the groups were made for other places than the mentions name now: join again')
+        groups = parse_groups(saved['lines'], len(numbered))
+        items, unnamed = joined(rows, groups, numbered)
+        lines = table_lines(items, groups, unnamed, args.link_format)
+    except ValueError as e:
+        raise SystemExit('error: %s' % e)
+    export_pages.write_atomic(args.out, lines)
+    towns, homes, other = timeline(items, groups, 'city'), timeline(items, groups, 'home'), others(items, groups)
+    print('mentions %d, named %d, unnamed %d, groups %d' % (len(rows), len(items), unnamed, len(groups['names'])))
+    print('town rows %d (towns %d), home rows %d (homes %d), temporary stays %d, only planned %d, only looked back on %d'
+          % (len(towns), len({r['place'] for r in towns}), len(homes), len({r['place'] for r in homes}),
+             len(other['stays']), len(other['never_lived']), len(other['recalled'])))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest='command', required=True)
+    for name, func, help_text in (('list', cmd_list, 'the numbered places, for the joiner (prints names)'),
+                                  ('groups', cmd_groups, "check and save the joiner's groups (standard input)"),
+                                  ('table', cmd_table, 'write the places tables to a private file')):
+        sp = sub.add_parser(name, help=help_text)
+        sp.add_argument('--mentions', action='append', required=True, help='a pass of mentions; repeatable')
+        sp.add_argument('--order', required=True)
+        if name == 'groups':
+            sp.add_argument('--out', required=True)
+            sp.add_argument('--replace', action='store_true')
+        if name == 'table':
+            sp.add_argument('--groups', required=True)
+            sp.add_argument('--out', required=True)
+            sp.add_argument('--link-format', help='a link to a page, with %%s for its id')
+        sp.set_defaults(func=func)
+    args = ap.parse_args(argv)
+    args.func(args)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

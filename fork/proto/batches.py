@@ -37,6 +37,7 @@ import random
 import sys
 
 import answers
+import borderline
 import changes
 import entries
 import export_pages
@@ -401,14 +402,6 @@ def _same(doc, key, sha, what):
         raise SystemExit('the %s file changed since the batches were built: build them again' % what)
 
 
-def _types(path):
-    doc = rules_mod.read_json(path)
-    types = doc.get('types')
-    if not isinstance(types, dict) or not all(isinstance(v, str) for v in types.values()):
-        raise ValueError('a types file holds {"types": {code: description}}')
-    return types
-
-
 # ---------- view ----------
 def render_part(doc, name, k, part, texts, dates, order, header=()):
     """The lines view prints for one part."""
@@ -643,7 +636,7 @@ def cmd_view(args):
             header += ['LABELS: <topic>.<role>, with ? after it when you cannot tell. Topics and their roles:',
                        rules_mod.summary(rule_set)]
         if spec['kind'] == 'choice' and spec.get('types'):
-            types = _types(args.types) if args.types else {}
+            types = borderline.load_types(args.types) if args.types else {}
             header.append('TYPES so far (%d):' % len(types))
             header += ['  %s  %s' % kv for kv in sorted(types.items())] or ['  (none yet)']
         if spec['kind'] == 'mentions' and args.format_help:
@@ -668,7 +661,7 @@ def cmd_put(args):
     spec = doc['format']
     try:
         rule_set = rules_mod.load(args.rules) if args.rules else None
-        more = list(_types(args.types)) if args.types else []
+        more = list(borderline.load_types(args.types)) if args.types else []
         lines = [entries.page_lines(texts[doc['items'][i]['page']]) for i in ids]
         got = answers.parse(sys.stdin.read(), spec, len(ids), lines=lines, rule_set=rule_set, more=more)
     except ValueError as e:
