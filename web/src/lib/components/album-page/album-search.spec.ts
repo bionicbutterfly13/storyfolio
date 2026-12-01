@@ -321,7 +321,7 @@ describe('album page search, expanded (default)', () => {
       albumIds: [value.id],
       withExif: true,
       page: 1,
-      size: 20,
+      size: 5,
     });
 
     // only the whole word is highlighted, never a longer word that starts with it

@@ -12,8 +12,11 @@ export type ResultSection = 'word' | 'forms' | 'partial' | 'related';
 /** Display order of the groups. */
 export const RESULT_SECTIONS: readonly ResultSection[] = ['word', 'forms', 'partial', 'related'];
 
-/** How many related-by-meaning pages one load adds (the first batch loads on its own, later ones on request). */
-export const RELATED_PAGE_SIZE = 20;
+/**
+ * How many related-by-meaning pages one load adds (the first batch loads on its own, later ones on request): 5 at a
+ * time (20 before).
+ */
+export const RELATED_PAGE_SIZE = 5;
 
 export type SearchPage = { items: AssetResponseDto[]; nextPage: string | null };
 

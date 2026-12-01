@@ -53,7 +53,7 @@ describe('runSearch', () => {
       [{ allTextSearchDto: { ...base, order: 'asc', page: 2, partialWords: true } }],
     ]);
     expect(calls().allText[0][0].allTextSearchDto).not.toHaveProperty('partialWords');
-    expect(calls().pageText).toEqual([[{ descriptionSemanticSearchDto: { ...base, page: 1, size: 20 } }]]);
+    expect(calls().pageText).toEqual([[{ descriptionSemanticSearchDto: { ...base, page: 1, size: 5 } }]]);
   });
 
   // fork: meaning search - each group has its own switch: "longer words too" (expanded) and "meaning search"
