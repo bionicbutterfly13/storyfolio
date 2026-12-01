@@ -6,7 +6,25 @@ Standard library only; no files, no text kept: page ids and span ids.
 Judging (entry starts, topic labels) is done once per page and kept. After pages are added, edited or re-dated,
 pages_to_read() names the pages whose earlier judgment no longer stands, runs() cuts them into stretches of
 pages that follow each other, and carried_spans() names the entry spans whose labels can be kept.
+
+Command lines (print numbers only; outputs must be outside any git work tree). The orders are page-order.jsonl
+files (entries.py export-order), the pages pages.jsonl files, of the old and the new export:
+
+  changes.py to-read --old-order O --new-order O --old-pages P --new-pages P --out <data dir>/read.json
+      {"ids": the pages to read again, in the new order, "new", "changed", "after", "gone"}; the ids file is
+      what batches.py page-items --ids --runs reads.
+  changes.py carry --old-order O --new-order O --old-pages P --new-pages P --old-spans S --new-spans S
+          --old-labels <final.json> --rules <topic-rules.json> --out <data dir>/carried.json
+      {"rules_version", "read": segment ids}: the segments of the spans carried_spans() keeps whose every
+      segment the old labels list as read, under the rule set's version (else nothing is carried). It is what
+      batches.py span-items --skip and labels.py merge --carried read.
 """
+import argparse
+import sys
+
+import entries
+import export_pages
+import rules as rules_mod
 
 
 def _check_order(order, what):
@@ -114,3 +132,82 @@ def carried_spans(old_spans, new_spans, read):
         return s['kind'], [(p['page'], p['from'], p['to']) for p in s['parts']]
     return [s['id'] for s in new_spans
             if s['id'] in old and shape(old[s['id']]) == shape(s) and not any(p['page'] in read for p in s['parts'])]
+
+
+# ---------- commands ----------
+def _exports(args):
+    import batches                       # imported here: the pure functions above need no files
+    old_order, new_order = (batches.load_order_ids(x)[0] for x in (args.old_order, args.new_order))
+    old_text, new_text = (batches.load_texts(x)[0] for x in (args.old_pages, args.new_pages))
+    return pages_to_read(old_order, new_order, old_text, new_text)
+
+
+def _inputs(args):
+    return [args.old_order, args.new_order, args.old_pages, args.new_pages] + [
+        getattr(args, k, None) for k in ('old_spans', 'new_spans', 'old_labels', 'rules')]
+
+
+def _counts(got):
+    return 'new %d, changed %d, after %d, gone %d, read %d' % tuple(
+        len(got[k]) for k in ('new', 'changed', 'after', 'gone', 'read'))
+
+
+def cmd_to_read(args):
+    import batches
+    export_pages.refuse_unsafe_outputs([args.out])
+    entries.refuse_output_is_input(args.out, _inputs(args))
+    try:
+        got = _exports(args)
+    except ValueError as e:
+        raise SystemExit('error: %s' % e)
+    batches.write_json(args.out, {'ids': got['read'], 'new': got['new'], 'changed': got['changed'],
+                                  'after': got['after'], 'gone': got['gone']})
+    print(_counts(got))
+
+
+def cmd_carry(args):
+    import batches
+    export_pages.refuse_unsafe_outputs([args.out])
+    entries.refuse_output_is_input(args.out, _inputs(args))
+    try:
+        got = _exports(args)
+        old_spans, new_spans = (batches.read_spans(x) for x in (args.old_spans, args.new_spans))
+        old = rules_mod.read_json(args.old_labels)
+        version = rules_mod.load(args.rules)['version']
+        if old.get('rules_version') != version:
+            raise ValueError('the old labels were made under another rule version: nothing can be carried')
+        if not isinstance(old.get('read'), list):
+            raise ValueError('the old labels list the segments read under "read"')
+        have = set(old['read'])
+        by_id = {s['id']: s for s in new_spans}
+        ids = [i for i in carried_spans(old_spans, new_spans, got['read'])
+               if all('%s|%s' % (i, p['page']) in have for p in by_id[i]['parts'])]
+    except ValueError as e:
+        raise SystemExit('error: %s' % e)
+    segs = ['%s|%s' % (i, p['page']) for i in ids for p in by_id[i]['parts']]
+    batches.write_json(args.out, {'rules_version': version, 'read': segs})
+    total = sum(len(s['parts']) for s in new_spans)
+    print('pages: %s' % _counts(got))
+    print('spans %d, carried %d, to read %d' % (len(new_spans), len(ids), len(new_spans) - len(ids)))
+    print('segments %d, carried %d, to read %d' % (total, len(segs), total - len(segs)))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest='command', required=True)
+    for name, func, help_text in (('to-read', cmd_to_read, 'the pages to read again after a new export'),
+                                  ('carry', cmd_carry, 'the segments whose labels still stand')):
+        sp = sub.add_parser(name, help=help_text)
+        for opt in ('--old-order', '--new-order', '--old-pages', '--new-pages'):
+            sp.add_argument(opt, required=True)
+        if name == 'carry':
+            for opt in ('--old-spans', '--new-spans', '--old-labels', '--rules'):
+                sp.add_argument(opt, required=True)
+        sp.add_argument('--out', required=True)
+        sp.set_defaults(func=func)
+    args = ap.parse_args(argv)
+    args.func(args)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

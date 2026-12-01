@@ -1,6 +1,13 @@
+import io
+import json
+import os
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from unittest import mock
 
 import labels
+from test_batches import load, make_pass, write
 
 
 def v(role='plain', unsure=False):
@@ -131,6 +138,136 @@ class AddExtra(unittest.TestCase):
         self.assertEqual((kept, extra), (self.kept(), [{'t02': v()}, {'t02': v()}]))
         with self.assertRaises(ValueError):
             labels.add_extra(kept, [{'t99': v()}, {'t99': v()}], ['t01', 't02'])
+
+
+
+class Agree(unittest.TestCase):
+    def test_states_and_kappa(self):
+        a = {'s1': {'t01': v()}, 's2': {'t01': v('planned')}, 's3': {'t01': v(unsure=True)}, 's4': {'t01': v()},
+             's5': {}, 's6': {'t02': v(unsure=True)}}
+        b = {'s1': {'t01': v()}, 's2': {'t01': v()}, 's3': {'t01': v()}, 's4': {}, 's5': {}, 's6': {}}
+        got = labels.agree(a, b, ['t01', 't02'])
+        self.assertEqual(got['topics']['t01']['counts'],
+                         {'agreed': 1, 'role-split': 1, 'unsure': 1, 'one-only': 1, 'one-unsure': 0})
+        self.assertEqual(got['states']['s6']['t02']['state'], 'one-unsure')
+        self.assertEqual(got['states']['s4']['t01'], {'state': 'one-only', 'A': ['plain', False], 'B': None})
+        self.assertNotIn('s5', got['states'])
+        self.assertIsNone(got['topics']['t02']['kappa_sure'])
+        self.assertAlmostEqual(got['topics']['t01']['kappa_any'], 2 / 3)
+
+    def test_refuses_other_items(self):
+        with self.assertRaises(ValueError):
+            labels.agree({'s1': {}}, {'s2': {}}, ['t01'])
+
+
+def rule_set():
+    """A made-up rule set with the parts merge reads; t02 means someone else on pages before 1999."""
+    role = [{'code': 'plain', 'kind': 'counts'}, {'code': 'planned', 'kind': 'counts'}]
+    return {'version': 'v1', 'topics': [
+        {'id': 't01', 'roles': role, 'by_date': []},
+        {'id': 't02', 'roles': role, 'by_date': [{'before': '1999-01-01', 'effect': 'another-person'}]},
+        {'id': 't02L', 'needs': 't02', 'roles': role, 'by_date': []}]}
+
+
+class MergeLabels(unittest.TestCase):
+    DATES = {'x:1|p1': '1998-05-01', 'x:1|p2': '2001-01-01', 'y:1|p3': '2001-01-02'}
+
+    def test_two_and_three_readers_extra_readers_and_rules_by_date(self):
+        segs = list(self.DATES)
+        a = {'x:1|p1': {'t02': v(), 't02L': v()}, 'x:1|p2': {'t01': v()}, 'y:1|p3': {}}
+        b = {'x:1|p1': {'t02': v(), 't02L': v()}, 'x:1|p2': {}, 'y:1|p3': {}}
+        c = {'x:1|p2': {'t01': v(unsure=True)}}
+        extra = [{'y:1|p3': {'t01': v()}}, {'y:1|p3': {'t01': v()}}]
+        final, aside, stats = labels.merge_labels(segs, a, b, c, extra, rule_set(), self.DATES)
+        self.assertEqual(sorted(aside['x:1|p1']), ['t02', 't02L'])      # t02L needs t02 and goes with it
+        self.assertEqual(aside['x:1|p1']['t02']['why'], 'another-person')
+        self.assertNotIn('x:1|p1', final)
+        self.assertTrue(final['x:1|p2']['t01']['unsure'])               # one sure, one unsure vote
+        self.assertEqual(final['y:1|p3']['t01']['source'], 'extra')
+        self.assertEqual(stats['t02']['set aside by date'], 1)
+        self.assertEqual(stats['t01']['added by extra readers'], 1)
+
+    def test_carried_segments_keep_their_old_labels(self):
+        old = {'rules_version': 'v1', 'labels': {'y:1|p3': {'t01': {'role': 'plain', 'unsure': False}}},
+               'set_aside': {}}
+        a = {'x:1|p1': {}, 'x:1|p2': {}}
+        final, _, stats = labels.merge_labels(list(self.DATES), a, dict(a), {}, [], rule_set(), self.DATES,
+                                              carried={'y:1|p3'}, old=old)
+        self.assertEqual(final, {'y:1|p3': {'t01': {'role': 'plain', 'unsure': False}}})
+        self.assertEqual(stats['t01']['carried'], 1)
+        with self.assertRaises(ValueError):                              # made under another rule version
+            labels.merge_labels(list(self.DATES), a, dict(a), {}, [], rule_set(), self.DATES,
+                                carried={'y:1|p3'}, old=dict(old, rules_version='v0'))
+
+    def test_missing_reads_are_refused(self):
+        with self.assertRaises(ValueError):
+            labels.merge_labels(list(self.DATES), {}, {}, {}, [], rule_set(), self.DATES)
+
+
+class Commands(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def path(self, name):
+        return os.path.join(self.tmp.name, name)
+
+    def run_cmd(self, argv):
+        out = io.StringIO()
+        with redirect_stdout(out), mock.patch('rules.load', lambda p: load(p)):
+            labels.main(argv)
+        return out.getvalue()
+
+    def test_agree_with_codes_and_items_for_a_further_read(self):
+        spec = {'kind': 'labels', 'codes': ['t01', 't02'], 'needs': {}}
+        items = [{'id': 'p1', 'page': 'p1', 'group': 'g1'}, {'id': 'p2', 'page': 'p2', 'group': 'g1'},
+                 {'id': 'p3', 'page': 'p3', 'group': 'g2'}]
+        make_pass(self.path('A'), items, spec, {'p1': {'t01': [None, False]}, 'p2': {}, 'p3': {'t02': [None, True]}})
+        make_pass(self.path('B'), items, spec, {'p1': {}, 'p2': {}, 'p3': {'t02': [None, True]}})
+        text = self.run_cmd(['agree', '--a', self.path('A'), '--b', self.path('B'), '--out', self.path('agree.json'),
+                             '--items-out', self.path('again.json'), '--select', 'one-pass', '--whole-groups'])
+        self.assertIn('t01', text)
+        self.assertEqual(load(self.path('agree.json'))['states']['p1']['t01']['state'], 'one-only')
+        self.assertEqual([i['id'] for i in load(self.path('again.json'))['items']], ['p1', 'p2'])
+        self.run_cmd(['agree', '--a', self.path('A'), '--b', self.path('B'), '--items-out', self.path('t.json'),
+                      '--select', 'not-agreed', '--topic', 't02'])
+        self.assertEqual(load(self.path('t.json'))['items'],
+                         [{'id': 'p3', 'page': 'p3', 'group': 'g2', 'answer': True, 'class': 'unsure-only'}])
+
+    def test_agree_refuses_unlike_passes(self):
+        make_pass(self.path('A'), [{'id': 'p1', 'page': 'p1'}], {'kind': 'labels', 'codes': ['t01']}, {'p1': {}})
+        make_pass(self.path('B'), [{'id': 'p1', 'page': 'p1'}], {'kind': 'labels', 'codes': ['t02']}, {'p1': {}})
+        with self.assertRaises(SystemExit):
+            self.run_cmd(['agree', '--a', self.path('A'), '--b', self.path('B')])
+        with self.assertRaises(SystemExit):
+            self.run_cmd(['agree', '--a', self.path('A'), '--b', self.path('A'), '--select', 'one-pass'])
+
+    def test_merge_command(self):
+        rules = write(self.path('rules.json'), rule_set())
+        spans = write(self.path('spans.json'), {'spans': [
+            {'id': 'x:1', 'kind': 'd', 'parts': [{'page': 'p1', 'from': 1, 'to': 1}, {'page': 'p2', 'from': 1, 'to': 1}]}]})
+        order = self.path('order.jsonl')
+        with open(order, 'w') as f:
+            f.write(json.dumps({'id': 'p1', 'ts': '1998-05-01T10:00:00.000'}) + '\n')
+            f.write(json.dumps({'id': 'p2', 'ts': '2001-01-01T10:00:00.000'}) + '\n')
+        spec = {'kind': 'labels', 'rules_version': 'v1'}
+        items = [{'id': 'x:1|p1', 'page': 'p1'}, {'id': 'x:1|p2', 'page': 'p2'}]
+        given = {'x:1|p1': {'t02': ['plain', False]}, 'x:1|p2': {'t01': ['planned', False]}}
+        make_pass(self.path('A'), items, spec, given)
+        make_pass(self.path('B'), items, spec, given)
+        argv = ['merge', '--spans', spans, '--rules', rules, '--order', order, '--a', self.path('A'),
+                '--b', self.path('B'), '--out', self.path('final.json')]
+        text = self.run_cmd(argv)
+        got = load(self.path('final.json'))
+        self.assertEqual(got['read'], ['x:1|p1', 'x:1|p2'])
+        self.assertEqual(got['labels']['x:1|p2']['t01']['role'], 'planned')
+        self.assertIn('x:1|p1', got['set_aside'])
+        self.assertIn('t02', text)
+        with self.assertRaises(SystemExit):
+            self.run_cmd(argv[:-1] + [rules])
+        write(rules, dict(rule_set(), version='v2'))
+        with self.assertRaises(SystemExit):
+            self.run_cmd(argv)
 
 
 if __name__ == '__main__':

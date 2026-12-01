@@ -1,6 +1,12 @@
+import io
+import json
+import os
+import tempfile
 import unittest
+from contextlib import redirect_stdout
 
 import changes
+from test_batches import load, write
 
 
 class PagesToRead(unittest.TestCase):
@@ -111,6 +117,84 @@ class CarriedSpans(unittest.TestCase):
                 changes.carried_spans([good], [bad], read=[])
             with self.assertRaises(ValueError, msg=bad):
                 changes.carried_spans([bad], [good], read=[])
+
+
+
+class Commands(unittest.TestCase):
+    """to-read and carry on two made-up exports: page n is new, page c changed."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        old = {'a': 'Monday\nRain.', 'b': 'More rain.', 'c': 'Tuesday\nSun.', 'd': 'Wind.'}
+        new = dict(old, c='Tuesday\nSun and wind.', n='A new page.')
+        self.files = {}
+        for name, texts, order in (('old', old, 'abcd'), ('new', new, 'abcnd')):
+            self.files[name + '-pages'] = self.pages(name, texts)
+            self.files[name + '-order'] = self.order(name, order)
+        self.old_spans = [self.span('a', 'b'), self.span('c', 'd')]
+        self.new_spans = [self.span('a', 'b'), self.span('c', 'n', 'd')]
+
+    def path(self, name):
+        return os.path.join(self.tmp.name, name)
+
+    def pages(self, name, texts):
+        path = self.path(name + '-pages.jsonl')
+        with open(path, 'w', encoding='utf-8') as f:
+            for p, t in texts.items():
+                f.write(json.dumps({'id': p, 'date': '2001-01-01', 'visibility': 'timeline', 'text': t,
+                                    'clean': t}) + '\n')
+        return path
+
+    def order(self, name, ids):
+        path = self.path(name + '-order.jsonl')
+        with open(path, 'w', encoding='utf-8') as f:
+            for n, p in enumerate(ids):
+                f.write(json.dumps({'id': p, 'ts': '2001-01-01T10:0%d:00.000' % n}) + '\n')
+        return path
+
+    @staticmethod
+    def span(*pages):
+        return {'id': pages[0] + ':1', 'kind': 'd', 'parts': [{'page': p, 'from': 1, 'to': 1} for p in pages]}
+
+    def run_cmd(self, argv):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            changes.main(argv)
+        return out.getvalue()
+
+    def common(self):
+        f = self.files
+        return ['--old-order', f['old-order'], '--new-order', f['new-order'], '--old-pages', f['old-pages'],
+                '--new-pages', f['new-pages']]
+
+    def test_to_read(self):
+        text = self.run_cmd(['to-read'] + self.common() + ['--out', self.path('read.json')])
+        got = load(self.path('read.json'))
+        self.assertEqual(got['ids'], ['c', 'n', 'd'])
+        self.assertEqual(got['new'], ['n'])
+        self.assertIn('new 1, changed 1, after 1, gone 0, read 3', text)
+        with self.assertRaises(SystemExit):
+            self.run_cmd(['to-read'] + self.common() + ['--out', self.files['new-order']])
+
+    def carry(self, old_labels, version='v1'):
+        spans_old = write(self.path('spans-old.json'), {'spans': self.old_spans})
+        spans_new = write(self.path('spans-new.json'), {'spans': self.new_spans})
+        labels = write(self.path('final.json'), old_labels)
+        rules = write(self.path('rules.json'), {'version': version})
+        return self.run_cmd(['carry'] + self.common() + ['--old-spans', spans_old, '--new-spans', spans_new,
+                                                         '--old-labels', labels, '--rules', rules,
+                                                         '--out', self.path('carried.json')])
+
+    def test_carry_keeps_spans_untouched_and_read_before(self):
+        from unittest import mock
+        with mock.patch('rules.load', lambda p: load(p)):
+            text = self.carry({'rules_version': 'v1', 'read': ['a:1|a', 'a:1|b', 'c:1|c', 'c:1|d'], 'labels': {}})
+            self.assertEqual(load(self.path('carried.json')), {'rules_version': 'v1', 'read': ['a:1|a', 'a:1|b']})
+            self.assertIn('spans 2, carried 1', text)
+            self.carry({'rules_version': 'v1', 'read': ['a:1|a'], 'labels': {}})     # a span read only in part
+            self.assertEqual(load(self.path('carried.json'))['read'], [])
+            with self.assertRaises(SystemExit):
+                self.carry({'rules_version': 'v0', 'read': [], 'labels': {}})
 
 
 if __name__ == '__main__':

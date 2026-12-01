@@ -6,22 +6,48 @@ Standard library only; no files, no text: topic ids, role codes and counts.
 A reader's labels for a segment are {topic id: (role code, unsure)}. merge_segment() settles the labels of the
 main readers (two, or three where a third read was made). add_extra() takes readers of another kind (for
 example another model): they never settle or change a label, they can only put one back as unsure for review.
-"""
 
+agree() compares two readers label by label. merge_labels() settles every segment of a set of spans: merge_segment
+over two passes (and a third where one was made), add_extra, then the rules by date (rules.apply_dates); segments
+carried from an earlier round keep their labels.
+
+Command lines (print topic ids and numbers only; outputs must be outside any git work tree). The passes are those
+of batches.py, answer format labels:
+
+  labels.py agree --a <pass> --b <pass> [--rules R] [--partial] [--out agree.json]
+          [--items-out items.json --select one-pass|not-agreed [--topic T] [--whole-groups]]
+      Per topic: how often the two passes agree, in the states of STATES, and Cohen's kappa of "gave the label"
+      (any, and sure only). --items-out writes the items of pass A where a label is given by one pass only
+      (one-pass) or not agreed (not-agreed), for one topic or any; --whole-groups takes every item of their
+      groups (a whole entry). With --topic each item gets the class one-sure (a pass gave it without ?) or
+      unsure-only.
+  labels.py merge --spans S --rules R --order <page-order.jsonl> --a <pass> --b <pass> [--c <pass>]
+          [--extra <pass> ...] [--carried carried.json --old <final.json>] --out <final.json>
+      The merged labels of every segment of the spans: {"rules_version", "segments", "read", "labels",
+      "set_aside", "extra_readers", "carried"}, the labels file answer_key.py reads.
+"""
+import argparse
+import collections
 import re
+import sys
+
+import answers
+import entries
+import export_pages
+import rules as rules_mod
 
 READERS = (2, 3)
 ROLE = re.compile(r'[a-z][a-z-]*')   # the role codes of rules.py
 
 
-def _check(passes, topics):
+def _check(passes, topics, no_role=False):
     known = set(topics)
     for labels in passes:
         for topic, vote in labels.items():
             if topic not in known:
                 raise ValueError('a reader labelled an unknown topic: %r' % (topic,))
-            if (not isinstance(vote, (tuple, list)) or len(vote) != 2 or not isinstance(vote[0], str)
-                    or not ROLE.fullmatch(vote[0]) or not isinstance(vote[1], bool)):
+            if (not isinstance(vote, (tuple, list)) or len(vote) != 2 or not isinstance(vote[1], bool)
+                    or not (no_role and vote[0] is None or isinstance(vote[0], str) and ROLE.fullmatch(vote[0]))):
                 raise ValueError('topic %s: a vote must be (role code, unsure)' % topic)
 
 
@@ -81,3 +107,262 @@ def add_extra(kept, extra, topics, needs=None):
         entry.update(unsure=True, source='extra')
         out[topic] = entry
     return out, added
+
+
+# ---------- agreement ----------
+STATES = ('agreed', 'role-split', 'unsure', 'one-only', 'one-unsure')
+
+
+def state(x, y):
+    """The state of one topic on one item, from the two readers' (role, unsure), None for no label. A label by
+    code has the role None, so two sure labels by code agree."""
+    if x and y:
+        if x[1] or y[1]:
+            return 'unsure'
+        return 'agreed' if x[0] == y[0] else 'role-split'
+    return 'one-unsure' if (x or y)[1] else 'one-only'
+
+
+def agree(a, b, topics):
+    """{'topics': {topic: {'a', 'b', 'counts', 'kappa_any', 'kappa_sure'}}, 'states': {item: {topic: {'state',
+    'A', 'B'}}}} for two readers' labels of the same items ({item: {topic: (role or None, unsure)}})."""
+    if set(a) != set(b):
+        raise ValueError('the two readers did not read the same items')
+    topics = list(topics)
+    _check([a[i] for i in a] + [b[i] for i in b], topics, no_role=True)    # labels by code have no role
+    items = list(a)
+    out, states = {}, {}
+    for t in topics:
+        counts = dict.fromkeys(STATES, 0)
+        for i in items:
+            x, y = a[i].get(t), b[i].get(t)
+            if x or y:
+                st = state(x, y)
+                counts[st] += 1
+                states.setdefault(i, {})[t] = {'state': st, 'A': x and list(x), 'B': y and list(y)}
+        out[t] = {'a': sum(1 for i in items if t in a[i]), 'b': sum(1 for i in items if t in b[i]), 'counts': counts,
+                  'kappa_any': answers.kappa([(t in a[i], t in b[i]) for i in items]),
+                  'kappa_sure': answers.kappa([(t in a[i] and not a[i][t][1], t in b[i] and not b[i][t][1])
+                                               for i in items])}
+    return {'topics': out, 'states': states}
+
+
+# ---------- merging every segment ----------
+def _kept_state(e):
+    return 'kept unsure' if e['unsure'] else ('kept' if e['role'] else 'kept, role open')
+
+
+def merge_labels(segments, a, b, third, extra, rule_set, dates, carried=(), old=None):
+    """(labels, set_aside, stats) for every segment. a, b: {segment: {topic: (role, unsure)}} of the two main
+    readers; third: the same for the segments read a third time; extra: a list of such readings by readers of
+    another kind (used on the segments all of them read); dates: segment -> date of its page. Segments in
+    `carried` keep their labels in `old` (an earlier merge under the same rule version). stats counts, per topic,
+    what happened to its labels."""
+    topics = rules_mod.topic_ids(rule_set)
+    needs = {t['id']: t['needs'] for t in rule_set['topics'] if t.get('needs')}
+    carried = set(carried)
+    if carried and (old is None or old.get('rules_version') != rule_set['version']):
+        raise ValueError('carried labels must come from a merge under the same rule version')
+    segments = list(segments)
+    missing = [s for s in segments if s not in carried and (s not in a or s not in b)]
+    stray = [s for s in list(third) + [x for e in extra for x in e] if s not in segments]
+    if missing or stray:
+        raise ValueError('segments without both main reads: %d; reads of unknown segments: %d'
+                         % (len(missing), len(stray)))
+    final, aside = {}, {}
+    stats = {t: collections.Counter() for t in topics}
+    for s in segments:
+        if s in carried:
+            kept, gone = rules_mod.apply_dates(old['labels'].get(s, {}), dates[s], rule_set)
+            if gone:
+                raise ValueError('a carried label falls under a rule by date now: look at it before merging')
+            if s in old.get('set_aside', {}):
+                aside[s] = old['set_aside'][s]
+            for t in kept:
+                stats[t]['carried'] += 1
+        else:
+            kept, dropped = merge_segment([a[s], b[s]] + ([third[s]] if s in third else []), topics)
+            for t, why in dropped.items():
+                stats[t][why] += 1
+            if extra and all(s in e for e in extra):
+                kept, added = add_extra(kept, [e[s] for e in extra], topics, needs)
+                for t in added:
+                    stats[t]['added by extra readers'] += 1
+            before = kept
+            kept, gone = rules_mod.apply_dates(kept, dates[s], rule_set)
+            if gone:
+                aside[s] = {t: dict(before[t], why=why) for t, why in gone.items()}
+            for t in gone:
+                stats[t]['set aside by date'] += 1
+            for t, e in kept.items():
+                stats[t][_kept_state(e)] += 1
+        if kept:
+            final[s] = kept
+    return final, aside, stats
+
+
+# ---------- commands ----------
+def _labels_pass(path, partial=False):
+    import batches                      # imported here: the pure functions above need no files
+    doc, got = batches.load_pass(path, partial)
+    if doc['format']['kind'] != 'labels':
+        raise ValueError('a pass of labels is needed')
+    return doc, {i: {t: tuple(v) for t, v in labels.items()} for i, labels in got.items()}
+
+
+def _topics(spec, rules_path):
+    if 'codes' in spec:
+        return spec['codes']
+    if not rules_path:
+        raise ValueError('these passes are labelled by a rule set: give --rules')
+    rule_set = rules_mod.load(rules_path)
+    if rule_set['version'] != spec['rules_version']:
+        raise ValueError('the rule set has another version than the passes')
+    return rules_mod.topic_ids(rule_set)
+
+
+def _num(k):
+    return 'n/a' if k is None else '%.2f' % k
+
+
+def cmd_agree(args):
+    import batches
+    outs = [x for x in (args.out, args.items_out) if x]
+    if bool(args.items_out) != bool(args.select):
+        raise SystemExit('give --items-out and --select together')
+    for out in outs:
+        export_pages.refuse_unsafe_outputs([out])
+        entries.refuse_output_is_input(out, [batches.batches_path(args.a), batches.batches_path(args.b), args.rules])
+    try:
+        doc_a, a = _labels_pass(args.a, args.partial)
+        doc_b, b = _labels_pass(args.b, args.partial)
+        if doc_a['format'] != doc_b['format']:
+            raise ValueError('the two passes have other answer formats')
+        if not args.partial and set(a) != set(b):
+            raise ValueError('the two passes did not read the same items')
+        both = [i for i in a if i in b]
+        topics = _topics(doc_a['format'], args.rules)
+        if args.topic and args.topic not in topics:
+            raise ValueError('unknown topic %r' % args.topic)
+        got = agree({i: a[i] for i in both}, {i: b[i] for i in both}, topics)
+    except ValueError as e:
+        raise SystemExit('error: %s' % e)
+    print('items compared %d' % len(both))
+    print('topic  A  B  %s  kappa_any kappa_sure' % '  '.join(STATES))
+    for t in topics:
+        r = got['topics'][t]
+        print('%s  %d  %d  %s  %s %s' % (t, r['a'], r['b'], '  '.join(str(r['counts'][x]) for x in STATES),
+                                         _num(r['kappa_any']), _num(r['kappa_sure'])))
+    print('items with a label in either pass: %d' % len(got['states']))
+    if args.out:
+        batches.write_json(args.out, {'items': len(both), 'topics': got['topics'], 'states': got['states']})
+    if args.items_out:
+        wanted = ('one-only', 'one-unsure') if args.select == 'one-pass' else STATES[1:]
+        chosen = {i: st for i, ts in got['states'].items() for t, st in ts.items()
+                  if (not args.topic or t == args.topic) and st['state'] in wanted}
+        items = doc_a['items']
+        if args.whole_groups:
+            groups = {items[i]['group'] for i in chosen}
+            ids = [i for i in items if items[i]['group'] in groups]
+        else:
+            ids = [i for i in items if i in chosen]
+        out = []
+        for i in ids:
+            item = dict(items[i])
+            if args.topic and i in chosen:
+                st = chosen[i]
+                item['class'] = 'one-sure' if any(x and not x[1] for x in (st['A'], st['B'])) else 'unsure-only'
+            out.append(item)
+        if not out:
+            raise SystemExit('no item is selected: no items written')
+        heads = {g: h for g, h in doc_a.get('headings', {}).items() if g in {x['group'] for x in out}}
+        batches.write_json(args.items_out, {'items': out, 'headings': heads})
+        print('items for a further read: %d (to answer %d)' % (len(out), sum(1 for x in out if x['answer'])))
+
+
+def cmd_merge(args):
+    import batches
+    if bool(args.carried) != bool(args.old):
+        raise SystemExit('give --carried and --old together')
+    passes = [args.a, args.b] + ([args.c] if args.c else []) + list(args.extra or [])
+    export_pages.refuse_unsafe_outputs([args.out])
+    entries.refuse_output_is_input(args.out, [args.spans, args.rules, args.order, args.carried, args.old]
+                                   + [batches.batches_path(p) for p in passes])
+    try:
+        rule_set = rules_mod.load(args.rules)
+        spans = batches.read_spans(args.spans)
+        segments = [batches.seg_id(s, p) for s in spans for p in s['parts']]
+        loaded = []
+        for path in passes:
+            doc, got = _labels_pass(path)
+            if doc['format'].get('rules_version') != rule_set['version']:
+                raise ValueError('a pass was labelled under another rule version than --rules')
+            loaded.append(got)
+        a, b = loaded[0], loaded[1]
+        third = loaded[2] if args.c else {}
+        extra = loaded[3:] if args.c else loaded[2:]
+        rows = dict(entries.load_order(args.order)[0])
+        dates = {}
+        for s in segments:
+            page = s.rpartition('|')[2]
+            if page not in rows:
+                raise ValueError('a page of the spans is not in the page order')
+            dates[s] = rows[page]
+        carried, old = set(), None
+        if args.carried:
+            done = rules_mod.read_json(args.carried)
+            if done.get('rules_version') != rule_set['version']:
+                raise ValueError('the carried segments were read under another rule version')
+            carried, old = set(done.get('read', [])), rules_mod.read_json(args.old)
+            if carried - set(old.get('read', [])):
+                raise ValueError('a carried segment is not among the segments the old labels list as read')
+        final, aside, stats = merge_labels(segments, a, b, third, extra, rule_set, dates, carried, old)
+    except ValueError as e:
+        raise SystemExit('error: %s' % e)
+    batches.write_json(args.out, {'rules_version': rule_set['version'], 'segments': len(segments), 'read': segments,
+                                  'extra_readers': len(extra), 'carried': len(carried), 'labels': final,
+                                  'set_aside': aside})
+    cols = ('carried', 'kept', 'kept, role open', 'kept unsure', 'dropped', 'one of two, no third read',
+            'set aside by date', 'added by extra readers')
+    print('segments %d, carried %d, read a third time %d, extra readers %d' % (
+        len(segments), len(carried), len(third), len(extra)))
+    print('topic  ' + '  '.join(cols))
+    for t, st in stats.items():
+        print('%s  %s' % (t, '  '.join(str(st[c]) for c in cols)))
+    print('labels kept %d (unsure %d) on %d segments; set aside %d' % (
+        sum(len(v) for v in final.values()), sum(e['unsure'] for v in final.values() for e in v.values()),
+        len(final), sum(len(v) for v in aside.values())))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest='command', required=True)
+    ag = sub.add_parser('agree', help='how often two passes agree, per topic')
+    ag.add_argument('--a', required=True)
+    ag.add_argument('--b', required=True)
+    ag.add_argument('--rules', help='the rule set, for passes labelled by one')
+    ag.add_argument('--partial', action='store_true', help='compare the items both passes answered so far')
+    ag.add_argument('--out')
+    ag.add_argument('--items-out')
+    ag.add_argument('--select', choices=('one-pass', 'not-agreed'))
+    ag.add_argument('--topic')
+    ag.add_argument('--whole-groups', action='store_true')
+    ag.set_defaults(func=cmd_agree)
+    me = sub.add_parser('merge', help='the merged labels of every segment')
+    me.add_argument('--spans', required=True)
+    me.add_argument('--rules', required=True)
+    me.add_argument('--order', required=True)
+    me.add_argument('--a', required=True)
+    me.add_argument('--b', required=True)
+    me.add_argument('--c', help='the third read')
+    me.add_argument('--extra', action='append', help='a pass by a reader of another kind; repeatable')
+    me.add_argument('--carried', help='carried.json (changes.py carry)')
+    me.add_argument('--old', help='the earlier merged labels the carried segments keep')
+    me.add_argument('--out', required=True)
+    me.set_defaults(func=cmd_merge)
+    args = ap.parse_args(argv)
+    args.func(args)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

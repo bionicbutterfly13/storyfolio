@@ -7,7 +7,25 @@ A read of a page is its entry starts, a list [[line, kind], ...] with rising lin
 start has a written date) or 'n' (it has none). settle() turns the reads of each page into its starts. breaks() names
 the pages two readers both found not to follow on from the page before. update() puts the result for pages
 read again into the starts and breaks kept from before; its output is what entries.py spans reads.
+
+Prints numbers only; outputs must be outside any git work tree. The reads are passes of batches.py (format starts;
+the transition reads: format choice, a break answered G):
+
+  starts.py settle --a <pass> --b <pass> [--c <pass>] --out <data dir>/settled.json [--items-out <items.json>]
+      Settle every page two readers marked. Pages whose reads differ stay open; --items-out writes them as items
+      for a third reader. With --c (the third read of exactly the open pages) every page is settled.
+  starts.py update --settled <settled.json> --trans-a <pass> --trans-b <pass> --order <page-order.jsonl>
+          --pages <pages.jsonl> --starts-out <starts.json> --breaks-out <breaks.json>
+          [--old-starts <starts.json> --old-breaks <breaks.json>]
+      Starts and breaks of every ordered page: the settled pages take their new starts, and are a break when both
+      transition readers (who read exactly these pages) answered G; the others keep the old ones.
 """
+import argparse
+import sys
+
+import entries
+import export_pages
+import rules as rules_mod
 
 KINDS = ('d', 'n')
 BREAK = 'G'
@@ -127,3 +145,124 @@ def update(old_starts, old_breaks, new_starts, new_breaks, order):
     is_break = (set(old_breaks) - set(new_starts)) | set(new_breaks)
     return {'starts': {p: [list(m) for m in (new_starts[p] if p in new_starts else old_starts[p])] for p in order},
             'breaks': [p for p in order if p in is_break]}
+
+
+# ---------- commands ----------
+def _pass(path, kind):
+    import batches                      # imported here: batches imports answers, which imports this module
+    doc, got = batches.load_pass(path)
+    if doc['format']['kind'] != kind:
+        raise ValueError('a pass of %s answers is needed' % kind)
+    pages = {i: doc['items'][i]['page'] for i in got}
+    if any(i != p for i, p in pages.items()):
+        raise ValueError('every item of the pass must be a whole page, its id the page id')
+    return doc, got
+
+
+def cmd_settle(args):
+    import batches
+    inputs = [batches.batches_path(x) for x in (args.a, args.b, args.c) if x]
+    for out in filter(None, (args.out, args.items_out)):
+        export_pages.refuse_unsafe_outputs([out])
+        entries.refuse_output_is_input(out, inputs + [args.out if out != args.out else None])
+    try:
+        doc, a = _pass(args.a, 'starts')
+        b = _pass(args.b, 'starts')[1]
+        if set(a) != set(b):
+            raise ValueError('the two readers did not read the same pages')
+        pages = list(a)
+        got, open_pages = settle({p: [a[p], b[p]] for p in pages})
+        third = None
+        if args.c:
+            third = _pass(args.c, 'starts')[1]
+            if set(third) != set(open_pages):
+                raise ValueError('the third read must be of exactly the pages left open (%d)' % len(open_pages))
+            voted, _ = settle({p: [a[p], b[p], third[p]] for p in open_pages})
+            got.update(voted)
+    except ValueError as e:
+        raise SystemExit('error: %s' % e)
+    still = [] if third is not None else [p for p in pages if p in set(open_pages)]
+    batches.write_json(args.out, {'starts': {p: got[p] for p in pages if p in got}, 'open': still})
+    print('pages %d, same lines %d, differ %d' % (len(pages), len(pages) - len(open_pages), len(open_pages)))
+    print('starts marked: A %d, B %d' % (sum(len(a[p]) for p in pages), sum(len(b[p]) for p in pages)))
+    if third is not None:
+        print('third read: pages %d, starts unlike reader A on %d'
+              % (len(open_pages), sum(1 for p in open_pages if [m[0] for m in got[p]] != [m[0] for m in a[p]])))
+    if args.items_out:
+        if not still:
+            raise SystemExit('no page is left open: no items written')
+        batches.write_json(args.items_out, {'items': [{'id': p, 'page': p} for p in still]})
+        print('items for a third reader: %d' % len(still))
+
+
+def cmd_update(args):
+    import batches
+    if bool(args.old_starts) != bool(args.old_breaks):
+        raise SystemExit('give --old-starts and --old-breaks together')
+    inputs = [args.settled, args.order, args.pages, args.old_starts, args.old_breaks,
+              batches.batches_path(args.trans_a), batches.batches_path(args.trans_b)]
+    if args.starts_out == args.breaks_out:
+        raise SystemExit('the starts and the breaks go to two files')
+    for out in (args.starts_out, args.breaks_out):
+        export_pages.refuse_unsafe_outputs([out])
+        entries.refuse_output_is_input(out, inputs)
+    try:
+        settled = rules_mod.read_json(args.settled)
+        if settled.get('open'):
+            raise ValueError('%d pages are still open: settle them with a third read first' % len(settled['open']))
+        new = settled.get('starts')
+        if not isinstance(new, dict):
+            raise ValueError('the settled file holds the starts under "starts"')
+        ta = {p: v['answer'] for p, v in _pass(args.trans_a, 'choice')[1].items()}
+        tb = {p: v['answer'] for p, v in _pass(args.trans_b, 'choice')[1].items()}
+        if set(ta) != set(new) or set(tb) != set(new):
+            raise ValueError('the transition readers did not read exactly the settled pages')
+        order = batches.load_order_ids(args.order)[0]
+        new_breaks = breaks(ta, tb, order)
+        old_starts = {p: [list(m) for m in v] for p, v in entries.load_starts(args.old_starts).items()} \
+            if args.old_starts else {}
+        old_breaks = sorted(entries.load_breaks(args.old_breaks)) if args.old_breaks else []
+        got = update(old_starts, old_breaks, new, new_breaks, order)
+        lines = entries.load_page_lines(args.pages)
+        if any(p not in lines for p in order):
+            raise ValueError('an ordered page is not in the pages file')
+        if any(not 1 <= m[0] <= lines[p] for p in order for m in got['starts'][p]):
+            raise ValueError('a start lies outside its page (the pages are not those the marks were made on)')
+    except ValueError as e:
+        raise SystemExit('error: %s' % e)
+    batches.write_json(args.starts_out, {'starts': got['starts']})
+    batches.write_json(args.breaks_out, {'breaks': got['breaks']})
+    marks = [m for p in order for m in got['starts'][p]]
+    print('pages %d (read again %d), starts %d (dated %d, undated %d), breaks %d (new %d)' % (
+        len(order), len(new), len(marks), sum(m[1] == 'd' for m in marks), sum(m[1] == 'n' for m in marks),
+        len(got['breaks']), len(new_breaks)))
+    print('transition readers: same answer on %d of %d pages' % (sum(1 for p in new if ta[p] == tb[p]), len(new)))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest='command', required=True)
+    se = sub.add_parser('settle', help='settle the starts of two (or three) readers')
+    se.add_argument('--a', required=True)
+    se.add_argument('--b', required=True)
+    se.add_argument('--c', help='the third read of the pages left open')
+    se.add_argument('--out', required=True)
+    se.add_argument('--items-out', help='items file of the pages left open, for a third reader')
+    se.set_defaults(func=cmd_settle)
+    up = sub.add_parser('update', help='starts and breaks of every page after a batch read again')
+    up.add_argument('--settled', required=True)
+    up.add_argument('--trans-a', required=True)
+    up.add_argument('--trans-b', required=True)
+    up.add_argument('--order', required=True)
+    up.add_argument('--pages', required=True)
+    up.add_argument('--old-starts')
+    up.add_argument('--old-breaks')
+    up.add_argument('--starts-out', required=True)
+    up.add_argument('--breaks-out', required=True)
+    up.set_defaults(func=cmd_update)
+    args = ap.parse_args(argv)
+    args.func(args)
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

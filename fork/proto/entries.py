@@ -13,6 +13,12 @@ Standard library only. Prints numbers only; outputs must be outside any git work
           --starts <data dir>/starts.json --out <data dir>/spans.json [--breaks <data dir>/breaks.json]
       Entries as spans of lines. --starts gives, per page, the lines on which an entry starts; a span runs
       from a start to the line before the next start, across page breaks.
+  entries.py transitions --entries <data dir>/entries.json --pass <pass> --expect inside=C,boundary=S
+          [--partial] [--out <data dir>/differ.json]
+      Check the grouping against readers: a pass of batches.py (format choice) answered, per page, how it
+      follows the page before. Each step from one page to the next is inside an entry or at a boundary;
+      --expect gives the answer each should get. Counts answers by kind and writes the pages that differ
+      ({"ids", "disagreements", "flagged"}).
 """
 import argparse
 import datetime
@@ -308,7 +314,66 @@ def refuse_output_is_input(out, inputs):
             raise SystemExit('refusing to write %s: it is also an input' % out)
 
 
+# ---------- checking the grouping ----------
+GROUPINGS = ('inside', 'boundary')
+
+
+def transitions(entry_list, got, expect):
+    """(table, disagreements, flagged) for the answers `got` ({page: {'answer', 'flags'}}) about how a page
+    follows the page before it, against the grouping `entry_list` ([{'id', 'pages'}] in order). The step to a
+    page is 'inside' when it shares an entry with the page before, else 'boundary'; `expect` maps both to the
+    answer they should get. The first page has no step. flagged lists the pages answered with any flag."""
+    if set(expect) != set(GROUPINGS):
+        raise ValueError('expect gives the answer for inside and for boundary')
+    order = [p for e in entry_list for p in e['pages']]
+    entry_of = {p: e['id'] for e in entry_list for p in e['pages']}
+    if len(entry_of) != len(order):
+        raise ValueError('a page is in two entries')
+    unknown = [p for p in got if p not in entry_of]
+    if unknown:
+        raise ValueError('%d answered pages are not in the entries' % len(unknown))
+    table, differ = {}, []
+    for before, page in zip(order, order[1:]):
+        if page not in got:
+            continue
+        kind = 'inside' if entry_of[before] == entry_of[page] else 'boundary'
+        answer = got[page]['answer']
+        table.setdefault(kind, {})
+        table[kind][answer] = table[kind].get(answer, 0) + 1
+        if answer != expect[kind]:
+            differ.append({'page': page, 'before': before, 'grouping': kind, 'answer': answer})
+    return table, differ, [p for p in order if p in got and got[p].get('flags')]
+
+
 # ---------- commands ----------
+def cmd_transitions(args):
+    import batches                      # imported here: batches and rules import this module
+    import rules
+    if args.out:
+        export_pages.refuse_unsafe_outputs([args.out])
+        refuse_output_is_input(args.out, [args.entries, batches.batches_path(args.pass_dir)])
+    try:
+        expect = dict(x.split('=', 1) for x in args.expect.split(','))
+        doc, got = batches.load_pass(args.pass_dir, args.partial)
+        if doc['format']['kind'] != 'choice':
+            raise ValueError('a pass of choice answers is needed')
+        entry_list = rules.read_json(args.entries).get('entries')
+        if not isinstance(entry_list, list):
+            raise ValueError('the entries file holds a list under "entries"')
+        table, differ, flagged = transitions(entry_list, got, expect)
+    except ValueError as e:
+        raise SystemExit('error: %s' % e)
+    codes = sorted({c for row in table.values() for c in row})
+    print('answered %d; grouping  %s' % (len(got), '  '.join(codes)))
+    for kind in GROUPINGS:
+        row = table.get(kind, {})
+        print('%s  %s  (total %d)' % (kind, '  '.join(str(row.get(c, 0)) for c in codes), sum(row.values())))
+    print('flagged %d, differ %d' % (len(flagged), len(differ)))
+    if args.out:
+        batches.write_json(args.out, {'ids': [d['page'] for d in differ], 'disagreements': differ,
+                                      'flagged': flagged})
+
+
 def cmd_export(args):
     export_pages.refuse_unsafe_outputs([args.out])
     try:
@@ -410,6 +475,13 @@ def main(argv=None):
     sp.add_argument('--breaks', help='JSON: {"breaks": [page id, ...]}, pages that do not follow the page before')
     sp.add_argument('--out', required=True, help='JSON output path (outside any git work tree)')
     sp.set_defaults(func=cmd_spans)
+    tr = sub.add_parser('transitions', help='check the grouping against how readers say pages follow on')
+    tr.add_argument('--entries', required=True, help='entries.json from group')
+    tr.add_argument('--pass', dest='pass_dir', required=True, help='a pass of batches.py, format choice')
+    tr.add_argument('--expect', required=True, help='the answer each step should get: inside=C,boundary=S')
+    tr.add_argument('--partial', action='store_true')
+    tr.add_argument('--out', help='JSON: the pages whose answer differs from the grouping')
+    tr.set_defaults(func=cmd_transitions)
     args = ap.parse_args(argv)
     args.func(args)
 

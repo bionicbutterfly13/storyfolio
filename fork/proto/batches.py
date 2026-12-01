@@ -486,7 +486,7 @@ def cmd_page_items(args):
                                                            len({i.get('group', i['id']) for i in items})))
 
 
-def _read_spans(path):
+def read_spans(path):
     doc = rules_mod.read_json(path)
     if not isinstance(doc.get('spans'), list):
         raise ValueError('a spans file holds a list under "spans"')
@@ -497,7 +497,7 @@ def cmd_span_items(args):
     export_pages.refuse_unsafe_outputs([args.out])
     entries.refuse_output_is_input(args.out, [args.spans, args.skip, args.only, args.rules])
     try:
-        spans = _read_spans(args.spans)
+        spans = read_spans(args.spans)
         skip = set()
         if args.skip:
             if not args.rules:
@@ -522,7 +522,7 @@ def cmd_topic_items(args):
     export_pages.refuse_unsafe_outputs([args.out])
     entries.refuse_output_is_input(args.out, [args.spans, args.pages, args.labels])
     try:
-        spans = _read_spans(args.spans)
+        spans = read_spans(args.spans)
         texts = load_texts(args.pages)[0]
         labels = rules_mod.read_json(args.labels).get('labels')
         if not isinstance(labels, dict):

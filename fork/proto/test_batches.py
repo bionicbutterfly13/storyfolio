@@ -33,6 +33,21 @@ def load(path):
         return json.load(f)
 
 
+def make_pass(folder, items, spec, given, prefix='A'):
+    """A pass of one batch with one part holding `items`, answered with `given` ({item id: value})."""
+    full = [dict({'group': i['id'], 'answer': True}, **i) for i in items]
+    doc = {'version': 1, 'prefix': prefix, 'format': spec,
+           'show': {'before_chars': 0, 'before_page': False, 'after_chars': 0, 'line_numbers': False},
+           'pages_sha256': None, 'order_sha256': None, 'items_sha256': None,
+           'items': {i['id']: i for i in full}, 'headings': {}, 'batches': {prefix + '01': [[i['id'] for i in full]]}}
+    os.makedirs(os.path.join(folder, 'answers'), exist_ok=True)
+    write(os.path.join(folder, 'batches.json'), doc)
+    if given is not None:
+        write(os.path.join(folder, 'answers', prefix + '01-01.json'),
+              {'batch': prefix + '01', 'part': 1, 'answers': given})
+    return folder
+
+
 def run(argv, stdin=None):
     out = io.StringIO()
     with redirect_stdout(out), mock.patch('sys.stdin', io.StringIO(stdin or '')):
