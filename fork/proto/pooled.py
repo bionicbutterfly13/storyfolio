@@ -158,8 +158,7 @@ def cmd_items(args):
         items += [{'id': '%s|%s' % (q, p), 'page': p, 'group': q} for p in pages]
         text = by_id[q].get('original', '')
         typed = by_id[q].get('simplified')
-        headings[q] = 'QUESTION, as written: %s%s' % (
-            text, ' / as typed into the search: %s' % typed if typed and typed != text else '')
+        headings[q] = 'query %s: %s%s' % (q, text, ' (search wording: %s)' % typed if typed and typed != text else '')
     _write(args.out, {'items': items, 'headings': headings}, [args.pool, args.queries])
     print('items %d, queries %d' % (len(items), len(got)))
 

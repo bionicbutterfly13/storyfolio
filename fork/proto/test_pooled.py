@@ -94,8 +94,8 @@ class Commands(unittest.TestCase):
         got = load(self.path('items.json'))
         self.assertEqual(got['items'][0], {'id': 'e1|a', 'page': 'a', 'group': 'e1'})
         self.assertIn('first bake bread', got['headings']['e1'])
-        self.assertIn('as typed into the search: bake bread', got['headings']['e1'])
-        self.assertNotIn('typed', got['headings']['e2'])
+        self.assertIn('(search wording: bake bread)', got['headings']['e1'])
+        self.assertNotIn('search wording', got['headings']['e2'])
         with self.assertRaises(SystemExit):
             self.run_cmd(['pool', '--queries', self.queries, '--kinds', ','.join(KINDS), '--depth', '2',
                           '--out', r1, r1, r2])

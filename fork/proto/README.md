@@ -407,7 +407,7 @@ same rule version); `span-items --skip` leaves them out and `labels.py merge --c
 
 Borderline types. To learn what the readers disagree about, `labels.py agree --select not-agreed --topic <id>`
 writes the disputed items of one topic, each with the class `one-sure` or `unsure-only`; a pass over them (format
-`choice --with-types`, fixed answers such as plainly met, plainly not met, rare) lets the reader sort each item
+`choice --with-types`, with a few fixed answers) lets the reader sort each item
 into a type of borderline case, which the reader adds with `borderline.py add` when the first item of its kind
 comes up (letters a, b, ...; a description is neutral: lower-case letters and , ; ( ) / ' - only, 15 to 160
 characters, no word of a name in `--names`, at most `--max-types`). `batches.py tally` counts the answers by class;

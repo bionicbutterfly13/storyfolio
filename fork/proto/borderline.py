@@ -2,9 +2,8 @@
 """Types of borderline case for one topic, which readers sort disputed items into.
 
 Standard library only. When two readers disagree on a topic, a further pass (batches.py, format choice with
---with-types) asks a reader to sort each disputed item: the fixed answers of the pass (for example: the rule is
-plainly met, plainly not met, borderline but too rare for a type of its own) or a type of borderline case. The
-reader adds a type when the first item of a new kind comes up; the types become the rows to rule on.
+--with-types) asks a reader to sort each disputed item into one of the fixed answers of the pass or a type of borderline case. The reader adds a type when the first item of a new kind comes up; the types
+become the rows to rule on.
 
 A types file is {"types": {letter: description}}, letters a, b, c, ... in the order the types were added. A
 description is general and neutral, so it can be shown and reported: lower-case letters, spaces and , ; ( ) / ' -
