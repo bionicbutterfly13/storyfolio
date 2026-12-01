@@ -220,6 +220,14 @@ also when it appears while the build runs. Neither command prints rule text:
     python3 rules.py check --rules <data dir>/topic-rules.json \
         [--rulings <data dir>/rulings.json --topics <data dir>/topics.json]
 
+Merging readers. `labels.py` holds the rules that turn several readers' labels for one segment
+(`{topic: (role, unsure)}` each) into the label that is kept. `merge_segment` takes two or three main readers: a
+label is kept when at least two give it; its role is the one two of them chose (`None`, with all roles listed,
+when no role has two votes); it is unsure when at least half of its votes are; a label only one reader gave is
+dropped. `add_extra` takes readers of another kind (another model): they never settle or change a label; a
+label that every one of at least two extra readers gives, and the kept set lacks, is added as unsure and marked
+`"source": "extra"`, so it goes to review. The module reads and writes no files.
+
 Answer key and find-all scores. `answer_key.py` turns judged topic labels into a queries file that
 `run_offline.py`, `compare_runs.py` and `summarize_runs.py` read. A query's id is the topic id of its labels.
 Per query and page of `--pool` (the pages the runs rank): `relevant` when any part of the page has a sure label
