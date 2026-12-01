@@ -110,6 +110,34 @@ describe(AllTextSearchService.name, { timeout: 120_000 }, () => {
     expect(ids(await sut.search(auth, dto('marmalade')))).toEqual([asset.id]);
   });
 
+  // fork: transcribed pages - a page with transcribed text is matched by that text, not by its machine reading
+  it('ignores the OCR text of a page that has transcribed text', async () => {
+    const { sut, ctx, auth, newAsset } = await fixture();
+    const transcribed = await newAsset();
+    await ctx.newExif({ assetId: transcribed.id, description: 'walked to the harbour and back' });
+    await ctx.database
+      .insertInto('ocr_search')
+      .values({ assetId: transcribed.id, text: 'walked to the marmalade and back' })
+      .execute();
+    const untranscribed = await newAsset();
+    await ctx.database.insertInto('ocr_search').values({ assetId: untranscribed.id, text: 'marmalade jar' }).execute();
+
+    expect(ids(await sut.search(auth, dto('marmalade')))).toEqual([untranscribed.id]);
+    expect(ids(await sut.search(auth, dto('harbour')))).toEqual([transcribed.id]);
+  });
+
+  it('still reads the OCR text of a page whose description is empty or holds no words', async () => {
+    const { sut, ctx, auth, newAsset } = await fixture();
+    const empty = await newAsset();
+    await ctx.newExif({ assetId: empty.id, description: '' });
+    await ctx.database.insertInto('ocr_search').values({ assetId: empty.id, text: 'marmalade jar' }).execute();
+    const blank = await newAsset();
+    await ctx.newExif({ assetId: blank.id, description: ' '.repeat(3) });
+    await ctx.database.insertInto('ocr_search').values({ assetId: blank.id, text: 'marmalade shelf' }).execute();
+
+    expect(ids(await sut.search(auth, dto('marmalade'))).toSorted()).toEqual([empty.id, blank.id].toSorted());
+  });
+
   it('finds a word only in the file name', async () => {
     const { sut, auth, newAsset } = await fixture();
     const asset = await newAsset({ originalFileName: 'journal_zephyrine_04.jpg' });
@@ -581,11 +609,20 @@ describe(AllTextSearchService.name, { timeout: 120_000 }, () => {
         plain.id,
       ]);
 
+      // fork: transcribed pages - in an album search too, a transcribed page is not matched by its machine reading
+      const misread = await newAsset();
+      await ctx.newExif({ assetId: misread.id, description: 'a wombat on the stairs' });
+      await ctx.database
+        .insertInto('ocr_search')
+        .values({ assetId: misread.id, text: 'a quokka on the stairs' })
+        .execute();
+      await ctx.newAlbumAsset({ albumId: album.id, assetId: misread.id });
+
       expect(ids(await sut.search(auth, albumDto('quokka', album.id))).toSorted()).toEqual(
         [described.id, ocr.id].toSorted(),
       );
       // without pageTextOnly the album name alone would match every asset in it
-      expect(ids(await sut.search(auth, albumDto('quokka', album.id, { pageTextOnly: undefined })))).toHaveLength(5);
+      expect(ids(await sut.search(auth, albumDto('quokka', album.id, { pageTextOnly: undefined })))).toHaveLength(6);
     });
 
     it('keeps the whole-word rule (rex is not X-rex)', async () => {

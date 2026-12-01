@@ -239,6 +239,20 @@ describe('allTextTermPredicate SQL', () => {
     expect(parameters).toContain('%turned%on%');
   });
 
+  // fork: transcribed pages - the machine reading (OCR) of a page is a guess; once a page has transcribed text,
+  // only that text is matched
+  it.each([false, true])(
+    'reads the OCR text only where the page has no transcribed text (pageTextOnly %s)',
+    (pageTextOnly) => {
+      const { sql } = compile('rex', pageTextOnly);
+      expect(sql).toContain('from "description_search_text" as "all_text_transcribed"');
+      expect(sql).toContain('btrim("all_text_transcribed"."text") <> ');
+      expect(sql).toMatch(
+        /exists \(select [^()]* from "ocr_search" as "all_text_ocr" .*\) and not exists \(select [^()]* from "description_search_text" as "all_text_transcribed"/,
+      );
+    },
+  );
+
   it('keeps the other fields in normal mode only', () => {
     const normal = compile('rex', false).sql;
     expect(normal).toContain('f_search_text("all_text_exif"."city")');
