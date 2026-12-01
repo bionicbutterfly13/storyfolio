@@ -5,6 +5,7 @@ import { fireEvent, render, type RenderResult } from '@testing-library/svelte';
 import { flushSync, type Component } from 'svelte';
 import { init, register, waitLocale } from 'svelte-i18n';
 import { browseOrderManager } from '$lib/managers/browse-order-manager.svelte';
+import { resultsViewManager } from '$lib/managers/results-view-manager.svelte';
 import { TreeNode } from '$lib/utils/tree-utils';
 import { personFactory } from '@test-data/factories/person-factory';
 import ArchivePage from '../../../routes/(user)/archive/[[photos=photos]]/[[assetId=id]]/+page.svelte';
@@ -88,6 +89,8 @@ beforeAll(async () => {
 beforeEach(() => {
   localStorage.clear();
   browseOrderManager.reload();
+  // The tags page defaults to the dated results view; these tests cover the grid timeline it hands the order to.
+  resultsViewManager.view = 'grid';
 });
 
 describe.each(pages)('%s page', (_, mount, todaysOptions) => {
