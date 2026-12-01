@@ -428,6 +428,8 @@ describe(SearchService.name, () => {
       await expect(sut.searchDescriptionPassages(authStub.user1, { query, assetIds: [first] })).rejects.toThrow(
         'Text embedding returned a vector of length 3, but the model dimension is 2',
       );
+      // the query vector of the first call was reused from the cache, so it is the cached one that met the new vectors
+      expect(mocks.textEmbedding.embed).toHaveBeenCalledTimes(1);
     });
   });
 
