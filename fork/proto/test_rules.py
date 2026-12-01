@@ -251,6 +251,12 @@ class Labels(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 rules.parse_label(bad, self.roles)
 
+    def test_parse_label_never_repeats_the_rejected_text(self):
+        for bad in ('pasted-secret', 't01.pasted-secret', 'pasted-secret.plain?'):
+            with self.assertRaises(ValueError) as cm:
+                rules.parse_label(bad, self.roles)
+            self.assertNotIn('secret', str(cm.exception))
+
 
 class ApplyDates(unittest.TestCase):
     def setUp(self):

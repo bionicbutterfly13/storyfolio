@@ -46,6 +46,12 @@ class ParseLines(unittest.TestCase):
         for part in ('segment 1', 'segment 2', 'unreadable', 'outside 1..3', 'missing'):
             self.assertIn(part, text)
 
+    def test_an_unknown_relation_is_not_repeated(self):
+        with self.assertRaises(ValueError) as c:
+            mentions.parse_lines('1: pasted-secret | A | - | home | - | -', 1)
+        self.assertIn('segment 1: unknown relation', str(c.exception))
+        self.assertNotIn('secret', str(c.exception))
+
     def test_every_problem_of_one_line_is_reported(self):
         with self.assertRaises(ValueError) as c:
             mentions.parse_lines('1: owns | A | - | village | %s | -' % ('x' * 201), 1)

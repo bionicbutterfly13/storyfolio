@@ -47,7 +47,7 @@ def _mention(n, body, errors):
     relation = relation[:-1] if unsure else relation
     before = len(errors)                           # every problem of the line is reported, not only the first
     if relation not in RELATIONS:
-        errors.append('segment %d: unknown relation %r (use one of: %s)' % (n, relation, ' '.join(RELATIONS)))
+        errors.append('segment %d: unknown relation (use one of: %s)' % (n, ' '.join(RELATIONS)))
     if any(len(f) > MAX_FIELD for f in fields):
         errors.append('segment %d: a field is longer than %d characters' % (n, MAX_FIELD))
     if place == 'unnamed':

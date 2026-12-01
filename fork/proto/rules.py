@@ -177,16 +177,17 @@ def counts(rules):
 
 # ---------- labels ----------
 def parse_label(token, rules_roles):
-    """'t01.planned?' -> ('t01', 'planned', True). Raises ValueError with a message a judge can act on."""
+    """'t01.planned?' -> ('t01', 'planned', True). Raises ValueError with a message a judge can act on; it names
+    the known topic and its roles, never the rejected text, which may be private."""
     unsure = token.endswith('?')
     body = token[:-1] if unsure else token
     topic, dot, role = body.partition('.')
     if topic not in rules_roles:
-        raise ValueError('unknown topic in %r' % token)
+        raise ValueError('unknown topic (topics: %s)' % ' '.join(rules_roles))
     if not dot:
-        raise ValueError('%r has no role: write %s.plain or another role of that topic' % (token, topic))
+        raise ValueError('a %s label has no role: write %s.plain or another role of that topic' % (topic, topic))
     if role not in rules_roles[topic]:
-        raise ValueError('unknown role in %r (roles of %s: %s)' % (token, topic, ' '.join(rules_roles[topic])))
+        raise ValueError('unknown role of %s (its roles: %s)' % (topic, ' '.join(rules_roles[topic])))
     return topic, role, unsure
 
 

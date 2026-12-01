@@ -89,6 +89,13 @@ class Labels(unittest.TestCase):
         self.assertIn('unknown role', str(cm.exception))
         self.assertIn('t02L needs t02', str(cm.exception))
 
+    def test_a_rejected_label_is_not_repeated(self):
+        spec = {'kind': 'labels', 'rules_version': 'v1'}
+        with self.assertRaises(ValueError) as cm:
+            answers.parse('1: pasted-secret\n2: t01.secret-role', spec, 2, rule_set=rule_set())
+        self.assertIn('1: unknown topic', str(cm.exception))
+        self.assertNotIn('secret', str(cm.exception))
+
     def test_rules_of_another_version_or_none_are_refused(self):
         spec = {'kind': 'labels', 'rules_version': 'v2'}
         with self.assertRaises(ValueError):
