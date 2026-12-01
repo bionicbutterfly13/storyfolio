@@ -24,7 +24,6 @@ import argparse
 import sys
 
 import entries
-import export_pages
 import rules as rules_mod
 
 KINDS = ('d', 'n')
@@ -161,28 +160,31 @@ def _pass(path, kind):
 
 def cmd_settle(args):
     import batches
-    inputs = [batches.batches_path(x) for x in (args.a, args.b, args.c) if x]
-    for out in filter(None, (args.out, args.items_out)):
-        export_pages.refuse_unsafe_outputs([out])
-        entries.refuse_output_is_input(out, inputs + [args.out if out != args.out else None])
+    passes = [x for x in (args.a, args.b, args.c) if x]
+    batches.distinct_passes(passes)
+    batches.guard_outputs([args.out, args.items_out], passes=passes)
     try:
         doc, a = _pass(args.a, 'starts')
-        b = _pass(args.b, 'starts')[1]
+        doc_b, b = _pass(args.b, 'starts')
+        docs = [doc, doc_b]
         if set(a) != set(b):
             raise ValueError('the two readers did not read the same pages')
         pages = list(a)
         got, open_pages = settle({p: [a[p], b[p]] for p in pages})
         third = None
         if args.c:
-            third = _pass(args.c, 'starts')[1]
+            doc_c, third = _pass(args.c, 'starts')
+            docs.append(doc_c)
             if set(third) != set(open_pages):
                 raise ValueError('the third read must be of exactly the pages left open (%d)' % len(open_pages))
             voted, _ = settle({p: [a[p], b[p], third[p]] for p in open_pages})
             got.update(voted)
+        sha = batches.same_pages(docs)          # the readers marked lines of one and the same text
     except ValueError as e:
         raise SystemExit('error: %s' % e)
     still = [] if third is not None else [p for p in pages if p in set(open_pages)]
-    batches.write_json(args.out, {'starts': {p: got[p] for p in pages if p in got}, 'open': still})
+    batches.write_json(args.out, {'starts': {p: got[p] for p in pages if p in got}, 'open': still,
+                                  'pages_sha256': sha})
     print('pages %d, same lines %d, differ %d' % (len(pages), len(pages) - len(open_pages), len(open_pages)))
     print('starts marked: A %d, B %d' % (sum(len(a[p]) for p in pages), sum(len(b[p]) for p in pages)))
     if third is not None:
@@ -199,13 +201,10 @@ def cmd_update(args):
     import batches
     if bool(args.old_starts) != bool(args.old_breaks):
         raise SystemExit('give --old-starts and --old-breaks together')
-    inputs = [args.settled, args.order, args.pages, args.old_starts, args.old_breaks,
-              batches.batches_path(args.trans_a), batches.batches_path(args.trans_b)]
-    if args.starts_out == args.breaks_out:
-        raise SystemExit('the starts and the breaks go to two files')
-    for out in (args.starts_out, args.breaks_out):
-        export_pages.refuse_unsafe_outputs([out])
-        entries.refuse_output_is_input(out, inputs)
+    batches.distinct_passes([args.trans_a, args.trans_b])
+    batches.guard_outputs([args.starts_out, args.breaks_out],
+                          [args.settled, args.order, args.pages, args.old_starts, args.old_breaks],
+                          passes=[args.trans_a, args.trans_b])
     try:
         settled = rules_mod.read_json(args.settled)
         if settled.get('open'):
@@ -213,8 +212,12 @@ def cmd_update(args):
         new = settled.get('starts')
         if not isinstance(new, dict):
             raise ValueError('the settled file holds the starts under "starts"')
-        ta = {p: v['answer'] for p, v in _pass(args.trans_a, 'choice')[1].items()}
-        tb = {p: v['answer'] for p, v in _pass(args.trans_b, 'choice')[1].items()}
+        doc_ta, ta = _pass(args.trans_a, 'choice')
+        doc_tb, tb = _pass(args.trans_b, 'choice')
+        ta, tb = ({p: v['answer'] for p, v in x.items()} for x in (ta, tb))
+        sha = batches.sha256_file(args.pages)
+        if settled.get('pages_sha256') != sha or batches.same_pages([doc_ta, doc_tb]) != sha:
+            raise ValueError('the starts were settled, or the transitions read, on other pages than --pages')
         if set(ta) != set(new) or set(tb) != set(new):
             raise ValueError('the transition readers did not read exactly the settled pages')
         order = batches.load_order_ids(args.order)[0]
@@ -223,11 +226,14 @@ def cmd_update(args):
             if args.old_starts else {}
         old_breaks = sorted(entries.load_breaks(args.old_breaks)) if args.old_breaks else []
         got = update(old_starts, old_breaks, new, new_breaks, order)
-        lines = entries.load_page_lines(args.pages)
-        if any(p not in lines for p in order):
+        texts = batches.load_texts(args.pages)[0]
+        if any(p not in texts for p in order):
             raise ValueError('an ordered page is not in the pages file')
-        if any(not 1 <= m[0] <= lines[p] for p in order for m in got['starts'][p]):
+        lines = {p: entries.page_lines(texts[p]) for p in order}
+        if any(not 1 <= m[0] <= len(lines[p]) for p in order for m in got['starts'][p]):
             raise ValueError('a start lies outside its page (the pages are not those the marks were made on)')
+        if any(not lines[p][m[0] - 1].strip() for p in new if p in lines for m in new[p]):
+            raise ValueError('a settled start is on a blank line of its page')
     except ValueError as e:
         raise SystemExit('error: %s' % e)
     batches.write_json(args.starts_out, {'starts': got['starts']})

@@ -242,6 +242,56 @@ class Commands(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.run_cmd(['agree', '--a', self.path('A'), '--b', self.path('A'), '--select', 'one-pass'])
 
+    def merge_fixture(self, items=None):
+        rules = write(self.path('rules.json'), rule_set())
+        spans = write(self.path('spans.json'), {'spans': [
+            {'id': 'x:1', 'kind': 'd', 'parts': [{'page': 'p1', 'from': 1, 'to': 1}, {'page': 'p2', 'from': 1, 'to': 1}]}]})
+        order = self.path('order.jsonl')
+        with open(order, 'w') as f:
+            f.write(json.dumps({'id': 'p1', 'ts': '1998-05-01T10:00:00.000'}) + '\n')
+            f.write(json.dumps({'id': 'p2', 'ts': '2001-01-01T10:00:00.000'}) + '\n')
+        spec = {'kind': 'labels', 'rules_version': 'v1'}
+        items = items or [{'id': 'x:1|p1', 'page': 'p1', 'from': 1, 'to': 1}, {'id': 'x:1|p2', 'page': 'p2', 'from': 1, 'to': 1}]
+        given = {'x:1|p1': {}, 'x:1|p2': {'t01': ['planned', False]}}
+        for name in ('A', 'B', 'X'):
+            make_pass(self.path(name), items, spec, given if name != 'X' else {'x:1|p1': {'t02': ['plain', False]},
+                                                                              'x:1|p2': {}})
+        return ['merge', '--spans', spans, '--rules', rules, '--order', order, '--a', self.path('A'),
+                '--b', self.path('B'), '--out', self.path('final.json')]
+
+    def test_merge_refuses_reads_of_other_lines_than_the_spans(self):
+        argv = self.merge_fixture([{'id': 'x:1|p1', 'page': 'p1', 'from': 1, 'to': 3},
+                                   {'id': 'x:1|p2', 'page': 'p2', 'from': 1, 'to': 1}])
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(argv)
+        self.assertIn('lines', str(cm.exception))
+
+    def test_merge_refuses_one_pass_counted_as_two_readers(self):
+        argv = self.merge_fixture()
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(argv + ['--extra', self.path('X'), '--extra', os.path.join(self.path('X'), '')])
+        self.assertIn('twice', str(cm.exception))
+        with self.assertRaises(SystemExit):
+            self.run_cmd(argv[:-4] + ['--b', self.path('A'), '--out', self.path('final.json')])
+
+    def test_merge_refuses_passes_of_other_pages_and_outputs_inside_a_pass(self):
+        argv = self.merge_fixture()
+        with self.assertRaises(SystemExit):
+            self.run_cmd(argv[:-1] + [os.path.join(self.path('A'), 'answers', 'A01-01.json')])
+        doc = load(os.path.join(self.path('B'), 'batches.json'))
+        write(os.path.join(self.path('B'), 'batches.json'), dict(doc, pages_sha256='another export'))
+        with self.assertRaises(SystemExit):
+            self.run_cmd(argv)
+
+    def test_agree_refuses_its_two_outputs_as_one_file(self):
+        self.merge_fixture()
+        out = self.path('agree.json')
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(['agree', '--a', self.path('A'), '--b', self.path('B'), '--rules', self.path('rules.json'),
+                          '--out', out, '--items-out', os.path.join(self.tmp.name, '.', 'agree.json'),
+                          '--select', 'one-pass'])
+        self.assertIn('same file', str(cm.exception))
+
     def test_merge_command(self):
         rules = write(self.path('rules.json'), rule_set())
         spans = write(self.path('spans.json'), {'spans': [
@@ -251,7 +301,7 @@ class Commands(unittest.TestCase):
             f.write(json.dumps({'id': 'p1', 'ts': '1998-05-01T10:00:00.000'}) + '\n')
             f.write(json.dumps({'id': 'p2', 'ts': '2001-01-01T10:00:00.000'}) + '\n')
         spec = {'kind': 'labels', 'rules_version': 'v1'}
-        items = [{'id': 'x:1|p1', 'page': 'p1'}, {'id': 'x:1|p2', 'page': 'p2'}]
+        items = [{'id': 'x:1|p1', 'page': 'p1', 'from': 1, 'to': 1}, {'id': 'x:1|p2', 'page': 'p2', 'from': 1, 'to': 1}]
         given = {'x:1|p1': {'t02': ['plain', False]}, 'x:1|p2': {'t01': ['planned', False]}}
         make_pass(self.path('A'), items, spec, given)
         make_pass(self.path('B'), items, spec, given)

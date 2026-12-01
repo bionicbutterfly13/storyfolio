@@ -126,11 +126,18 @@ def _day(text):
     raise ValueError('%r is not a date (YYYY-MM-DD)' % (text,))
 
 
+def _when(m):
+    """The order of mentions: by date, then by the page's place in the page order (`pos`, as all_mentions gives
+    it), so the pages of one day follow each other as they were written; the page id only breaks a tie (or orders
+    mentions that carry no pos). Mentions of one page keep their order."""
+    return _day(m['date']), m.get('pos', -1), m['page']
+
+
 def stays(evidence):
     """Runs of consecutive evidence of the same place, in date order. Each item of `evidence` has date, place,
-    page and unsure; each stay has place, first, last, mentions, unsure (how many) and pages."""
+    page and unsure (and pos, see _when); each stay has place, first, last, mentions, unsure (how many) and pages."""
     rows = []
-    for e in sorted(evidence, key=lambda e: (_day(e['date']), e['page'])):
+    for e in sorted(evidence, key=_when):
         if rows and rows[-1]['place'] == e['place']:
             row = rows[-1]
         else:
@@ -172,7 +179,7 @@ def timeline(items, groups, level):
       workup_from  the first plan or thought of living there since the stay before began."""
     if level not in ('city', 'home'):
         raise ValueError('level must be city or home')
-    placed = sorted(_placed(list(items), groups, level), key=lambda m: (m['date'], m['page']))
+    placed = sorted(_placed(list(items), groups, level), key=_when)
     rows, closed, inner_out = [], False, []
     for m in placed:
         if m['relation'] in RESIDENCE:
@@ -233,7 +240,7 @@ def others(items, groups):
                 row['first'], row['last'] = min(row['first'], m['date']), max(row['last'], m['date'])
                 row['mentions'] += 1
         return sorted(found.values(), key=lambda r: (r['first'], r['place']))
-    temporary = sorted((m for m in items if m['relation'] == 'stays'), key=lambda m: (_day(m['date']), m['page']))
+    temporary = sorted((m for m in items if m['relation'] == 'stays'), key=_when)
     return {'stays': temporary, 'never_lived': towns(WORKUP, stayed | past), 'recalled': towns(PAST, stayed)}
 
 
@@ -242,19 +249,22 @@ MONTHS = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'Augus
           'November', 'December')
 
 
-def all_mentions(answer_sets, ts_of):
-    """Every mention of the answers ({segment "<span>|<page>": [mention, ...]} per pass), with seg, page and date
-    (the day of the page's time in `ts_of`). A segment may be answered in one pass only."""
+def all_mentions(passes, order_rows):
+    """Every mention of the passes ([(batches doc, {segment: [mention, ...]}), ...]), with seg, page (of the pass's
+    item), date (the day of the page's time) and pos (the page's place in the page order, entries.sort_order of
+    `order_rows` [(page id, time)]). A segment may be answered in one pass only."""
+    ordered = entries.sort_order(order_rows)
+    ts_of, pos = dict(ordered), {p: n for n, (p, _) in enumerate(ordered)}
     rows, seen = [], set()
-    for got in answer_sets:
+    for doc, got in passes:
         for seg, found in got.items():
-            page = seg.rpartition('|')[2]
+            page = doc['items'][seg]['page']
             if seg in seen:
                 raise ValueError('a segment is answered in two passes')
             if page not in ts_of:
                 raise ValueError('the page of a segment is not in the page order')
             seen.add(seg)
-            rows += [dict(m, seg=seg, page=page, date=ts_of[page][:10]) for m in found]
+            rows += [dict(m, seg=seg, page=page, date=ts_of[page][:10], pos=pos[page]) for m in found]
     return rows
 
 
@@ -342,14 +352,15 @@ def _rows(args):
         doc, got = batches.load_pass(path)
         if doc['format']['kind'] != 'mentions':
             raise ValueError('a pass of mentions is needed')
-        sets.append(got)
-    rows = all_mentions(sets, dict(entries.load_order(args.order)[0]))
+        sets.append((doc, got))
+    rows = all_mentions(sets, entries.load_order(args.order)[0])
     return rows, numbered_places(rows)
 
 
-def _inputs(args):
+def _guard(args):
     import batches
-    return [args.order, getattr(args, 'groups', None)] + [batches.batches_path(p) for p in args.mentions]
+    batches.distinct_passes(args.mentions)
+    batches.guard_outputs([args.out], [args.order, getattr(args, 'groups', None)], passes=args.mentions)
 
 
 def cmd_list(args):
@@ -373,8 +384,7 @@ def cmd_list(args):
 
 
 def cmd_groups(args):
-    export_pages.refuse_unsafe_outputs([args.out])
-    entries.refuse_output_is_input(args.out, _inputs(args))
+    _guard(args)
     try:
         rows, numbered = _rows(args)
     except ValueError as e:
@@ -398,8 +408,7 @@ def cmd_groups(args):
 
 def cmd_table(args):
     import rules
-    export_pages.refuse_unsafe_outputs([args.out])
-    entries.refuse_output_is_input(args.out, _inputs(args))
+    _guard(args)
     if args.link_format and args.link_format.count('%s') != 1:
         raise SystemExit('--link-format holds %s once, for the page id')
     try:

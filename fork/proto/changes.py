@@ -22,8 +22,6 @@ files (entries.py export-order), the pages pages.jsonl files, of the old and the
 import argparse
 import sys
 
-import entries
-import export_pages
 import rules as rules_mod
 
 
@@ -154,8 +152,7 @@ def _counts(got):
 
 def cmd_to_read(args):
     import batches
-    export_pages.refuse_unsafe_outputs([args.out])
-    entries.refuse_output_is_input(args.out, _inputs(args))
+    batches.guard_outputs([args.out], _inputs(args))
     try:
         got = _exports(args)
     except ValueError as e:
@@ -167,8 +164,7 @@ def cmd_to_read(args):
 
 def cmd_carry(args):
     import batches
-    export_pages.refuse_unsafe_outputs([args.out])
-    entries.refuse_output_is_input(args.out, _inputs(args))
+    batches.guard_outputs([args.out], _inputs(args))
     try:
         got = _exports(args)
         old_spans, new_spans = (batches.read_spans(x) for x in (args.old_spans, args.new_spans))
@@ -181,10 +177,10 @@ def cmd_carry(args):
         have = set(old['read'])
         by_id = {s['id']: s for s in new_spans}
         ids = [i for i in carried_spans(old_spans, new_spans, got['read'])
-               if all('%s|%s' % (i, p['page']) in have for p in by_id[i]['parts'])]
+               if all(batches.seg_id(by_id[i], p) in have for p in by_id[i]['parts'])]
     except ValueError as e:
         raise SystemExit('error: %s' % e)
-    segs = ['%s|%s' % (i, p['page']) for i in ids for p in by_id[i]['parts']]
+    segs = [batches.seg_id(by_id[i], p) for i in ids for p in by_id[i]['parts']]
     batches.write_json(args.out, {'rules_version': version, 'read': segs})
     total = sum(len(s['parts']) for s in new_spans)
     print('pages: %s' % _counts(got))

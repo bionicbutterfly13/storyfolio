@@ -33,7 +33,6 @@ import sys
 
 import answers
 import entries
-import export_pages
 import rules as rules_mod
 
 READERS = (2, 3)
@@ -210,6 +209,18 @@ def _labels_pass(path, partial=False):
     return doc, {i: {t: tuple(v) for t, v in labels.items()} for i, labels in got.items()}
 
 
+def _lines(item):
+    return item['page'], item.get('from'), item.get('to')
+
+
+def _same_lines(docs, want):
+    """Refuse a pass whose item of a segment shows other lines than `want` ({item id: (page, from, to)}): its
+    answers are about other text, though the ids are the same."""
+    for doc in docs:
+        if any(i in want and _lines(item) != want[i] for i, item in doc['items'].items()):
+            raise ValueError('a pass read other lines under a segment id than the spans hold: build it again')
+
+
 def _topics(spec, rules_path):
     if 'codes' in spec:
         return spec['codes']
@@ -227,17 +238,17 @@ def _num(k):
 
 def cmd_agree(args):
     import batches
-    outs = [x for x in (args.out, args.items_out) if x]
     if bool(args.items_out) != bool(args.select):
         raise SystemExit('give --items-out and --select together')
-    for out in outs:
-        export_pages.refuse_unsafe_outputs([out])
-        entries.refuse_output_is_input(out, [batches.batches_path(args.a), batches.batches_path(args.b), args.rules])
+    batches.distinct_passes([args.a, args.b])
+    batches.guard_outputs([args.out, args.items_out], [args.rules], passes=[args.a, args.b])
     try:
         doc_a, a = _labels_pass(args.a, args.partial)
         doc_b, b = _labels_pass(args.b, args.partial)
         if doc_a['format'] != doc_b['format']:
             raise ValueError('the two passes have other answer formats')
+        batches.same_pages([doc_a, doc_b])
+        _same_lines([doc_a, doc_b], {i: _lines(doc_a['items'][i]) for i in doc_a['items']})
         if not args.partial and set(a) != set(b):
             raise ValueError('the two passes did not read the same items')
         both = [i for i in a if i in b]
@@ -285,26 +296,29 @@ def cmd_merge(args):
     if bool(args.carried) != bool(args.old):
         raise SystemExit('give --carried and --old together')
     passes = [args.a, args.b] + ([args.c] if args.c else []) + list(args.extra or [])
-    export_pages.refuse_unsafe_outputs([args.out])
-    entries.refuse_output_is_input(args.out, [args.spans, args.rules, args.order, args.carried, args.old]
-                                   + [batches.batches_path(p) for p in passes])
+    batches.distinct_passes(passes)
+    batches.guard_outputs([args.out], [args.spans, args.rules, args.order, args.carried, args.old], passes=passes)
     try:
         rule_set = rules_mod.load(args.rules)
         spans = batches.read_spans(args.spans)
-        segments = [batches.seg_id(s, p) for s in spans for p in s['parts']]
-        loaded = []
+        parts = {batches.seg_id(s, p): p for s in spans for p in s['parts']}
+        segments = list(parts)
+        loaded, docs = [], []
         for path in passes:
             doc, got = _labels_pass(path)
             if doc['format'].get('rules_version') != rule_set['version']:
                 raise ValueError('a pass was labelled under another rule version than --rules')
             loaded.append(got)
+            docs.append(doc)
+        batches.same_pages(docs)
+        _same_lines(docs, {s: _lines(p) for s, p in parts.items()})
         a, b = loaded[0], loaded[1]
         third = loaded[2] if args.c else {}
         extra = loaded[3:] if args.c else loaded[2:]
         rows = dict(entries.load_order(args.order)[0])
         dates = {}
         for s in segments:
-            page = s.rpartition('|')[2]
+            page = parts[s]['page']
             if page not in rows:
                 raise ValueError('a page of the spans is not in the page order')
             dates[s] = rows[page]

@@ -6,6 +6,7 @@ import unittest
 from contextlib import redirect_stdout
 
 import starts
+from batches import sha256_file
 from test_batches import load, make_pass, write
 
 STARTS = {'kind': 'starts'}
@@ -179,7 +180,7 @@ class Commands(unittest.TestCase):
     def fixture_update(self):
         pages = self.path('pages.jsonl')
         with open(pages, 'w', encoding='utf-8') as f:
-            for p, t in (('a', 'Monday\nRain.'), ('b', 'more rain'), ('c', 'x\nTuesday\nSun.')):
+            for p, t in (('a', 'Monday\nRain.'), ('b', 'more rain\n\nLater'), ('c', 'x\nTuesday\nSun.')):
                 f.write(json.dumps({'id': p, 'date': '2001-01-01', 'visibility': 'timeline', 'text': t,
                                     'clean': t}) + '\n')
         order = self.path('order.jsonl')
@@ -188,15 +189,68 @@ class Commands(unittest.TestCase):
                 f.write(json.dumps({'id': p, 'ts': '2001-01-01T10:0%d:00.000' % n}) + '\n')
         return pages, order
 
+    def update_inputs(self, sha=None):
+        pages, order = self.fixture_update()
+        sha = sha or sha256_file(pages)
+        write(self.path('old-s.json'), {'starts': {'a': [[1, 'd']], 'b': [[1, 'n']], 'c': []}})
+        write(self.path('old-b.json'), {'breaks': ['b']})
+        for name, b_answer in (('TA', 'C'), ('TB', 'G')):
+            make_pass(self.path(name), [{'id': p, 'page': p} for p in 'bc'], TRANS,
+                      {'b': {'answer': b_answer, 'unsure': False, 'flags': []},
+                       'c': {'answer': 'G', 'unsure': False, 'flags': []}}, pages_sha256=sha)
+        argv = ['update', '--settled', self.path('s.json'), '--trans-a', self.path('TA'), '--trans-b', self.path('TB'),
+                '--old-starts', self.path('old-s.json'), '--old-breaks', self.path('old-b.json'), '--order', order,
+                '--pages', pages, '--starts-out', self.path('starts.json'), '--breaks-out', self.path('breaks.json')]
+        return pages, sha, argv
+
+    def test_update_refuses_starts_settled_on_other_pages_or_on_a_blank_line(self):
+        pages, sha, argv = self.update_inputs()
+        write(self.path('s.json'), {'starts': {'b': [], 'c': [[2, 'd']]}, 'open': [], 'pages_sha256': 'other'})
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(argv)
+        self.assertIn('pages', str(cm.exception))
+        write(self.path('s.json'), {'starts': {'b': [[2, 'd']], 'c': []}, 'open': [], 'pages_sha256': sha})
+        with self.assertRaises(SystemExit) as cm:              # line 2 of page b is blank
+            self.run_cmd(argv)
+        self.assertIn('blank', str(cm.exception))
+        write(self.path('s.json'), {'starts': {'b': [[3, 'd']], 'c': []}, 'open': [], 'pages_sha256': sha})
+        self.run_cmd(argv)
+
+    def test_update_refuses_two_outputs_that_are_one_file(self):
+        pages, sha, argv = self.update_inputs()
+        write(self.path('s.json'), {'starts': {'b': [], 'c': [[2, 'd']]}, 'open': [], 'pages_sha256': sha})
+        same = os.path.join(self.tmp.name, '.', 'starts.json')
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(argv[:-1] + [same])
+        self.assertIn('same file', str(cm.exception))
+
+    def test_settle_refuses_passes_of_other_pages_and_one_pass_twice(self):
+        make_pass(self.path('A'), self.items, STARTS, {'a': [], 'b': [], 'c': []}, pages_sha256='one')
+        make_pass(self.path('B'), self.items, STARTS, {'a': [], 'b': [], 'c': []}, pages_sha256='two')
+        with self.assertRaises(SystemExit):
+            self.run_cmd(['settle', '--a', self.path('A'), '--b', self.path('B'), '--out', self.path('s.json')])
+        with self.assertRaises(SystemExit):
+            self.run_cmd(['settle', '--a', self.path('A'), '--b', os.path.join(self.path('A'), ''),
+                          '--out', self.path('s.json')])
+        make_pass(self.path('B'), self.items, STARTS, {'a': [], 'b': [], 'c': []}, pages_sha256='one')
+        with self.assertRaises(SystemExit):                      # never into a pass it reads
+            self.run_cmd(['settle', '--a', self.path('A'), '--b', self.path('B'),
+                          '--out', os.path.join(self.path('A'), 'answers', 'A01-01.json')])
+        self.run_cmd(['settle', '--a', self.path('A'), '--b', self.path('B'), '--out', self.path('s.json')])
+        self.assertEqual(load(self.path('s.json'))['pages_sha256'], 'one')
+
     def test_update_takes_breaks_both_transition_readers_give_and_keeps_old_pages(self):
         pages, order = self.fixture_update()
-        write(self.path('s.json'), {'starts': {'b': [], 'c': [[2, 'd']]}, 'open': []})
+        write(self.path('s.json'), {'starts': {'b': [], 'c': [[2, 'd']]}, 'open': [],
+                                    'pages_sha256': sha256_file(pages)})
         write(self.path('old-s.json'), {'starts': {'a': [[1, 'd']], 'b': [[1, 'n']], 'c': []}})
         write(self.path('old-b.json'), {'breaks': ['b']})
         make_pass(self.path('TA'), [{'id': p, 'page': p} for p in 'bc'], TRANS,
-                  {'b': {'answer': 'C', 'unsure': False, 'flags': []}, 'c': {'answer': 'G', 'unsure': False, 'flags': []}})
+                  {'b': {'answer': 'C', 'unsure': False, 'flags': []}, 'c': {'answer': 'G', 'unsure': False, 'flags': []}},
+                  pages_sha256=sha256_file(pages))
         make_pass(self.path('TB'), [{'id': p, 'page': p} for p in 'bc'], TRANS,
-                  {'b': {'answer': 'G', 'unsure': False, 'flags': []}, 'c': {'answer': 'G', 'unsure': False, 'flags': []}})
+                  {'b': {'answer': 'G', 'unsure': False, 'flags': []}, 'c': {'answer': 'G', 'unsure': False, 'flags': []}},
+                  pages_sha256=sha256_file(pages))
         argv = ['update', '--settled', self.path('s.json'), '--trans-a', self.path('TA'), '--trans-b', self.path('TB'),
                 '--old-starts', self.path('old-s.json'), '--old-breaks', self.path('old-b.json'), '--order', order,
                 '--pages', pages, '--starts-out', self.path('starts.json'), '--breaks-out', self.path('breaks.json')]
@@ -204,11 +258,11 @@ class Commands(unittest.TestCase):
         self.assertEqual(load(self.path('starts.json'))['starts'], {'a': [[1, 'd']], 'b': [], 'c': [[2, 'd']]})
         self.assertEqual(load(self.path('breaks.json'))['breaks'], ['c'])   # b was read again: its old break goes
         self.assertIn('breaks 1', text)
-        write(self.path('s.json'), {'starts': {'b': [], 'c': [[9, 'd']]}, 'open': []})
+        write(self.path('s.json'), {'starts': {'b': [], 'c': [[9, 'd']]}, 'open': [], 'pages_sha256': sha256_file(pages)})
         with self.assertRaises(SystemExit) as cm:                           # a mark outside its page
             self.run_cmd(argv)
         self.assertIn('outside', str(cm.exception))
-        write(self.path('s.json'), {'starts': {'b': []}, 'open': ['c']})
+        write(self.path('s.json'), {'starts': {'b': []}, 'open': ['c'], 'pages_sha256': sha256_file(pages)})
         with self.assertRaises(SystemExit):                                 # pages still open
             self.run_cmd(argv)
 

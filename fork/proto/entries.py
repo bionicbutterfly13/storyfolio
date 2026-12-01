@@ -349,9 +349,7 @@ def transitions(entry_list, got, expect):
 def cmd_transitions(args):
     import batches                      # imported here: batches and rules import this module
     import rules
-    if args.out:
-        export_pages.refuse_unsafe_outputs([args.out])
-        refuse_output_is_input(args.out, [args.entries, batches.batches_path(args.pass_dir)])
+    batches.guard_outputs([args.out], [args.entries], passes=[args.pass_dir])
     try:
         expect = dict(x.split('=', 1) for x in args.expect.split(','))
         doc, got = batches.load_pass(args.pass_dir, args.partial)

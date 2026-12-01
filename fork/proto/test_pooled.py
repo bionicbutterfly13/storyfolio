@@ -32,6 +32,12 @@ class Pool(unittest.TestCase):
         self.assertEqual(got, {'e1': ['a', 'b', 'c', 'g'], 'e2': ['d', 'e', 'h']})
         self.assertEqual(short, 0)
 
+    def test_a_query_twice_in_a_run_is_refused(self):
+        run = run_file({'e1': ['a']})
+        run['queries'].append({'id': 'e1', 'mode': 'related', 'returned': ['b']})
+        with self.assertRaises(ValueError):
+            pooled.pool([run], ['e1'], 1)
+
     def test_short_lists_and_other_queries(self):
         runs = [run_file({'e1': ['a'], 'e2': ['d', 'e']})]
         with self.assertRaises(ValueError):
@@ -122,6 +128,33 @@ class Commands(unittest.TestCase):
         got = load(self.path('final.json'))
         self.assertEqual(got['labels'], {'e1': {'a': 'y', 'b': 'n'}, 'e2': {'c': 'n'}})
         self.assertEqual(got['votes']['e1']['b'], [['n', False], ['p', False], ['n', False]])
+
+    def test_a_third_read_only_of_pairs_where_a_and_b_differ(self):
+        self.passes({'e1|a': ans('y'), 'e1|b': ans('p'), 'e2|c': ans('n', True)},
+                    c={'e1|b': ans('n'), 'e2|c': ans('y')})            # A and B gave n on e2|c
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(['merge', '--pool', self.path('pool.json'), '--a', self.path('A'), '--b', self.path('B'),
+                          '--c', self.path('C'), '--out', self.path('final.json')])
+        self.assertIn('differ', str(cm.exception))
+
+    def test_merge_refuses_one_pass_twice_and_one_file_for_both_outputs(self):
+        self.passes({'e1|a': ans('y'), 'e1|b': ans('p'), 'e2|c': ans('n')})
+        base = ['merge', '--pool', self.path('pool.json'), '--a', self.path('A')]
+        with self.assertRaises(SystemExit):
+            self.run_cmd(base + ['--b', os.path.join(self.path('A'), '')])
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(base + ['--b', self.path('B'), '--items-out', self.path('x.json'),
+                                 '--out', os.path.join(self.tmp.name, '.', 'x.json')])
+        self.assertIn('same file', str(cm.exception))
+
+    def test_a_final_file_without_labels_is_refused(self):
+        write(self.path('pool.json'), {'pool': {'e1': ['a']}})
+        for cmd in (['key', '--kinds', ','.join(KINDS), '--cap', '5', '--out', self.path('k.json')],
+                    ['confirm', '--kind', 'single-event', '--pages', self.path('p'), '--order', self.path('o'),
+                     '--out', self.path('c.json')]):
+            with self.assertRaises(SystemExit) as cm:
+                self.run_cmd(cmd[:1] + ['--queries', self.queries, '--final', self.path('pool.json')] + cmd[1:])
+            self.assertIn('labels', str(cm.exception))
 
     def test_key_and_confirm_commands(self):
         final = write(self.path('final.json'), {'labels': {'e1': {'a': 'y', 'b': 'unsure'}, 'e2': {'c': 'n'}}})

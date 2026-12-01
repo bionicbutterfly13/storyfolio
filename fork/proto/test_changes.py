@@ -196,6 +196,17 @@ class Commands(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 self.carry({'rules_version': 'v0', 'read': [], 'labels': {}})
 
+    def test_carry_names_segments_with_the_one_shared_encoder(self):
+        from unittest import mock
+        with mock.patch('rules.load', lambda p: load(p)), \
+                mock.patch('batches.seg_id', lambda span, part: '%s#%s' % (span['id'], part['page'])):
+            self.carry({'rules_version': 'v1', 'read': ['a:1#a', 'a:1#b'], 'labels': {}})
+        self.assertEqual(load(self.path('carried.json'))['read'], ['a:1#a', 'a:1#b'])
+
+    def test_to_read_never_writes_over_an_input(self):
+        with self.assertRaises(SystemExit):
+            self.run_cmd(['to-read'] + self.common() + ['--out', os.path.join(self.tmp.name, '.', 'new-pages.jsonl')])
+
 
 if __name__ == '__main__':
     unittest.main()

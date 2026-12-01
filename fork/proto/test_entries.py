@@ -488,6 +488,11 @@ class Transitions(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 en.main(['transitions', '--entries', ents, '--pass', os.path.join(d, 'T'), '--expect', 'inside',
                          '--out', os.path.join(d, 'x.json')])
+            with self.assertRaises(SystemExit) as cm:               # never over a stored part of the pass it reads
+                en.main(['transitions', '--entries', ents, '--pass', os.path.join(d, 'T'), '--expect',
+                         'inside=C,boundary=S', '--out', os.path.join(d, 'T', 'answers', 'A01-01.json')])
+            self.assertIn('T', str(cm.exception))
+            self.assertEqual(load(os.path.join(d, 'T', 'answers', 'A01-01.json'))['part'], 1)
 
 
 if __name__ == '__main__':

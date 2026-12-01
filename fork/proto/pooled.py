@@ -47,7 +47,10 @@ def pool(runs, query_ids, depth, allow_short=False):
     got = {q: set() for q in query_ids}
     short = 0
     for n, run in enumerate(runs, 1):
-        returned = {str(r['id']): r['returned'] for r in run.get('queries', [])}
+        records = run.get('queries', [])
+        returned = {str(r['id']): r['returned'] for r in records}
+        if len(returned) != len(records):
+            raise ValueError('run %d holds a query twice' % n)
         missing = [q for q in query_ids if q not in returned]
         if missing:
             raise ValueError('run %d lacks %d of the queries' % (n, len(missing)))
@@ -163,6 +166,14 @@ def cmd_items(args):
     print('items %d, queries %d' % (len(items), len(got)))
 
 
+def _labels(path):
+    """The settled labels of a final file (pooled.py merge --out); refuses a file without them."""
+    labels = rules_mod.read_json(path).get('labels')
+    if not isinstance(labels, dict) or not all(isinstance(v, dict) for v in labels.values()):
+        raise ValueError('the --final file holds no settled labels ({"labels": {query: {page: answer}}})')
+    return labels
+
+
 def _choice(path, partial):
     import batches
     doc, got = batches.load_pass(path, partial)
@@ -174,20 +185,29 @@ def _choice(path, partial):
 def cmd_merge(args):
     import batches
     passes = [args.a, args.b] + ([args.c] if args.c else [])
-    inputs = [args.pool] + [batches.batches_path(p) for p in passes]
+    batches.distinct_passes(passes)
+    batches.guard_outputs([args.items_out, args.out], [args.pool], passes=passes)
+    inputs = [args.pool]
     try:
         got = _pool(args.pool)
         pairs = ['%s|%s' % (q, p) for q in got for p in got[q]]
         doc_a, a = _choice(args.a, args.partial)
-        b = _choice(args.b, args.partial)[1]
-        c = _choice(args.c, args.partial)[1] if args.c else {}
+        doc_b, b = _choice(args.b, args.partial)
+        docs = [doc_a, doc_b]
+        c = {}
+        if args.c:
+            doc_c, c = _choice(args.c, args.partial)
+            docs.append(doc_c)
+        batches.same_pages(docs)
         stray = [x for x in list(a) + list(b) + list(c) if x not in set(pairs)]
         if stray:
             raise ValueError('%d answers are for pairs not in the pool' % len(stray))
+        both = [x for x in pairs if x in a and x in b]
+        differ = [x for x in both if a[x]['answer'] != b[x]['answer']]
+        if set(c) - set(differ):
+            raise ValueError('the third reader answered pairs where A and B do not differ')
     except ValueError as e:
         raise SystemExit('error: %s' % e)
-    both = [x for x in pairs if x in a and x in b]
-    differ = [x for x in both if a[x]['answer'] != b[x]['answer']]
     print('pairs %d, read by A %d, by B %d, by both %d' % (len(pairs), len(a), len(b), len(both)))
     print('same answer %d, differ %d; third reader read %d of them' % (len(both) - len(differ), len(differ),
                                                                        sum(1 for x in differ if x in c)))
@@ -215,7 +235,7 @@ def cmd_merge(args):
 
 def cmd_key(args):
     try:
-        labels = rules_mod.read_json(args.final).get('labels', {}) if args.final else {}
+        labels = _labels(args.final) if args.final else {}
         got = key(rules_mod.read_json(args.queries), _kinds(args.kinds), args.wording, args.cap, labels,
                   args.yes, args.part, args.no)
     except ValueError as e:
@@ -233,7 +253,7 @@ def cmd_confirm(args):
     if args.link_format and args.link_format.count('%s') != 1:
         raise SystemExit('--link-format holds %s once, for the page id')
     try:
-        labels = rules_mod.read_json(args.final).get('labels', {})
+        labels = _labels(args.final)
         chosen = _queries(rules_mod.read_json(args.queries), (args.kind,))
         dates = batches.load_texts(args.pages)[1]
         pos = {p: n for n, p in enumerate(batches.load_order_ids(args.order)[0])}

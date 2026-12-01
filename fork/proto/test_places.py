@@ -248,9 +248,9 @@ class Commands(unittest.TestCase):
         self.assertIn('Springfield', text)                    # the joiner's own list: names are shown
 
     def test_groups_then_table(self):
-        numbered = places.numbered_places(places.all_mentions([load(os.path.join(self.path('M'), 'answers',
-                                                                                    'A01-01.json'))['answers']],
-                                                               {p: t for p, t in self.ORDER.items()}))
+        stored = load(os.path.join(self.path('M'), 'answers', 'A01-01.json'))['answers']
+        doc = load(os.path.join(self.path('M'), 'batches.json'))
+        numbered = places.numbered_places(places.all_mentions([(doc, stored)], list(self.ORDER.items())))
         order = [p['place'] for _, p in numbered]
         lines = ''.join('%d | %s | %s | %s\n' % (n, {'Springfield': 'Springfield', 'the Blue House': 'Blue House',
                                                      'Shelbyville': 'Shelbyville'}[name],
@@ -273,6 +273,24 @@ class Commands(unittest.TestCase):
         self.assertIn('[February 3, 2001](https://example.org/p1)', table)
         self.assertIn('| Shelbyville |', table)
         self.assertIn('June 1, 2002', table)                   # planned from
+
+    def test_mentions_of_one_day_follow_the_page_order_not_the_page_ids(self):
+        rows = [('a', '2001-01-01T08:00:00.000'), ('c', '2001-01-01T09:00:00.000'), ('b', '2001-01-01T20:00:00.000')]
+        doc = {'items': {'s:%s|%s' % (p, p): {'page': p} for p, _ in rows}}
+        got = {'s:a|a': [mention('lives', 'Xtown')], 's:c|c': [mention('lives', 'Xtown')],
+               's:b|b': [mention('lives', 'Ytown')]}
+        found = places.all_mentions([(doc, got)], rows)
+        numbered = places.numbered_places(found)
+        groups = places.parse_groups(''.join('%d | %s | city | -\n' % (n, p['place']) for n, p in numbered), 2)
+        items, _ = places.joined(found, groups, numbered)
+        self.assertEqual([r['place'] for r in places.timeline(items, groups, 'city')], ['Xtown', 'Ytown'])
+        self.assertEqual([r['place'] for r in places.stays(items)], ['Xtown', 'Ytown'])
+
+    def test_table_never_writes_into_a_pass_it_reads(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(['table'] + self.common + ['--groups', self.order,
+                                                    '--out', os.path.join(self.path('M'), 'places.md')])
+        self.assertIn('inside a pass', str(cm.exception))
 
     def test_table_refuses_groups_made_for_other_places(self):
         with open(self.path('groups.json'), 'w') as f:
