@@ -455,6 +455,22 @@ def same_lines(docs, want):
             raise ValueError('a pass showed other lines under an item id than they stand for: build it again')
 
 
+def same_headings(docs, group_of):
+    """Refuse passes that showed an item under another group than `group_of` ({item id: group}) or the same group
+    under other headings: a heading is what the reader was asked (a query's wording), so their answers would be
+    to other questions."""
+    seen = {}
+    for doc in docs:
+        for i, item in doc['items'].items():
+            if i not in group_of:
+                continue
+            if item['group'] != group_of[i]:
+                raise ValueError('a pass showed an item under another question than it stands for')
+            heading = doc.get('headings', {}).get(item['group'])
+            if seen.setdefault(item['group'], heading) != heading:
+                raise ValueError('the passes asked another question under the same id: build them from one items file')
+
+
 def same_pages(docs):
     return same_source(docs)
 

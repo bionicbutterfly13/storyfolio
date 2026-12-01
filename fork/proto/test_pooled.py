@@ -146,11 +146,32 @@ class Commands(unittest.TestCase):
             self.run_cmd(['merge', '--pool', self.path('pool.json'), '--a', self.path('A'), '--b', self.path('B'),
                           '--out', self.path('final.json')])
         self.assertIn('lines', str(cm.exception))
+        whole = [{'id': 'e1|a', 'page': 'a', 'group': 'e1'}]
         lines = [{'id': 'e1|a', 'page': 'a', 'from': 1, 'to': 1, 'group': 'e1'}]    # a part of the page only
         make_pass(self.path('A'), lines, YPN, {'e1|a': ans('y')})
-        with self.assertRaises(SystemExit):
+        make_pass(self.path('B'), whole, YPN, {'e1|a': ans('y')})
+        with self.assertRaises(SystemExit) as cm:
             self.run_cmd(['merge', '--pool', self.path('pool.json'), '--a', self.path('A'), '--b', self.path('B'),
                           '--out', self.path('final.json')])
+        self.assertIn('lines', str(cm.exception))
+        make_pass(self.path('A'), whole, YPN, {'e1|a': ans('y')})
+        self.run_cmd(['merge', '--pool', self.path('pool.json'), '--a', self.path('A'), '--b', self.path('B'),
+                      '--out', self.path('final.json')])
+
+    def test_merge_refuses_passes_that_asked_another_question(self):
+        write(self.path('pool.json'), {'pool': {'e1': ['a']}})
+        whole = [{'id': 'e1|a', 'page': 'a', 'group': 'e1'}]
+        make_pass(self.path('A'), whole, YPN, {'e1|a': ans('y')}, headings={'e1': 'query e1: the question in May'})
+        make_pass(self.path('B'), whole, YPN, {'e1|a': ans('n')}, headings={'e1': 'query e1: the question in June'})
+        argv = ['merge', '--pool', self.path('pool.json'), '--a', self.path('A'), '--b', self.path('B'),
+                '--items-out', self.path('third.json')]
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(argv)
+        self.assertIn('question', str(cm.exception))
+        make_pass(self.path('B'), [{'id': 'e1|a', 'page': 'a', 'group': 'e2'}], YPN, {'e1|a': ans('n')},
+                  headings={'e1': 'query e1: the question in May'})
+        with self.assertRaises(SystemExit):                       # a pair shown under another query
+            self.run_cmd(argv)
 
     def test_merge_refuses_one_pass_twice_and_one_file_for_both_outputs(self):
         self.passes({'e1|a': ans('y'), 'e1|b': ans('p'), 'e2|c': ans('n')})

@@ -199,6 +199,7 @@ def cmd_merge(args):
             docs.append(doc_c)
         batches.same_pages(docs)
         batches.same_lines(docs, {'%s|%s' % (q, p): (p, None, None) for q in got for p in got[q]})   # whole pages
+        batches.same_headings(docs, {'%s|%s' % (q, p): q for q in got for p in got[q]})           # one question
         stray = [x for x in list(a) + list(b) + list(c) if x not in set(pairs)]
         if stray:
             raise ValueError('%d answers are for pairs not in the pool' % len(stray))

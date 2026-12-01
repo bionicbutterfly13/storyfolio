@@ -54,14 +54,14 @@ def replaced_on_second_open(path, new_bytes):
         yield count
 
 
-def make_pass(folder, items, spec, given, prefix='A', pages_sha256='made-up-pages', order_sha256=None):
+def make_pass(folder, items, spec, given, prefix='A', pages_sha256='made-up-pages', order_sha256=None, headings=None):
     """A pass of one batch with one part holding `items`, answered with `given` ({item id: value}), built on the
     pages whose sha256 is `pages_sha256`."""
     full = [dict({'group': i['id'], 'answer': True}, **i) for i in items]
     doc = {'version': 1, 'prefix': prefix, 'format': spec,
            'show': {'before_chars': 0, 'before_page': False, 'after_chars': 0, 'line_numbers': False},
            'pages_sha256': pages_sha256, 'order_sha256': order_sha256, 'items_sha256': None,
-           'items': {i['id']: i for i in full}, 'headings': {}, 'batches': {prefix + '01': [[i['id'] for i in full]]}}
+           'items': {i['id']: i for i in full}, 'headings': headings or {}, 'batches': {prefix + '01': [[i['id'] for i in full]]}}
     os.makedirs(os.path.join(folder, 'answers'), exist_ok=True)
     write(os.path.join(folder, 'batches.json'), doc)
     if given is not None:

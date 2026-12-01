@@ -450,7 +450,8 @@ takes per query the first `--depth` pages of every pooling run (a list shorter t
 for two passes (format `choice --choices y,p,n --unsure`, `--group-starts-part`, other `--shuffle-seed` values and
 `--shuffle-groups`). `merge` settles a pair when two readers give the same answer and not both add `?`, else
 `unsure`, and writes the pairs where A and B differ as items for a third pass; it refuses third answers to
-pairs where A and B agree, and a pass whose item of a pair shows another page or only some of its lines. `pool` refuses a run that holds a query twice, `key` and `confirm` a `--final` file
+pairs where A and B agree, a pass whose item of a pair shows another page or only some of its lines, and passes
+that showed a pair under another query or the query under another wording. `pool` refuses a run that holds a query twice, `key` and `confirm` a `--final` file
 without settled labels. `key` writes the queries file the
 runs read (relevant = yes, judged_partial = part or unsure, judged_not = no; without `--final` every set is empty,
 for the pooling runs), `confirm` the pages settled per query for a final check, and `summarize_runs.py --by-category`
