@@ -217,26 +217,39 @@ def check_items(doc, texts):
 def cut(groups, max_chars, first_part_chars=None, starts_part=False, measure=None):
     """Parts [[item id, ...], ...] from groups [[(item id, characters, to answer), ...], ...] in order.
 
-    A part takes items until the next would pass max_chars (the first part: first_part_chars). A group that fits
-    in the current part goes in whole, else it starts a new part; a group larger than a part is cut, only before
-    an item to answer and only once the part holds one, so every part has something to answer. With starts_part
-    every group starts a new part. `measure` gives the characters of a list of item ids as one part (default: the
-    sum of their characters); a part goes over the limit only when one item alone does, or when items shown only
-    as context cannot be parted from the item they stand with."""
+    The cut is greedy and never looks ahead. `measure` gives the size of a list of item ids as one part (default:
+    the sum of their characters); the cap is max_chars (the first part: first_part_chars).
+      1. A group goes whole into the current part when the part with it fits; else, it starts a new part (always,
+         with starts_part), and goes into it whole when it fits there.
+      2. A group that does not fit a part is cut into units: an item to answer with the context items after it
+         (context items before the first item to answer join the first unit). A unit goes into the current part
+         when the part with it fits, else it starts a new part.
+    So every part holds an item to answer, and a part is over the cap only when one unit alone is."""
     chars = {item: c for group in groups for item, c, _ in group}
     measure = measure or (lambda ids: sum(chars[i] for i in ids))
-    parts, cur = [], []
-    has, cap = False, first_part_chars or max_chars
+    parts, cur, cap = [], [], first_part_chars or max_chars
+
+    def close():
+        nonlocal cur, cap
+        parts.append(cur)
+        cur, cap = [], max_chars
     for group in groups:
-        if cur and (starts_part or measure(cur + [i for i, _, _ in group]) > cap):
-            parts.append(cur)
-            cur, has, cap = [], False, max_chars
+        ids = [i for i, _, _ in group]
+        if cur and (starts_part or measure(cur + ids) > cap):
+            close()
+        if measure(cur + ids) <= cap:
+            cur += ids
+            continue
+        units = []
         for item, _, to_answer in group:
-            if cur and has and to_answer and measure(cur + [item]) > cap:
-                parts.append(cur)
-                cur, has, cap = [], False, max_chars
-            cur.append(item)
-            has = has or to_answer
+            if not units or to_answer and any(a for _, a in units[-1]):
+                units.append([])
+            units[-1].append((item, to_answer))
+        for unit in units:
+            uids = [i for i, _ in unit]
+            if cur and measure(cur + uids) > cap:
+                close()
+            cur += uids
     if cur:
         parts.append(cur)
     return parts
@@ -287,22 +300,23 @@ def part_context(part, texts, order, show):
     return out
 
 
-def part_chars(part, texts, order, show):
-    """Characters view shows for a part: the text of its items and the context around them."""
-    return sum(len(item_text(i, texts)) for i in part) + sum(len(b or '') + len(a or '')
-                                                             for b, a in part_context(part, texts, order, show))
+def part_chars(part, texts, order, show, dates=None, headings=None):
+    """What --max-chars counts: the characters view prints for the items of a part (render_items, line breaks
+    included), not the reader's instructions nor the lines that open and close the part."""
+    return len('\n'.join(render_items(part, texts, dates or {}, order, show, headings or {})))
 
 
-def over_limit(made, items, texts, order, show, max_chars):
+def over_limit(made, items, texts, order, show, max_chars, dates=None, headings=None):
     """(parts over max_chars, characters of the largest part) of built batches."""
-    sizes = [part_chars([items[i] for i in p], texts, order, show) for b in made.values() for p in b]
+    sizes = [part_chars([items[i] for i in p], texts, order, show, dates, headings) for b in made.values() for p in b]
     return sum(1 for n in sizes if n > max_chars), max(sizes)
 
 
 def make_batches(items, texts, order, show, prefix, max_chars=MAX_CHARS, batch_parts=BATCH_PARTS,
                  first_batch_parts=None, first_part_chars=None, starts_part=False, one_batch=False, seed=None,
-                 shuffle_groups=False):
-    """{batch name: [[item id, ...], ...]} for checked items; names are <prefix>01, <prefix>02, ..."""
+                 shuffle_groups=False, dates=None, headings=None):
+    """{batch name: [[item id, ...], ...]} for checked items; names are <prefix>01, <prefix>02, ... A part is
+    measured with part_chars (dates and headings as view prints them)."""
     if not isinstance(prefix, str) or not NAME.fullmatch(prefix):
         raise ValueError('a prefix is a name: a letter, then letters, digits, _ or -')
     for name, v in (('max_chars', max_chars), ('batch_parts', batch_parts), ('first_batch_parts', first_batch_parts),
@@ -333,7 +347,7 @@ def make_batches(items, texts, order, show, prefix, max_chars=MAX_CHARS, batch_p
     by_id = {i['id']: i for i in items}
     sized = [[(i['id'], len(item_text(i, texts)), i['answer']) for i in members] for _, members in groups]
     parts = cut(sized, max_chars, first_part_chars, starts_part,
-                lambda ids: part_chars([by_id[i] for i in ids], texts, order, show))
+                lambda ids: part_chars([by_id[i] for i in ids], texts, order, show, dates, headings))
     group_of = {i['id']: i['group'] for i in items}
     packed = pack(parts, group_of, batch_parts, first_batch_parts, one_batch)
     return {'%s%02d' % (prefix, n): b for n, b in enumerate(packed, 1)}
@@ -531,15 +545,22 @@ def render_part(doc, name, k, part, texts, dates, order, header=()):
     out = list(header)
     out += ['', 'BATCH %s PART %d of %d: items to answer: %d, numbered 1..%d. Items marked context get no answer.'
             % (name, k, len(doc['batches'][name]), count, count)]
-    n, group = 0, None
-    shown = part_context([items[i] for i in part], texts, order, show)
-    for iid, (before, after) in zip(part, shown):
-        item = items[iid]
+    out += render_items([items[i] for i in part], texts, dates, order, show, doc['headings'])
+    out += ['', '===== END OF PART %d (%d items to answer). Answer all %d with put before viewing the next part. ====='
+            % (k, count, count)]
+    return out
+
+
+def render_items(part, texts, dates, order, show, headings):
+    """The lines view prints for the items of a part (a list of items): group headings, item headers, the text
+    (with line numbers when shown) and the context around it. part_chars measures exactly these lines."""
+    out, n, group = [], 0, None
+    for item, (before, after) in zip(part, part_context(part, texts, order, show)):
         page = item['page']
         if item['group'] != group:
             group = item['group']
-            if doc['headings'].get(group):
-                out += ['', '##### %s #####' % doc['headings'][group]]
+            if headings.get(group):
+                out += ['', '##### %s #####' % headings[group]]
         if before == '':
             out += ['', '(the first page in the order: nothing comes before it)']
         elif before is not None:
@@ -555,8 +576,6 @@ def render_part(doc, name, k, part, texts, dates, order, header=()):
         out += ['%d| %s' % (first + j, line) for j, line in enumerate(lines)] if show['line_numbers'] else lines
         if after is not None:
             out += ['----- the start of the page after, for context only -----', after]
-    out += ['', '===== END OF PART %d (%d items to answer). Answer all %d with put before viewing the next part. ====='
-            % (k, count, count)]
     return out
 
 
@@ -683,7 +702,7 @@ def cmd_build(args):
             raise ValueError('entry starts are marked on whole pages: the items may not name lines')
         made = make_batches(items, texts, order, show, args.prefix, args.max_chars, args.batch_parts,
                             args.first_batch_parts, args.first_part_chars, args.group_starts_part,
-                            args.group_in_one_batch, args.shuffle_seed, args.shuffle_groups)
+                            args.group_in_one_batch, args.shuffle_seed, args.shuffle_groups, dates, headings)
     except ValueError as e:
         _fail(e)
     doc = {'version': 1, 'prefix': args.prefix, 'format': spec, 'show': show, 'pages_sha256': pages_sha,
@@ -695,7 +714,7 @@ def cmd_build(args):
     except FileExistsError:
         raise SystemExit('%s exists: a pass is built once' % out)
     parts = [p for b in made.values() for p in b]
-    over, largest = over_limit(made, doc['items'], texts, order, show, args.max_chars)
+    over, largest = over_limit(made, doc['items'], texts, order, show, args.max_chars, dates, headings)
     print('items: %d (to answer: %d), groups: %d' % (len(items), sum(i['answer'] for i in items),
                                                     len({i['group'] for i in items})))
     print('batches: %d, parts: %d, parts per batch: %s' % (len(made), len(parts),
@@ -914,8 +933,10 @@ def main(argv=None):
     bu.add_argument('--codes', help='labels: JSON {"codes": [...], "needs": {code: code}}')
     bu.add_argument('--rules', help='labels: the rule set (rules.py); labels are <topic>.<role>')
     bu.add_argument('--max-chars', type=int, default=MAX_CHARS,
-                    help='characters a part shows, context included; a part goes over only when one item alone does '
-                         'or items shown as context cannot be parted from theirs (build counts such parts)')
+                    help='characters view prints for the items of a part (headings, item headers, line numbers, text '
+                         'and context, line breaks included); the cut is greedy: a group goes whole into a part when '
+                         'it fits, else it is cut into units (an item to answer with the context after it), and a '
+                         'part goes over only when one unit alone does (build counts such parts)')
     bu.add_argument('--batch-parts', type=int, default=BATCH_PARTS)
     bu.add_argument('--first-batch-parts', type=int, help='parts of the first batch (moves the batch edges)')
     bu.add_argument('--first-part-chars', type=int, help='characters of the first part (moves the part edges)')

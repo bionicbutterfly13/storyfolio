@@ -151,6 +151,18 @@ class Cut(unittest.TestCase):
         parts = batches.cut(groups, 10)
         self.assertEqual(parts, [['x', 'y', 'a', 'z'], ['b']])   # every part holds an item to answer
 
+    def test_a_unit_is_an_item_to_answer_with_the_context_after_it(self):
+        groups = [[('a1', 4, True), ('a2', 4, True), ('c', 4, False)]]
+        self.assertEqual(batches.cut(groups, 8), [['a1'], ['a2', 'c']])
+
+    def test_a_group_that_fits_a_part_is_never_cut(self):
+        """Measured item by item, [p1, p2] shows the start of p3 after it and passes the cap; the whole group,
+        where p3 follows, fits."""
+        sizes = {('x',): 6, ('x', 'p1', 'p2', 'p3'): 16, ('p1',): 4, ('p1', 'p2'): 11, ('p1', 'p2', 'p3'): 10}
+        groups = [[('x', 0, True)], [('p1', 0, True), ('p2', 0, True), ('p3', 0, True)]]
+        parts = batches.cut(groups, 10, measure=lambda ids: sizes[tuple(ids)])
+        self.assertEqual(parts, [['x'], ['p1', 'p2', 'p3']])
+
     def test_each_group_its_own_part(self):
         groups = [[('a', 1, True)], [('b', 1, True), ('c', 1, True)]]
         self.assertEqual(batches.cut(groups, 10, starts_part=True), [['a'], ['b', 'c']])
@@ -168,7 +180,8 @@ class Cut(unittest.TestCase):
 
 
 class ExactContext(unittest.TestCase):
-    """A part is sized as view shows it: the item that opens a part gets the context of the page before it."""
+    """--max-chars counts what view prints for the items of a part: headings, item headers, line numbers, the text
+    and the context around it, with the line breaks."""
     TEXTS = {'q1': 'aaaa', 'q2': 'bbbb', 'q3': 'cccc', 'q4': 'dddd'}
     ORDER = ['q1', 'q2', 'q3', 'q4']
     SHOW = {'before_chars': 1, 'before_page': False, 'after_chars': 0, 'line_numbers': False}
@@ -176,18 +189,24 @@ class ExactContext(unittest.TestCase):
     def items(self):
         return [{'id': p, 'page': p, 'group': p, 'answer': True} for p in self.ORDER]
 
+    def size(self, ids):
+        items = {i['id']: i for i in self.items()}
+        return batches.part_chars([items[i] for i in ids], self.TEXTS, self.ORDER, self.SHOW)
+
     def test_parts_are_cut_on_what_view_shows(self):
-        got = batches.make_batches(self.items(), self.TEXTS, self.ORDER, self.SHOW, 'A', max_chars=10)
+        cap = self.size(['q1', 'q2'])
+        self.assertLess(self.size(['q3']), cap)
+        self.assertGreater(self.size(['q3', 'q4']), self.size(['q1', 'q2']))   # q3 opens a part: the page before
+        got = batches.make_batches(self.items(), self.TEXTS, self.ORDER, self.SHOW, 'A', max_chars=cap)
         parts = [p for b in got.values() for p in b]
         self.assertEqual(parts, [['q1', 'q2'], ['q3'], ['q4']])
-        items = {i['id']: i for i in self.items()}
-        for part in parts:
-            self.assertLessEqual(batches.part_chars([items[i] for i in part], self.TEXTS, self.ORDER, self.SHOW), 10)
+        self.assertTrue(all(self.size(p) <= cap for p in parts))
 
-    def test_part_chars_counts_text_and_shown_context(self):
+    def test_parts_over_the_limit_are_counted(self):
+        got = batches.make_batches(self.items(), self.TEXTS, self.ORDER, self.SHOW, 'A', max_chars=10)
         items = {i['id']: i for i in self.items()}
-        # q3 opens the part: '...b' (4) before it, then 4 + 4 of text; q4 follows q3, so no context for it
-        self.assertEqual(batches.part_chars([items['q3'], items['q4']], self.TEXTS, self.ORDER, self.SHOW), 12)
+        over = batches.over_limit(got, items, self.TEXTS, self.ORDER, self.SHOW, 10)
+        self.assertEqual(over, (4, max(self.size([p]) for p in self.ORDER)))   # a header alone passes 10
 
     def test_negative_context_is_refused(self):
         for key in ('before_chars', 'after_chars'):
@@ -199,11 +218,6 @@ class ExactContext(unittest.TestCase):
             with self.assertRaises(ValueError, msg=prefix):
                 batches.make_batches(self.items(), self.TEXTS, self.ORDER, self.SHOW, prefix)
 
-    def test_parts_over_the_limit_are_counted(self):
-        got = batches.make_batches(self.items(), self.TEXTS, self.ORDER, self.SHOW, 'A', max_chars=6)
-        items = {i['id']: i for i in self.items()}
-        over = batches.over_limit(got, items, self.TEXTS, self.ORDER, self.SHOW, 6)
-        self.assertEqual(over, (3, 8))           # q2, q3 and q4 open parts with 4 characters of context
 
 
 class Shuffle(unittest.TestCase):
@@ -388,10 +402,33 @@ class Build(Fixture):
         items = write(self.path('cls.json'), {'items': [{'id': 'p1', 'page': 'p1', 'class': 'one-sure'}]})
         self.build(items=items)
 
+    def test_max_chars_counts_what_view_prints_for_the_items(self):
+        items = write(self.path('rich.json'), {
+            'items': [dict({'id': p, 'page': p, 'group': 'g1' if p < 'p4' else 'g2', 'note': 'a note on %s' % p})
+                      for p in TEXTS],
+            'headings': {'g1': 'a long heading for the first group of pages', 'g2': 'another heading'}})
+        text = self.build('--max-chars', '500', '--before-chars', '12', '--after-chars', '7', '--line-numbers', *CHOICE,
+                          items=items)
+        doc = load(os.path.join(self.pass_a, 'batches.json'))
+        texts, dates, _ = batches.load_texts(self.pages)
+        order = batches.load_order_ids(self.order)[0]
+        for name, parts in doc['batches'].items():
+            for k, part in enumerate(parts, 1):
+                shown = run(['view', '--pass', self.pass_a, '--pages', self.pages, '--order', self.order,
+                             name, str(k)]).rstrip('\n').split('\n')
+                first = next(n for n, line in enumerate(shown) if line.startswith('BATCH ')) + 1
+                body = shown[first:len(shown) - 2]           # the blank line and the END line close the part
+                measured = batches.part_chars([doc['items'][i] for i in part], texts, order, doc['show'],
+                                              dates, doc['headings'])
+                self.assertEqual(len('\n'.join(body)), measured, (name, k))
+                self.assertLessEqual(measured, 500)
+        self.assertGreater(sum(len(p) for p in doc['batches'].values()), 1)
+        self.assertIn('parts over --max-chars: 0', text)
+
     def test_build_reports_parts_over_the_limit(self):
-        text = self.build('--max-chars', '20', *CHOICE)     # every page but p6 is longer than 20 characters
+        text = self.build('--max-chars', '20', *CHOICE)     # with its header, every page is over 20 characters
         self.assertIn('parts: 6', text)
-        self.assertIn('parts over --max-chars: 5', text)
+        self.assertIn('parts over --max-chars: 6', text)
 
     def test_a_batch_name_that_leaves_the_pass_is_refused(self):
         self.build()
@@ -433,7 +470,7 @@ class ViewPutStatus(Fixture):
         self.instructions = self.path('readme.txt')
         with open(self.instructions, 'w') as f:
             f.write('Answer each page.')
-        self.build('--max-chars', '90', '--before-chars', '8', '--line-numbers', *CHOICE)
+        self.build('--max-chars', '300', '--before-chars', '8', '--line-numbers', *CHOICE)
         self.doc = load(os.path.join(self.pass_a, 'batches.json'))
 
     def view(self, *args):
