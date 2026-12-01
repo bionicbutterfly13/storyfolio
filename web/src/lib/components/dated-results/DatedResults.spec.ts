@@ -151,17 +151,24 @@ describe('DatedResults', () => {
 
     afterEach(() => vi.unstubAllGlobals());
 
-    it('lists exact word, then contains the word, then related by meaning, with a blue divider between each', () => {
+    it('lists exact word, then contains the word, then the meaning search under a red line that names it', () => {
       renderGroups();
       expect(screen.getAllByTestId('result-section-header').map((header) => header.dataset.section)).toEqual([
         'word',
         'partial',
         'related',
       ]);
-      const dividers = [screen.getByTestId('partial-divider'), screen.getByTestId('related-divider')];
-      for (const divider of dividers) {
-        expect(divider).toHaveClass('h-1', 'bg-blue-500');
+      expect(screen.getByTestId('partial-divider')).toHaveClass('h-1', 'bg-blue-500');
+      // fork: meaning search - a red line with the words "Meaning search"
+      const meaning = screen.getByTestId('related-divider');
+      // no translations are loaded here: the key of the label "Meaning search" (album-search.spec checks the words)
+      expect(meaning).toHaveTextContent('search_section_related');
+      const lines = [...meaning.querySelectorAll('hr')];
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) {
+        expect(line).toHaveClass('h-1', 'bg-red-500');
       }
+      expect(screen.queryByTestId('show-related')).toBeNull();
       // document order: word header, partial divider, partial header, related divider, related header
       const order = [
         ...document.querySelectorAll('[data-testid="result-section-header"], [data-testid$="-divider"]'),

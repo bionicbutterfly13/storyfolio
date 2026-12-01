@@ -2,16 +2,16 @@
   // fork: album search - this album's page-text matches as the dated list (page text on the right, mention counter
   // with previous/next). The server scopes the search to the album; the hidden GalleryViewer provides the asset viewer
   // for these results, as on the search page and the tag page.
-  // fork: search expand - with the expanded search on (default) the list has three labelled groups: whole-word
-  // matches, word forms (zest -> zestful, zesty), then the pages closest in meaning; each group in date order. The
-  // viewer arrows follow the list as shown.
+  // fork: search expand, meaning search - with the meaning search on (default; the switch above the list) the list
+  // has two labelled groups: whole-word matches in date order, then the pages closest in meaning under a red line.
+  // The viewer arrows follow the list as shown.
   import DatedResults from '$lib/components/dated-results/DatedResults.svelte';
-  import SearchExpandToggle from '$lib/components/dated-results/SearchExpandToggle.svelte';
+  import MeaningSearchToggle from '$lib/components/dated-results/MeaningSearchToggle.svelte';
   import GalleryViewer from '$lib/components/shared-components/gallery-viewer/GalleryViewer.svelte';
   import { assetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
-  import { searchExpandManager } from '$lib/managers/search-expand-manager.svelte';
+  import { meaningSearchManager } from '$lib/managers/meaning-search-manager.svelte';
   import type { Viewport } from '$lib/managers/timeline-manager/types';
   import { albumSearchFetchers } from '$lib/utils/album-search';
   import { navigateToAsset } from '$lib/utils/asset-utils';
@@ -48,7 +48,7 @@
         albumSearchFetchers(albumId, query, {
           order,
           journal: journalFilterManager.requestFilter,
-          expanded: searchExpandManager.expanded,
+          meaning: meaningSearchManager.enabled,
         }),
         { descending: order === AssetOrder.Desc },
       );
@@ -84,7 +84,7 @@
     void query;
     void order;
     void journalFilterManager.requestFilter;
-    void searchExpandManager.mode;
+    void meaningSearchManager.enabled;
     untrack(() => void load(true));
   });
 
@@ -94,17 +94,17 @@
 
 <div class="pt-2" data-testid="album-search-results">
   <div class="mb-2 flex justify-center">
-    <SearchExpandToggle />
+    <MeaningSearchToggle />
   </div>
   {#if assets.length > 0}
     <DatedResults
       {assets}
       {terms}
-      queryKey={`album:${albumId}|${query}|${journalFilterManager.requestFilter}|${searchExpandManager.mode}`}
+      queryKey={`album:${albumId}|${query}|${journalFilterManager.requestFilter}|${meaningSearchManager.enabled ? 'meaning' : 'words'}`}
       descending={order === AssetOrder.Desc}
       keys={!assetViewerManager.isViewing}
       {stickyClass}
-      sectionOf={searchExpandManager.expanded ? sectionOf : undefined}
+      sectionOf={meaningSearchManager.enabled ? sectionOf : undefined}
       onOpen={(asset) => void navigateToAsset(asset)}
       onEndReached={() => void load(false)}
       onMoreRelated={canLoadMoreRelated ? () => void load(false, { related: true }) : undefined}

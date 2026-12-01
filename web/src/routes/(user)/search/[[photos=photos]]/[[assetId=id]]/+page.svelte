@@ -67,6 +67,9 @@
   import { mentionTermsForSearch } from '$lib/utils/mentions';
   // fork: search expand
   import SearchExpandToggle from '$lib/components/dated-results/SearchExpandToggle.svelte';
+  // fork: meaning search
+  import MeaningSearchToggle from '$lib/components/dated-results/MeaningSearchToggle.svelte';
+  import { meaningSearchManager } from '$lib/managers/meaning-search-manager.svelte';
   import { searchExpandManager } from '$lib/managers/search-expand-manager.svelte';
   import { searchHighlightManager } from '$lib/managers/search-highlight-manager.svelte'; // fork: meaning highlight
   import { ExpandingSearch } from '$lib/utils/expanding-search';
@@ -114,6 +117,8 @@
     journalFilterManager.requestFilter;
     // eslint-disable-next-line @typescript-eslint/no-unused-expressions
     searchExpandManager.mode; // fork: search expand
+    // eslint-disable-next-line @typescript-eslint/no-unused-expressions
+    meaningSearchManager.enabled; // fork: meaning search
     untrack(() => handlePromiseError(onSearchQueryUpdate()));
   });
 
@@ -175,11 +180,14 @@
     await loadNextPage(true);
   }
 
-  // fork: search expand - an all-text search lists whole-word matches, then word forms, then related pages (labelled
-  // groups, each by date) unless the user chose exact words only
+  // fork: search expand - an all-text search lists whole-word matches, then the words that contain a term, then
+  // the pages closest in meaning (labelled groups). Each later group has its own top-bar switch (fork: meaning
+  // search); with both off it is the plain whole-word search
   let expandingSearch: ExpandingSearch | undefined;
   let canLoadMoreRelated = $state(false);
-  let expandedAllText = $derived(terms.allText !== undefined && searchExpandManager.expanded);
+  let expandedAllText = $derived(
+    terms.allText !== undefined && (searchExpandManager.expanded || meaningSearchManager.enabled),
+  );
   const sectionOf = (asset: AssetResponseDto) => expandingSearch?.sectionOf(asset);
 
   const loadExpanded = async ({ related = false } = {}) => {
@@ -187,7 +195,13 @@
       expandingSearch = new ExpandingSearch(
         allTextFetchers(
           { withExif: true, ...terms },
-          { smartSearchEnabled, order: searchOrderManager.order, journal: journalFilterManager.requestFilter },
+          {
+            smartSearchEnabled,
+            order: searchOrderManager.order,
+            journal: journalFilterManager.requestFilter,
+            expanded: searchExpandManager.expanded,
+            meaning: meaningSearchManager.enabled,
+          },
         ),
         { descending: searchOrderManager.order === AssetOrder.Desc },
       );
@@ -406,6 +420,7 @@
       <!-- fork: search expand -->
       {#if terms.allText !== undefined}
         <SearchExpandToggle />
+        <MeaningSearchToggle /><!-- fork: meaning search -->
       {/if}
       <EntryDateSearchLink query={terms.allText ?? terms.description ?? terms.query} />
       {#if dateOrdered}

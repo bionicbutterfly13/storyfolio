@@ -2,7 +2,8 @@
 // only inside a longer word (fork: search groups - bump -> bumping, speedbumper) and then the pages closest in
 // meaning (page-text embeddings). Each asset is listed once, in the first group that found it; the groups follow each
 // other, the first two in date order, the related pages by relevance. ('forms', words that start with a term, is the
-// earlier middle group; no search uses it since 2026-11-22.)
+// earlier middle group; no search uses it since 2026-11-22.) A search without a `related` fetcher has no related
+// pages (fork: meaning search - the top-bar switch).
 import type { AssetResponseDto } from '@immich/sdk';
 import { groupByDay } from '$lib/utils/dated-results.svelte';
 
@@ -75,8 +76,9 @@ export class ExpandingSearch {
    * first batch comes on its own, more only through an explicit request (a "more related pages" button calling next).
    */
   get canAutoLoad() {
-    // fork: related pages sit apart under a divider and load only on request, the first batch too
-    return !this.done && this.stage !== 'related';
+    // fork: meaning search - related pages sit apart under a divider; their first batch loads by itself, because the
+    // top-bar switch is the request (before that only on a button under the list)
+    return !this.done && (this.stage !== 'related' || this.#relatedBatches === 0);
   }
 
   /** All results so far in display order. */
@@ -107,15 +109,16 @@ export class ExpandingSearch {
 
   /**
    * Load the next page of the current group; returns how many new assets it added. A group that ends here goes on to
-   * the next one in the same load, so a short whole-word list shows its word forms and related pages at once; a group
-   * with more pages waits for the next load (a scroll to the end). Related pages come one batch per load.
+   * the next one in the same load, so a short whole-word list shows its word forms and the first related pages at
+   * once; a group with more pages waits for the next load (a scroll to the end). Related pages come one batch per
+   * load, and only the first batch may share a load with the groups before it.
    */
   async next(): Promise<number> {
     let added = 0;
     for (let request = 0; request < MAX_REQUESTS_PER_LOAD && !this.done; request++) {
       const section = this.#stages[this.#stage];
-      if (section === 'related' && request > 0) {
-        break; // related pages only on request (a load that starts in the related group)
+      if (section === 'related' && request > 0 && this.#relatedBatches > 0) {
+        break; // more related pages only on request (a load that starts in the related group)
       }
       const { items, nextPage } = await this.#fetchers[section]!(this.#page);
       if (section === 'related') {

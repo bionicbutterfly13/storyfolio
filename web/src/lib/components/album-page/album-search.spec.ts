@@ -7,7 +7,7 @@ import { init, register, waitLocale } from 'svelte-i18n';
 import { goto } from '$app/navigation';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { JournalFilter, journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
-import { searchExpandManager } from '$lib/managers/search-expand-manager.svelte';
+import { meaningSearchManager } from '$lib/managers/meaning-search-manager.svelte';
 // fork: search expand
 import { getAlbumSearchQuery, withAlbumSearchQuery } from '$lib/utils/album-search';
 import { renderWithTooltips } from '$tests/helpers';
@@ -103,8 +103,8 @@ beforeEach(() => {
   localStorage.clear();
   journalFilterManager.reload();
   // the tests below 'album page search' cover the whole-word search (the earlier behaviour, still selectable)
-  localStorage.setItem('search-expand', 'exact');
-  searchExpandManager.reload();
+  localStorage.setItem('meaning-search', 'off');
+  meaningSearchManager.reload();
 });
 
 afterEach(() => {
@@ -255,8 +255,8 @@ describe('album page search, expanded (default)', () => {
   }
 
   beforeEach(() => {
-    localStorage.removeItem('search-expand');
-    searchExpandManager.reload();
+    localStorage.removeItem('meaning-search');
+    meaningSearchManager.reload();
     vi.stubGlobal('IntersectionObserver', OnScreen);
   });
 
@@ -289,20 +289,19 @@ describe('album page search, expanded (default)', () => {
     const value = album();
     const sut = renderAlbum(value, '?q=zest');
 
-    // related pages sit apart below a divider and load only on request
-    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(1), { timeout: 30_000 });
-    expect(searchDescriptionSemantic).not.toHaveBeenCalled();
-    expect(sut.getByTestId('related-divider')).toBeInTheDocument();
-    await fireEvent.click(sut.getByTestId('show-related'));
-    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(2));
+    // with the meaning search switched on (top bar), the pages close in meaning load by
+    // themselves at the bottom, under a red line that says "Meaning search"; no button under the list
+    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(2), { timeout: 30_000 });
     expect(sut.queryByTestId('show-related')).toBeNull();
     expect(sut.getAllByTestId('related-divider')).toHaveLength(1);
+    expect(sut.getByTestId('related-divider')).toHaveTextContent('Meaning search');
+    expect(sut.getByTestId('meaning-search-toggle')).toHaveAttribute('aria-pressed', 'true');
     expect(sut.getAllByTestId('result-section-header').map((header) => header.dataset.section)).toEqual([
       'word',
       'related',
     ]);
     expect(sut.getAllByTestId('result-section-header')[0]).toHaveTextContent('Exact word');
-    expect(sut.getAllByTestId('result-section-header')[1]).toHaveTextContent('Related by meaning');
+    expect(sut.getAllByTestId('result-section-header')[1]).toHaveTextContent('Meaning search');
     // each page once, in its first group; dates ascending within each group
     expect(sut.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toEqual([
       'w2',
@@ -338,20 +337,20 @@ describe('album page search, expanded (default)', () => {
     await waitFor(() => expect(sut.getAllByTestId('dated-result')).toHaveLength(6));
   });
 
-  it('"Exact words only" goes back to the whole-word search with no groups', async () => {
+  it('switching the meaning search off goes back to the whole-word search with no groups', async () => {
     serve();
     const sut = renderAlbum(album(), '?q=zest');
-    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(1), { timeout: 30_000 });
+    await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(2), { timeout: 30_000 });
 
     searchAllText.mockClear();
     searchDescriptionSemantic.mockClear();
-    await fireEvent.click(sut.getByTestId('search-expand-toggle'));
+    await fireEvent.click(sut.getByTestId('meaning-search-toggle'));
     flushSync();
     await waitFor(() => expect(sut.getAllByTestId('dated-result')).toHaveLength(2));
     expect(sut.queryAllByTestId('result-section-header')).toHaveLength(0);
     expect(searchAllText).toHaveBeenCalledOnce();
     expect(searchAllText.mock.calls[0][0].allTextSearchDto).not.toHaveProperty('wordForms');
     expect(searchDescriptionSemantic).not.toHaveBeenCalled();
-    expect(localStorage.getItem('search-expand')).toBe('exact');
+    expect(localStorage.getItem('meaning-search')).toBe('off');
   });
 });

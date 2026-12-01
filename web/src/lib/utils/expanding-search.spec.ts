@@ -1,5 +1,6 @@
 // fork: search expand - the grouped text search: whole words, word forms, related pages; each asset once, groups in
-// order, each group by date; related pages sit apart and load only on request, one batch per request.
+// order, each group by date; related pages sit apart at the end: the first batch loads by itself once the earlier
+// groups end (fork: meaning search), more batches only on request, one per request.
 import type { AssetResponseDto } from '@immich/sdk';
 import { ExpandingSearch, orderBySection, type SearchPage } from '$lib/utils/expanding-search';
 
@@ -27,18 +28,14 @@ describe(ExpandingSearch.name, () => {
       ),
     });
 
-    // short whole-word and word-form lists end at once, so one load shows both; related pages wait for a request
+    // short whole-word and word-form lists end at once, so one load shows both and goes on to the first batch of
+    // related pages (fork: meaning search): by date (r2 before r1), never repeating w1/f1
     await search.next();
     expect(search.sectionOf(w1)).toBe('word'); // first group that found it wins
-    expect(search.items.map(({ id }) => id)).toEqual(['w2', 'w1', 'f1']);
-    expect(search.stage).toBe('related');
-    expect(search.canAutoLoad).toBe(false);
-
-    // the request: related by date (r2 before r1), never repeating w1/f1
-    await search.next();
     expect(search.items.map(({ id }) => id)).toEqual(['w2', 'w1', 'f1', 'r2', 'r1']);
+    expect(search.stage).toBe('related');
     expect(search.sectionOf(r1)).toBe('related');
-    expect(search.canAutoLoad).toBe(false);
+    expect(search.canAutoLoad).toBe(false); // more related pages only on request
     expect(search.done).toBe(false);
 
     await search.next();
@@ -52,9 +49,9 @@ describe(ExpandingSearch.name, () => {
     const forms = pages({ items: [asset('f1', '1994-03-01')], nextPage: null });
     const related = pages({ items: [asset('r1', '1994-01-01')], nextPage: null });
     const search = new ExpandingSearch({ word, forms, related });
-    expect(await search.next()).toBe(1);
-    expect(search.items.map(({ id }) => id)).toEqual(['f1']);
-    expect(related).not.toHaveBeenCalled();
+    expect(await search.next()).toBe(2);
+    expect(search.items.map(({ id }) => id)).toEqual(['f1', 'r1']);
+    expect(related).toHaveBeenCalledOnce();
   });
 
   it('a group with more pages waits for the next load before the next group starts', async () => {
@@ -68,9 +65,25 @@ describe(ExpandingSearch.name, () => {
     expect(await search.next()).toBe(1);
     expect(search.stage).toBe('word');
     expect(forms).not.toHaveBeenCalled();
-    expect(await search.next()).toBe(2);
-    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'w2', 'f1']);
-    expect(related).not.toHaveBeenCalled();
+    expect(related).not.toHaveBeenCalled(); // related pages never come before the earlier groups end
+    expect(await search.next()).toBe(3);
+    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'w2', 'f1', 'r1']);
+    expect(related).toHaveBeenCalledOnce();
+  });
+
+  // fork: meaning search - the first batch needs no request; a scroll to the end never loads a second one
+  it('loads the first related batch by itself and later batches only on request', async () => {
+    const related = pages(
+      { items: [asset('r1', '1994-01-01')], nextPage: '2' },
+      { items: [asset('r2', '1994-01-02')], nextPage: null },
+    );
+    const search = new ExpandingSearch({ word: pages({ items: [], nextPage: null }), related });
+    expect(search.canAutoLoad).toBe(true);
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['r1']);
+    expect(related).toHaveBeenCalledOnce();
+    expect(search.stage).toBe('related');
+    expect(search.canAutoLoad).toBe(false);
   });
 
   it('without forms and related fetchers it is the plain whole-word search, paged', async () => {
@@ -96,7 +109,6 @@ describe(ExpandingSearch.name, () => {
       { descending: true },
     );
     await search.next();
-    await search.next();
     expect(search.items.map(({ id }) => id)).toEqual(['new', 'old', 'r-new', 'r-old']);
     search.remove(['old', 'r-new']);
     expect(search.items.map(({ id }) => id)).toEqual(['new', 'r-old']);
@@ -111,8 +123,8 @@ describe(orderBySection.name, () => {
     expect(orderBySection(list, ({ id }) => sections[id]).map(({ id }) => id)).toEqual(['b', 'c', 'a']);
   });
 
-  // fork: search groups - exact words, then words containing a term (auto-loading, by date), then related on request
-  it('lists whole words, then the contains group, then related pages on request, each asset once', async () => {
+  // fork: search groups - exact words, then words containing a term (auto-loading, by date), then related pages
+  it('lists whole words, then the contains group, then related pages, each asset once', async () => {
     const w1 = asset('w1', '1994-07-26');
     const c1 = asset('c1', '1994-08-01');
     const c2 = asset('c2', '1994-01-01');
@@ -126,14 +138,12 @@ describe(orderBySection.name, () => {
     expect(search.stage).toBe('partial');
     expect(search.canAutoLoad).toBe(true); // more contains pages come with the next scroll
 
-    await search.next();
-    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'c2', 'c1']);
-    expect(search.stage).toBe('related');
-    expect(search.canAutoLoad).toBe(false);
     expect(related).not.toHaveBeenCalled();
 
     await search.next();
     expect(search.items.map(({ id }) => id)).toEqual(['w1', 'c2', 'c1', 'r1']);
+    expect(search.done).toBe(true);
+    expect(search.canAutoLoad).toBe(false);
     expect([search.count('word'), search.count('partial'), search.count('related')]).toEqual([1, 2, 1]);
   });
 });

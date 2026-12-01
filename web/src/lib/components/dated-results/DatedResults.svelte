@@ -32,7 +32,7 @@
     sectionOf?: (asset: AssetResponseDto) => ResultSection | undefined;
     /** fork: search expand - count and highlight word forms too ("zestful" for "zest") */
     wordForms?: boolean;
-    /** fork: search expand - shows a "more related pages" button under the related group */
+    /** fork: search expand - shows a "more related pages" button under the related group (the first batch needs none) */
     onMoreRelated?: () => void;
     /** fork: meaning highlight - the passage of a related page that carries the related meaning */
     passageOf?: (asset: AssetResponseDto) => MentionRange | undefined;
@@ -188,6 +188,15 @@
   <hr class="my-8 h-1 rounded-full border-0 bg-blue-500 dark:bg-blue-400" data-testid={testId} />
 {/snippet}
 
+<!-- fork: meaning search - a red 4px line that carries the words "Meaning search" -->
+{#snippet meaningDivider()}
+  <div class="my-8 flex items-center gap-3" data-testid="related-divider">
+    <hr class="h-1 flex-1 rounded-full border-0 bg-red-500 dark:bg-red-400" />
+    <span class="text-base font-semibold text-red-600 dark:text-red-400">{$t('search_section_related')}</span>
+    <hr class="h-1 flex-1 rounded-full border-0 bg-red-500 dark:bg-red-400" />
+  </div>
+{/snippet}
+
 <div class="mx-auto w-full max-w-6xl" data-testid="dated-results">
   {#if terms.length > 0}
     <div
@@ -240,7 +249,7 @@
     <!-- fork: search expand - a labelled block per result group -->
     {#if block.section === 'related'}
       <!-- fork: search expand - related pages sit apart: they may not contain the word -->
-      {@render divider('related-divider')}
+      {@render meaningDivider()}
     {:else if block.section === 'partial' && blockIndex > 0}
       <!-- fork: search groups - words that only contain the term sit apart from the exact word -->
       {@render divider('partial-divider')}
@@ -331,13 +340,13 @@
       </div>
     {/if}
   {/each}
-  {#if onMoreRelated && !sections.some((block) => block.section === 'related')}
-    <!-- fork: search expand - related pages load only on request, below a divider -->
-    {@render divider('related-divider')}
+  {#if onMoreRelated && sections.every((block) => block.section !== 'related')}
+    <!-- fork: meaning search - the first batch only repeated pages already listed above: more on request -->
+    {@render meaningDivider()}
     <div class="mb-6 flex flex-col items-center gap-2">
       <p class="text-sm text-gray-500 dark:text-gray-400">{$t('search_section_related_note')}</p>
-      <Button size="small" variant="ghost" color="secondary" data-testid="show-related" onclick={onMoreRelated}>
-        {$t('search_show_related')}
+      <Button size="small" variant="ghost" color="secondary" data-testid="more-related" onclick={onMoreRelated}>
+        {$t('search_more_related')}
       </Button>
     </div>
   {/if}

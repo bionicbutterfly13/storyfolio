@@ -25,6 +25,10 @@ export type SearchContext = {
   language?: string;
   order: AssetOrder;
   journal?: JournalFilter;
+  /** fork: search groups - the "contains the word" group of an all-text search (default on) */
+  expanded?: boolean;
+  /** fork: meaning search - the related-by-meaning group of an all-text search (default on) */
+  meaning?: boolean;
 };
 
 const isSmart = (terms: SearchTerms, smartSearchEnabled: boolean) =>
@@ -85,9 +89,12 @@ export type SearchPageOutcome = 'done' | 'failed' | 'stale';
 /**
  * fork: search expand - an all-text search as groups: whole words (the plain all-text search), then (fork: search
  * groups) the pages that hold a term only inside a longer word, then the pages closest in meaning (page-text
- * embeddings), with the same filters.
+ * embeddings), with the same filters. Each of the two later groups has its own switch (`expanded`, `meaning`).
  */
-export const allTextFetchers = (searchDto: SearchTerms, { order, journal }: SearchContext): SectionFetchers => {
+export const allTextFetchers = (
+  searchDto: SearchTerms,
+  { order, journal, expanded = true, meaning = true }: SearchContext,
+): SectionFetchers => {
   const { allText = '', ...otherFilters } = searchDto;
   const journalFilter = journal ? journalParams(journal) : {};
   const pageOf = async (request: Promise<SearchResult>) => {
@@ -112,20 +119,23 @@ export const allTextFetchers = (searchDto: SearchTerms, { order, journal }: Sear
     // fork: exact words - whole words only: "carol" never lists "Carolina" here
     word: (page) => allTextPage(page, false),
     // fork: search groups - "Carolina" for "carol", "speedbumper" for "bump": a group of its own
-    partial: (page) => allTextPage(page, true),
-    related: (page) =>
-      pageOf(
-        searchDescriptionSemantic({
-          descriptionSemanticSearchDto: {
-            visibility: AssetVisibility.Timeline,
-            ...otherFilters,
-            query: allText,
-            page,
-            size: RELATED_PAGE_SIZE,
-            ...journalFilter,
-          },
-        }),
-      ),
+    ...(expanded && { partial: (page: number) => allTextPage(page, true) }),
+    // fork: meaning search - only with the top-bar switch on
+    ...(meaning && {
+      related: (page: number) =>
+        pageOf(
+          searchDescriptionSemantic({
+            descriptionSemanticSearchDto: {
+              visibility: AssetVisibility.Timeline,
+              ...otherFilters,
+              query: allText,
+              page,
+              size: RELATED_PAGE_SIZE,
+              ...journalFilter,
+            },
+          }),
+        ),
+    }),
   };
 };
 

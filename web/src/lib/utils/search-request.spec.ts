@@ -56,6 +56,17 @@ describe('runSearch', () => {
     expect(calls().pageText).toEqual([[{ descriptionSemanticSearchDto: { ...base, page: 1, size: 20 } }]]);
   });
 
+  // fork: meaning search - each group has its own switch: "longer words too" (expanded) and "meaning search"
+  it('leaves out the group whose switch is off', () => {
+    const terms = { allText: 'zest' };
+    const exactAndMeaning = allTextFetchers(terms, { ...context, expanded: false });
+    expect(exactAndMeaning.partial).toBeUndefined();
+    expect(exactAndMeaning.related).toBeDefined();
+    const wordsOnly = allTextFetchers(terms, { ...context, meaning: false });
+    expect(wordsOnly.partial).toBeDefined();
+    expect(wordsOnly.related).toBeUndefined();
+  });
+
   it('sends all text to the all-text endpoint, oldest first', async () => {
     await runSearch({ allText: 'river mother', city: 'Boston', page: 1 }, context);
     expect(calls().allText).toEqual([

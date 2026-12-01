@@ -1,6 +1,6 @@
-// fork: search expand - whether text searches (album search, all-text search) add word forms and related pages
-// after the whole-word matches. "expanded" (default) lists three labelled groups: whole word, word forms (zest ->
-// zestful, zesty), related by meaning (page-text embeddings). "exact" is the earlier behaviour: whole words only.
+// fork: search expand - whether the all-text search adds, after the whole-word matches, the pages that hold a term
+// only inside a longer word (fork: search groups). "expanded" (default) lists that group; "exact" is whole words
+// only. The pages close in meaning have their own switch since 2026-12-01 (meaning-search-manager).
 const STORAGE_KEY = 'search-expand';
 
 export type SearchExpandMode = 'expanded' | 'exact';

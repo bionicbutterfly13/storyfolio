@@ -74,13 +74,13 @@ export const searchAlbumRelated = (albumId: string, query: string, { page, journ
   });
 
 /**
- * fork: search expand - the album search as groups: whole words, then (expanded) word forms and related pages.
- * `expanded` false is the earlier search: whole words only.
+ * fork: search expand - the album search as groups: whole words, then the pages closest in meaning.
+ * `meaning` false (fork: meaning search - the top-bar switch) is the earlier search: whole words only.
  */
 export const albumSearchFetchers = (
   albumId: string,
   query: string,
-  { order, journal, expanded }: { order: AssetOrder; journal: JournalFilter; expanded: boolean },
+  { order, journal, meaning }: { order: AssetOrder; journal: JournalFilter; meaning: boolean },
 ): SectionFetchers => {
   const pageOf = async (request: Promise<{ assets: { items: AssetResponseDto[]; nextPage: string | null } }>) => {
     const { assets } = await request;
@@ -89,7 +89,7 @@ export const albumSearchFetchers = (
   return {
     word: (page) => pageOf(searchAlbumPageText(albumId, query, { page, order, journal })),
     // fork: exact words - no word-forms group
-    ...(expanded && {
+    ...(meaning && {
       related: (page: number) => pageOf(searchAlbumRelated(albumId, query, { page, journal })),
     }),
   };
