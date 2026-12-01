@@ -287,3 +287,13 @@ depends on the page before it), the pages that are `gone`, and `read`: all of th
 `runs(pages, order)` cuts a set of pages into stretches that follow each other, so a reader gets each stretch
 with the end of the page before it. `carried_spans(old_spans, new_spans, read)` names the spans whose labels
 still stand: same id, kind and parts as before, and no page that is read again.
+
+Settling entry starts. Readers mark, per page, the lines on which an entry starts (`[[line, "d"|"n"], ...]`).
+`starts.py` holds the rules, on ids and line numbers only. `settle({page: [read, read(, read)]})` returns the
+settled starts and the pages still open: two reads with the same lines settle a page (dated when either read says
+so); two reads that differ leave it open for a third; three reads are settled by `vote` (a start needs two
+readers within one line of each other; the line most of them chose, the lowest on a tie; dated when at least
+half say so). `breaks(answers_a, answers_b, order)` names the pages both transition readers answered `G` (the
+page does not follow on from the page before it). `update(old_starts, old_breaks, new_starts, new_breaks, order)`
+gives the starts and breaks of every ordered page after a later batch: pages read again take the new result,
+the others keep what they had. Its two parts are the `--starts` and `--breaks` inputs of `entries.py spans`.
