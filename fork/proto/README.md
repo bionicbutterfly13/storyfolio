@@ -229,6 +229,15 @@ label that every one of at least two extra readers gives, and the kept set lacks
 `"source": "extra"`, so it goes to review; a topic that needs another topic (`needs`) is added only when that
 topic is kept or added with it. Role codes are those of `rules.py`. The module reads and writes no files.
 
+Place mentions. For the lists a find-all question really asks for (where the author lived, and when),
+labelled entries are read once more and each mention of a place is recorded on one line, `mentions.py`:
+`<segment>: <relation>[?] | <place> | <in> | <level> | <when> | <with>`, or `<segment>: -` for none. The
+relations (`lives`, `moved-in`, `moved-out`, `plans`, `considers`, `stays`, `lived`, `household`, `detail`,
+`address`) and levels (`city`, `area`, `home`, `room`) are listed in the module. `parse_lines` checks a reader's
+lines for a part (every segment answered, six fields, known codes) and reports every problem at once;
+`place_key` and `distinct_places` reduce place names for joining the same place written in different ways. The
+module reads and writes no files.
+
 Answer key and find-all scores. `answer_key.py` turns judged topic labels into a queries file that
 `run_offline.py`, `compare_runs.py` and `summarize_runs.py` read. A query's id is the topic id of its labels.
 Per query and page of `--pool` (the pages the runs rank): `relevant` when any part of the page has a sure label
