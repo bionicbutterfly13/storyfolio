@@ -87,15 +87,22 @@ def parse_rows(stdout):
     return lines, words
 
 
-def write_atomic(out, lines):
+def safe_target(out):
+    """The path a write to `out` really lands on, after the guards: symbolic links are resolved before any '..',
+    as the system resolves them, so the file and its temporary copy go where the guard looked, never by a lexical
+    reading of the path."""
     refuse_unsafe_outputs([out])
-    directory = os.path.dirname(os.path.abspath(out))
-    fd, tmp = tempfile.mkstemp(dir=directory, prefix='.pages-', suffix='.tmp')
+    return os.path.realpath(out)
+
+
+def write_atomic(out, lines):
+    target = safe_target(out)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), prefix='.pages-', suffix='.tmp')
     try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             f.write('\n'.join(lines) + '\n')
-        os.replace(tmp, out)
+        os.replace(tmp, target)
     except BaseException:
         if os.path.exists(tmp):
             os.unlink(tmp)

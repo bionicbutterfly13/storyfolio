@@ -328,13 +328,13 @@ def print_counts(rules):
 def write_new(out, text):
     """Write a file that must not exist yet. Raises FileExistsError, and leaves the file alone, if it does
     by the time of writing."""
-    export_pages.refuse_unsafe_outputs([out])
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(out)), prefix='.rules-', suffix='.tmp')
+    target = export_pages.safe_target(out)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), prefix='.rules-', suffix='.tmp')
     try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, 'w', encoding='utf-8') as f:
             f.write(text + '\n')
-        os.link(tmp, out)  # unlike a rename, a link never replaces an existing file
+        os.link(tmp, target)  # unlike a rename, a link never replaces an existing file
     finally:
         os.unlink(tmp)
 

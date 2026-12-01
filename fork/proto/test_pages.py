@@ -138,6 +138,27 @@ class Write(unittest.TestCase):
             ep.write_atomic(out, [json.dumps(rec('z'))])
             self.assertEqual([p.id for p in pg.load_pages(out)], ['z'])
 
+    def test_a_link_then_dot_dot_writes_only_where_the_guard_looked(self):
+        """repo/link points outside the repo; repo/link/../x.json is outside the repo too, and so is every temporary
+        file of the write (a lexical .. would put it in the repo)."""
+        with tempfile.TemporaryDirectory() as d:
+            repo, data = os.path.join(d, 'repo'), os.path.join(d, 'data')
+            os.makedirs(os.path.join(repo, '.git'))
+            os.makedirs(os.path.join(data, 'sub'))
+            os.symlink(os.path.join(data, 'sub'), os.path.join(repo, 'link'))
+            out = os.path.join(repo, 'link', '..', 'answers.json')
+            made = []
+            real_mkstemp = ep.tempfile.mkstemp
+
+            def spy(*a, **kw):
+                made.append(os.path.realpath(kw['dir']))
+                return real_mkstemp(*a, **kw)
+            with mock.patch('export_pages.tempfile.mkstemp', side_effect=spy):
+                ep.write_atomic(out, ['{}'])
+            self.assertTrue(os.path.exists(os.path.join(data, 'answers.json')))
+            self.assertEqual(made, [os.path.realpath(data)])
+            self.assertEqual(sorted(os.listdir(repo)), ['.git', 'link'])
+
     def test_failure_leaves_no_temp_and_keeps_old(self):
         with tempfile.TemporaryDirectory() as d:
             out = os.path.join(d, 'pages.jsonl')
