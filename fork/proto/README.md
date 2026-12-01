@@ -278,3 +278,12 @@ query or holds one twice, and malformed rankings:
 Tests (synthetic text only):
 
     python3 -m unittest -v
+
+Later batches of pages. Judging is done once per page and kept. After a new export (pages added, edited or
+re-dated), `changes.py` says what has to be read again; it handles ids only. `pages_to_read(old_order, new_order,
+old_text, new_text)` gives the `new` pages, the `changed` pages (text differs), the pages `after` them (their
+page before is new, changed or another page than it was, and whether an entry starts at the top of a page
+depends on the page before it), the pages that are `gone`, and `read`: all of these in the new order.
+`runs(pages, order)` cuts a set of pages into stretches that follow each other, so a reader gets each stretch
+with the end of the page before it. `carried_spans(old_spans, new_spans, read)` names the spans whose labels
+still stand: same id, kind and parts as before, and no page that is read again.
