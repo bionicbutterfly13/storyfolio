@@ -1,7 +1,7 @@
 // fork: search groups, meaning highlight - what the search results page knows about each result, for the asset viewer
 // opened from it: the group the result is in (the partial-words group highlights terms inside longer words) and, for
-// related-by-meaning pages, the passage closest in meaning to the query (POST /search/description-semantic/passages,
-// asked only for the related pages that come into view, a few at a time).
+// the pages that want one (wantsPassage), the passage closest in meaning to the query
+// (POST /search/description-semantic/passages, asked only for the pages that come into view, a few at a time).
 import { searchDescriptionPassages } from '@immich/sdk';
 import { SvelteMap } from 'svelte/reactivity';
 import type { ResultSection } from '$lib/utils/expanding-search';
@@ -14,8 +14,16 @@ export const PASSAGE_BATCH_SIZE = 4;
 /** Requests for pages that come into view within this time go out together. */
 const PASSAGE_BATCH_DELAY_MS = 50;
 
+/**
+ * Whether a result page marks its passage closest in meaning to the query: every page found by meaning, and a page
+ * of the other groups whose text holds none of the search words (found by a tag or a file name).
+ */
+export const wantsPassage = (section: ResultSection | undefined, mentionCount: number) =>
+  section === 'related' || (section !== undefined && mentionCount === 0);
+
 export class SearchHighlightManager {
   #query: string | undefined;
+  #passagesOn = true;
   #sectionOf: ((asset: { id: string }) => ResultSection | undefined) | undefined;
   #passages = new SvelteMap<string, Passage>();
   // eslint-disable-next-line svelte/prefer-svelte-reactivity -- bookkeeping only, never rendered
@@ -30,10 +38,15 @@ export class SearchHighlightManager {
     return this.#query;
   }
 
-  /** A new search: drop every passage and pending request. */
-  begin(query: string | undefined, sectionOf?: (asset: { id: string }) => ResultSection | undefined) {
+  /** A new search: drop every passage and pending request. `passages` off (meaning search off): none is asked. */
+  begin(
+    query: string | undefined,
+    sectionOf?: (asset: { id: string }) => ResultSection | undefined,
+    { passages = true }: { passages?: boolean } = {},
+  ) {
     this.#generation++;
     this.#query = query;
+    this.#passagesOn = passages;
     this.#sectionOf = sectionOf;
     this.#passages.clear();
     this.#requested.clear();
@@ -59,9 +72,14 @@ export class SearchHighlightManager {
     return this.#query === undefined ? undefined : this.#sectionOf?.({ id: assetId });
   }
 
-  /** Ask for the passage of a related page (once per page and search). */
+  /** Whether the page with `mentionCount` search words in its text marks a passage in this search (wantsPassage). */
+  wantsPassage(assetId: string, mentionCount: number) {
+    return this.#query !== undefined && this.#passagesOn && wantsPassage(this.sectionOf(assetId), mentionCount);
+  }
+
+  /** Ask for the passage of a page (once per page and search). */
   request(assetId: string) {
-    if (this.#query === undefined || this.#requested.has(assetId)) {
+    if (this.#query === undefined || !this.#passagesOn || this.#requested.has(assetId)) {
       return;
     }
     this.#requested.add(assetId);

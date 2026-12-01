@@ -3,6 +3,7 @@
   // with its full page text on the right, a mention counter with previous/next, and an on-demand narrative summary.
   import HighlightedText from '$lib/components/dated-results/HighlightedText.svelte';
   import MentionBar from '$lib/components/dated-results/MentionBar.svelte';
+  import { wantsPassage } from '$lib/managers/search-highlight-manager.svelte'; // fork: meaning highlight
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
   import { collectMentions, groupByDay, journalDay, MentionCursor } from '$lib/utils/dated-results.svelte';
@@ -34,10 +35,10 @@
     wordForms?: boolean;
     /** fork: search expand - shows a "more related pages" button under the related group (the first batch needs none) */
     onMoreRelated?: () => void;
-    /** fork: meaning highlight - the passage of a related page that carries the related meaning */
+    /** fork: meaning highlight - the passage of a page that carries the meaning of the search (wantsPassage) */
     passageOf?: (asset: AssetResponseDto) => MentionRange | undefined;
-    /** fork: meaning highlight - a related page came into view (or near it): its passage is wanted */
-    onRelatedVisible?: (asset: AssetResponseDto) => void;
+    /** fork: meaning highlight - a page that marks a passage came into view (or near it): its passage is wanted */
+    onPassageWanted?: (asset: AssetResponseDto) => void;
   }
 
   let {
@@ -53,7 +54,7 @@
     wordForms = false,
     onMoreRelated,
     passageOf,
-    onRelatedVisible,
+    onPassageWanted,
   }: Props = $props();
 
   // fork: search expand - one block per result group (a single unlabelled block without sectionOf)
@@ -128,42 +129,43 @@
     );
   };
 
-  // fork: meaning highlight - related pages ask for their passage when they come near the screen, so only the pages
-  // actually looked at are embedded; without IntersectionObserver (tests, old browsers) every related page asks at once
-  let relatedObserver: IntersectionObserver | undefined;
+  // fork: meaning highlight - the pages that mark a passage (wantsPassage) ask for it when they come near the screen,
+  // so only the pages actually looked at are embedded; without IntersectionObserver (tests, old browsers) each asks
+  // at once
+  let passageObserver: IntersectionObserver | undefined;
   // not reactive on purpose: only the observer callback reads it
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
-  const relatedById = new Map<string, AssetResponseDto>();
-  const watchRelated = (asset: AssetResponseDto) => (element: HTMLElement) => {
-    if (!onRelatedVisible) {
+  const passageById = new Map<string, AssetResponseDto>();
+  const watchPassage = (asset: AssetResponseDto) => (element: HTMLElement) => {
+    if (!onPassageWanted) {
       return;
     }
     if (typeof IntersectionObserver === 'undefined') {
-      onRelatedVisible(asset);
+      onPassageWanted(asset);
       return;
     }
-    relatedObserver ??= new IntersectionObserver(
+    passageObserver ??= new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           const id = (entry.target as HTMLElement).dataset.assetId;
-          const visible = id && entry.isIntersecting ? relatedById.get(id) : undefined;
+          const visible = id && entry.isIntersecting ? passageById.get(id) : undefined;
           if (!visible) {
             continue;
           }
-          onRelatedVisible?.(visible);
-          relatedObserver?.unobserve(entry.target);
+          onPassageWanted?.(visible);
+          passageObserver?.unobserve(entry.target);
         }
       },
       { rootMargin: '600px 0px' },
     );
-    relatedById.set(asset.id, asset);
-    relatedObserver.observe(element);
+    passageById.set(asset.id, asset);
+    passageObserver.observe(element);
     return () => {
-      relatedObserver?.unobserve(element);
-      relatedById.delete(asset.id);
+      passageObserver?.unobserve(element);
+      passageById.delete(asset.id);
     };
   };
-  $effect(() => () => relatedObserver?.disconnect());
+  $effect(() => () => passageObserver?.disconnect());
 
   let sentinel = $state<HTMLElement>();
   $effect(() => {
@@ -284,12 +286,13 @@
         </h2>
         {#each group.items as asset (asset.id)}
           {@const item = byId.get(asset.id)}
+          {@const marksPassage = !!item?.text && wantsPassage(block.section, item.mentions.length)}
           <article
             id="dated-result-{asset.id}"
             class="mb-4 grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]"
             data-testid="dated-result"
             data-asset-id={asset.id}
-            {@attach block.section === 'related' ? watchRelated(asset) : undefined}
+            {@attach marksPassage ? watchPassage(asset) : undefined}
           >
             <button
               type="button"
@@ -322,7 +325,7 @@
                   mentions={item.mentions}
                   firstMention={item.firstMention}
                   current={cursor.current}
-                  passage={block.section === 'related' ? passageOf?.(asset) : undefined}
+                  passage={marksPassage ? passageOf?.(asset) : undefined}
                 />
               {:else}
                 <p class="text-sm text-gray-500 italic">{$t('no_page_text')}</p>

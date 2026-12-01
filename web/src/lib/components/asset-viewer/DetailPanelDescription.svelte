@@ -35,18 +35,22 @@
   });
   const savedDescription = $derived(savedHere?.id === asset.id ? savedHere.text : (asset.exifInfo?.description ?? ''));
   // fork: search groups, meaning highlight - opened from the all-text results: a page of the partial-words group marks
-  // the terms inside longer words, a related page marks its passage closest in meaning
+  // the terms inside longer words; a page found by meaning, or one whose text holds none of the search words, marks
+  // its passage closest in meaning (wantsPassage)
   const resultSection = $derived(
     searchHighlightManager.isFor(page.url) ? searchHighlightManager.sectionOf(asset.id) : undefined,
   );
   const mentions = $derived(
     findMentions(savedDescription, mentionTerms, resultSection === 'partial' ? { partialWords: true } : {}),
   );
-  const passage = $derived(
-    resultSection === 'related' ? searchHighlightManager.passageFor(asset.id, savedDescription) : undefined,
+  const marksPassage = $derived(
+    resultSection !== undefined &&
+      savedDescription !== '' &&
+      searchHighlightManager.wantsPassage(asset.id, mentions.length),
   );
+  const passage = $derived(marksPassage ? searchHighlightManager.passageFor(asset.id, savedDescription) : undefined);
   $effect(() => {
-    if (resultSection === 'related') {
+    if (marksPassage) {
       searchHighlightManager.request(asset.id);
     }
   });

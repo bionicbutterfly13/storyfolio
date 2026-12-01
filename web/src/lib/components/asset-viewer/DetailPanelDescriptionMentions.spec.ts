@@ -251,6 +251,42 @@ describe('DetailPanelDescription mentions', () => {
       expect(document.querySelectorAll('mark[data-mention]')).toHaveLength(2);
     });
 
+    // a page found by a tag (none of the search words in its text) shows its closest part too
+    it('a page whose text holds none of the search words marks its passage closest in meaning', async () => {
+      url.value = searchUrl('moon');
+      const start = TEXT.indexOf('Then');
+      const end = TEXT.indexOf(' Rex again');
+      sdk.searchDescriptionPassages.mockReset().mockResolvedValue({
+        items: [{ assetId: 'asset-a', start, end, text: TEXT.slice(start, end), score: 0.5 }],
+      });
+      searchHighlightManager.begin('moon', () => 'word');
+      renderWithTooltips(DetailPanelDescription, { asset, isOwner: false });
+      await waitFor(() => expect(document.querySelector('mark[data-passage]')).not.toBeNull());
+      expect(sdk.searchDescriptionPassages).toHaveBeenCalledWith({
+        descriptionPassagesDto: { query: 'moon', assetIds: ['asset-a'] },
+      });
+      expect([...document.querySelectorAll('mark[data-passage]')].map((mark) => mark.textContent).join('')).toBe(
+        'Then the X-rex.',
+      );
+      expect(document.querySelectorAll('mark[data-mention]')).toHaveLength(0);
+    });
+
+    it('a page that holds a search word, or any page with the meaning search off, asks for no passage', async () => {
+      sdk.searchDescriptionPassages.mockReset().mockResolvedValue({ items: [] });
+      url.value = searchUrl('rex');
+      searchHighlightManager.begin('rex', () => 'word');
+      const first = renderWithTooltips(DetailPanelDescription, { asset, isOwner: false });
+      expect(document.querySelectorAll('mark[data-mention]')).toHaveLength(2);
+      first.unmount();
+
+      url.value = searchUrl('moon');
+      searchHighlightManager.begin('moon', () => 'word', { passages: false });
+      renderWithTooltips(DetailPanelDescription, { asset, isOwner: false });
+      await new Promise((resolve) => setTimeout(resolve, 120));
+      expect(sdk.searchDescriptionPassages).not.toHaveBeenCalled();
+      expect(document.querySelector('mark[data-passage]')).toBeNull();
+    });
+
     it('another search page shows no passage and whole words only', () => {
       url.value = searchUrl('sun');
       searchHighlightManager.begin('rex', () => 'partial');

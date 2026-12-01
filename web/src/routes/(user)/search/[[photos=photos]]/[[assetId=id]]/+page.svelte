@@ -174,8 +174,11 @@
     expandingSearch = undefined; // fork: search expand
     canLoadMoreRelated = false;
     // fork: search groups, meaning highlight - the viewer opened from these results reads their groups and passages
-    searchHighlightManager.begin(expandedAllText ? terms.allText : undefined, (asset) =>
-      expandingSearch?.sectionOf(asset),
+    // (passages belong to the meaning search: with its switch off none is asked)
+    searchHighlightManager.begin(
+      expandedAllText ? terms.allText : undefined,
+      (asset) => expandingSearch?.sectionOf(asset),
+      { passages: meaningSearchManager.enabled },
     );
     await loadNextPage(true);
   }
@@ -476,7 +479,7 @@
           passageOf={expandedAllText
             ? (asset) => searchHighlightManager.passageFor(asset.id, asset.exifInfo?.description)
             : undefined}
-          onRelatedVisible={expandedAllText ? (asset) => searchHighlightManager.request(asset.id) : undefined}
+          onPassageWanted={expandedAllText ? (asset) => searchHighlightManager.request(asset.id) : undefined}
         />
       {/if}
       <div class:hidden={datedView}>

@@ -1,6 +1,10 @@
 // fork: search groups, meaning highlight - synthetic text only
 import { searchDescriptionPassages } from '@immich/sdk';
-import { PASSAGE_BATCH_SIZE, SearchHighlightManager } from '$lib/managers/search-highlight-manager.svelte';
+import {
+  PASSAGE_BATCH_SIZE,
+  SearchHighlightManager,
+  wantsPassage,
+} from '$lib/managers/search-highlight-manager.svelte';
 
 vi.mock('@immich/sdk', async () => {
   const sdk = await vi.importActual<typeof import('@immich/sdk')>('@immich/sdk');
@@ -82,6 +86,31 @@ describe(SearchHighlightManager.name, () => {
     sut.request('a2');
     await vi.runAllTimersAsync();
     expect(sut.passageFor('a2', text)).toEqual({ start: 17, end: text.length });
+  });
+
+  // a page found by a tag shows the part of its text closest to the search too
+  it('wants a passage for every page found by meaning and for a page whose text holds none of the search words', () => {
+    expect(wantsPassage('related', 2)).toBe(true);
+    expect(wantsPassage('related', 0)).toBe(true);
+    expect(wantsPassage('word', 0)).toBe(true);
+    expect(wantsPassage('partial', 0)).toBe(true);
+    expect(wantsPassage('word', 1)).toBe(false);
+    expect(wantsPassage(undefined, 0)).toBe(false);
+
+    sut.begin('rain', () => 'word');
+    expect(sut.wantsPassage('a1', 0)).toBe(true);
+    expect(sut.wantsPassage('a1', 1)).toBe(false);
+    sut.begin(undefined, () => 'word');
+    expect(sut.wantsPassage('a1', 0)).toBe(false);
+  });
+
+  it('wants and asks for no passage while the meaning search is off', async () => {
+    sut.begin('rain', () => 'word', { passages: false });
+    expect(sut.wantsPassage('a1', 0)).toBe(false);
+    sut.request('a1');
+    await vi.runAllTimersAsync();
+    expect(searchDescriptionPassages).not.toHaveBeenCalled();
+    expect(sut.sectionOf('a1')).toBe('word');
   });
 
   it('belongs only to the search page of the same all-text query', () => {

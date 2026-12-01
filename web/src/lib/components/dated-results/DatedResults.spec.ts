@@ -198,7 +198,7 @@ describe('DatedResults', () => {
       renderGroups({ passageOf });
       const passage = rowOf('r1').querySelectorAll('mark[data-passage]');
       expect([...passage].map((mark) => mark.textContent).join('')).toBe('An untouched wood, nobody had walked there.');
-      // only related pages show a passage
+      // pages that hold a search word show no passage
       expect(rowOf('w1').querySelector('mark[data-passage]')).toBeNull();
       expect(rowOf('c1').querySelector('mark[data-passage]')).toBeNull();
     });
@@ -219,24 +219,55 @@ describe('DatedResults', () => {
           disconnect() {}
         },
       );
-      const onRelatedVisible = vi.fn();
-      renderGroups({ onRelatedVisible });
+      const onPassageWanted = vi.fn();
+      renderGroups({ onPassageWanted });
       const relatedRows = observed.filter((element) => (element as HTMLElement).dataset.assetId === 'r1');
       expect(relatedRows).toHaveLength(1);
-      expect(onRelatedVisible).not.toHaveBeenCalled();
+      expect(onPassageWanted).not.toHaveBeenCalled();
       callback?.(
         [{ target: relatedRows[0], isIntersecting: true } as IntersectionObserverEntry],
         {} as IntersectionObserver,
       );
-      expect(onRelatedVisible).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
-      expect(onRelatedVisible).toHaveBeenCalledTimes(1);
+      expect(onPassageWanted).toHaveBeenCalledWith(expect.objectContaining({ id: 'r1' }));
+      expect(onPassageWanted).toHaveBeenCalledTimes(1);
+    });
+
+    // a page found by a tag (none of the search words in its text) shows its closest part too
+    describe('a page whose text holds none of the search words', () => {
+      const tagged = page('t1', '2019-02-01T08:00:00.000Z', 'A walk in the old wood. Rain later.');
+      const empty = page('e1', '2019-03-01T08:00:00.000Z', '');
+      const all: typeof sections = { ...sections, t1: 'word', e1: 'word' };
+      const renderTagged = (props: Record<string, unknown> = {}) =>
+        renderGroups({
+          assets: [related, partial, exact, tagged, empty],
+          sectionOf: (asset: { id: string }) => all[asset.id],
+          ...props,
+        });
+
+      it('marks its passage, and none on a page that holds a search word', () => {
+        const text = tagged.exifInfo!.description!;
+        const passageOf = vi.fn(() => ({ start: 0, end: text.indexOf(' Rain later.') }));
+        renderTagged({ passageOf });
+        expect([...rowOf('t1').querySelectorAll('mark[data-passage]')].map((mark) => mark.textContent).join('')).toBe(
+          'A walk in the old wood.',
+        );
+        expect(rowOf('w1').querySelector('mark[data-passage]')).toBeNull();
+        expect(rowOf('c1').querySelector('mark[data-passage]')).toBeNull();
+      });
+
+      it('asks for its passage, not for a page without text or with a search word', () => {
+        vi.stubGlobal('IntersectionObserver', undefined);
+        const onPassageWanted = vi.fn();
+        renderTagged({ onPassageWanted });
+        expect(onPassageWanted.mock.calls.map(([asset]) => asset.id)).toEqual(['t1', 'r1']);
+      });
     });
 
     it('asks for every related passage at once without IntersectionObserver', () => {
       vi.stubGlobal('IntersectionObserver', undefined);
-      const onRelatedVisible = vi.fn();
-      renderGroups({ onRelatedVisible });
-      expect(onRelatedVisible.mock.calls.map(([asset]) => asset.id)).toEqual(['r1']);
+      const onPassageWanted = vi.fn();
+      renderGroups({ onPassageWanted });
+      expect(onPassageWanted.mock.calls.map(([asset]) => asset.id)).toEqual(['r1']);
     });
   });
 });
