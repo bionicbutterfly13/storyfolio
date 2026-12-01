@@ -33,6 +33,16 @@ class Add(unittest.TestCase):
             borderline.add(full, 'one more kind of borderline case', blocked, max_types=2)
 
 
+class LoadTypes(unittest.TestCase):
+    def test_a_code_is_one_letter(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = write(os.path.join(d, 'types.json'), {'types': {'ab': 'a type with a two-letter code'}})
+            with self.assertRaises(ValueError):
+                borderline.load_types(path)
+            write(path, {'types': {'a': 'a type with a one-letter code'}})
+            self.assertEqual(list(borderline.load_types(path)), ['a'])
+
+
 class Commands(unittest.TestCase):
     def test_add_and_list(self):
         with tempfile.TemporaryDirectory() as d:

@@ -13,7 +13,7 @@ page    the page whose text is shown; from, to: only those lines of it (inclusiv
 group   items that belong together (a run of pages, an entry, a question); they stand next to each other, and
         the heading of a group is printed above it. Default: the item is its own group.
 answer  false for an item shown only as context (it gets no number); every group holds an item to answer
-note    a short line printed with the item; class: a class for `tally`
+note    a short line printed with the item; class: a code that `tally` counts by
 
 A pass is one reader's read of the items: a folder holding batches.json (from `build`) and answers/ (from `put`).
 Several independent readers each get their own pass of the same items; a pass whose first batch has fewer parts
@@ -30,10 +30,12 @@ Several independent readers each get their own pass of the same items; a pass wh
   tally        how many items got each choice answer, by item class
 """
 import argparse
+import glob
 import hashlib
 import json
 import os
 import random
+import re
 import sys
 
 import answers
@@ -50,6 +52,7 @@ KIND_TEXT = {'d': 'opens with a written date', 'n': 'opens without a written dat
              'open': 'opens the page order; its real start may lie before it',
              'orphan': 'its real start is not on these pages'}
 MAX_CHARS, BATCH_PARTS = 14500, 10
+NAME = re.compile(r'[A-Za-z][A-Za-z0-9_-]*')     # a batch prefix, a batch name, an item class
 
 
 # ---------- items ----------
@@ -190,9 +193,11 @@ def check_items(doc, texts):
             if not all(isinstance(item[k], int) and not isinstance(item[k], bool) for k in ('from', 'to')) \
                     or not 1 <= item['from'] <= item['to'] <= count:
                 errors.append('%s: its lines are not inside its page' % where)
-        for key in ('group', 'note', 'class'):
+        for key in ('group', 'note'):
             if key in item and not isinstance(item[key], str):
                 errors.append('%s: %s must be text' % (where, key))
+        if 'class' in item and not (isinstance(item['class'], str) and NAME.fullmatch(item['class'])):
+            errors.append('%s: a class is a code (a letter, then letters, digits, _ or -)' % where)
         if not isinstance(item.get('answer', True), bool):
             errors.append('%s: answer must be true or false' % where)
         out.append(dict(item, group=item.get('group', item['id']), answer=item.get('answer', True)))
@@ -210,26 +215,28 @@ def check_items(doc, texts):
 
 
 # ---------- cutting ----------
-def cut(groups, max_chars, first_part_chars=None, starts_part=False):
+def cut(groups, max_chars, first_part_chars=None, starts_part=False, measure=None):
     """Parts [[item id, ...], ...] from groups [[(item id, characters, to answer), ...], ...] in order.
 
     A part takes items until the next would pass max_chars (the first part: first_part_chars). A group that fits
     in the current part goes in whole, else it starts a new part; a group larger than a part is cut, only before
     an item to answer and only once the part holds one, so every part has something to answer. With starts_part
-    every group starts a new part."""
+    every group starts a new part. `measure` gives the characters of a list of item ids as one part (default: the
+    sum of their characters); a part goes over the limit only when one item alone does, or when items shown only
+    as context cannot be parted from the item they stand with."""
+    chars = {item: c for group in groups for item, c, _ in group}
+    measure = measure or (lambda ids: sum(chars[i] for i in ids))
     parts, cur = [], []
-    size, has, cap = 0, False, first_part_chars or max_chars
+    has, cap = False, first_part_chars or max_chars
     for group in groups:
-        total = sum(c for _, c, _ in group)
-        if cur and (starts_part or size + total > cap):
+        if cur and (starts_part or measure(cur + [i for i, _, _ in group]) > cap):
             parts.append(cur)
-            cur, size, has, cap = [], 0, False, max_chars
-        for item, chars, to_answer in group:
-            if cur and has and to_answer and size + chars > cap:
+            cur, has, cap = [], False, max_chars
+        for item, _, to_answer in group:
+            if cur and has and to_answer and measure(cur + [item]) > cap:
                 parts.append(cur)
-                cur, size, has, cap = [], 0, False, max_chars
+                cur, has, cap = [], False, max_chars
             cur.append(item)
-            size += chars
             has = has or to_answer
     if cur:
         parts.append(cur)
@@ -257,27 +264,55 @@ def pack(parts, group_of, batch_parts, first_batch_parts=None, one_batch=False):
     return out
 
 
-def _context_chars(item, prev_page, texts, pos, order, show):
-    """Characters of context view prints around an item that follows an item on `prev_page`."""
-    if not order:
-        return 0
-    i, n = pos[item['page']], 0
-    if (show['before_page'] or show['before_chars']) and i and order[i - 1] not in (prev_page, item['page']):
-        before = texts[order[i - 1]]
-        n += len(before) if show['before_page'] else min(show['before_chars'], len(before))
-    if show['after_chars'] and i + 1 < len(order):
-        n += min(show['after_chars'], len(texts[order[i + 1]]))
-    return n
+def part_context(part, texts, order, show):
+    """[(before, after), ...]: the context view prints around each item of a part (a list of items). before is
+    None (nothing), '' (the item's page is the first of the order) or the text shown of the page before; after is
+    None or the text shown of the page after. The page before is shown unless the item before it in the part is
+    that page (or the same page); the page after unless the next item in the part is that page."""
+    pos = {p: i for i, p in enumerate(order or [])}
+    out, prev = [], None
+    for idx, item in enumerate(part):
+        page, before, after = item['page'], None, None
+        i = pos.get(page)
+        if order and (show['before_chars'] or show['before_page']) and page != prev:
+            if i == 0:
+                before = ''
+            elif order[i - 1] != prev:
+                text = texts[order[i - 1]]
+                before = text if show['before_page'] else '...' + text[-show['before_chars']:]
+        nxt = part[idx + 1]['page'] if idx + 1 < len(part) else None
+        if order and show['after_chars'] and i + 1 < len(order) and order[i + 1] not in (nxt, page):
+            after = texts[order[i + 1]][:show['after_chars']] + '...'
+        out.append((before, after))
+        prev = page
+    return out
+
+
+def part_chars(part, texts, order, show):
+    """Characters view shows for a part: the text of its items and the context around them."""
+    return sum(len(item_text(i, texts)) for i in part) + sum(len(b or '') + len(a or '')
+                                                             for b, a in part_context(part, texts, order, show))
+
+
+def over_limit(made, items, texts, order, show, max_chars):
+    """(parts over max_chars, characters of the largest part) of built batches."""
+    sizes = [part_chars([items[i] for i in p], texts, order, show) for b in made.values() for p in b]
+    return sum(1 for n in sizes if n > max_chars), max(sizes)
 
 
 def make_batches(items, texts, order, show, prefix, max_chars=MAX_CHARS, batch_parts=BATCH_PARTS,
                  first_batch_parts=None, first_part_chars=None, starts_part=False, one_batch=False, seed=None,
                  shuffle_groups=False):
     """{batch name: [[item id, ...], ...]} for checked items; names are <prefix>01, <prefix>02, ..."""
+    if not isinstance(prefix, str) or not NAME.fullmatch(prefix):
+        raise ValueError('a prefix is a name: a letter, then letters, digits, _ or -')
     for name, v in (('max_chars', max_chars), ('batch_parts', batch_parts), ('first_batch_parts', first_batch_parts),
                     ('first_part_chars', first_part_chars)):
         if v is not None and (isinstance(v, bool) or not isinstance(v, int) or v < 1):
             raise ValueError('%s must be a whole number from 1' % name)
+    for name in ('before_chars', 'after_chars'):
+        if isinstance(show[name], bool) or not isinstance(show[name], int) or show[name] < 0:
+            raise ValueError('%s must be a whole number, zero or more' % name)
     if (show['before_chars'] or show['before_page'] or show['after_chars']) and not order:
         raise ValueError('context from the pages before and after needs the page order')
     pos = {p: i for i, p in enumerate(order or [])}
@@ -296,14 +331,10 @@ def make_batches(items, texts, order, show, prefix, max_chars=MAX_CHARS, batch_p
             rng.shuffle(members)
     elif shuffle_groups:
         raise ValueError('shuffling the groups needs a seed')
-    sized, prev = [], None
-    for _, members in groups:
-        sized.append([])
-        for item in members:
-            chars = len(item_text(item, texts)) + _context_chars(item, prev, texts, pos, order, show)
-            sized[-1].append((item['id'], chars, item['answer']))
-            prev = item['page']
-    parts = cut(sized, max_chars, first_part_chars, starts_part)
+    by_id = {i['id']: i for i in items}
+    sized = [[(i['id'], len(item_text(i, texts)), i['answer']) for i in members] for _, members in groups]
+    parts = cut(sized, max_chars, first_part_chars, starts_part,
+                lambda ids: part_chars([by_id[i] for i in ids], texts, order, show))
     group_of = {i['id']: i['group'] for i in items}
     packed = pack(parts, group_of, batch_parts, first_batch_parts, one_batch)
     return {'%s%02d' % (prefix, n): b for n, b in enumerate(packed, 1)}
@@ -340,6 +371,50 @@ def write_json(out, obj, inputs=()):
     export_pages.write_atomic(out, [json.dumps(obj, ensure_ascii=False)])
 
 
+def pass_files(pass_dir):
+    """The files of a pass that a command reading it reads: batches.json and every stored part."""
+    return [batches_path(pass_dir)] + sorted(glob.glob(os.path.join(pass_dir, 'answers', '*.json')))
+
+
+def _same_file(a, b):
+    if os.path.realpath(a) == os.path.realpath(b):
+        return True
+    return os.path.exists(a) and os.path.exists(b) and os.path.samefile(a, b)
+
+
+def guard_outputs(outs, inputs=(), passes=()):
+    """The one guard of every command that writes files: each output must be safe to write (not a link, not in a
+    git work tree), may not be an input or a file of a pass it reads, may not lie inside such a pass folder, and
+    two outputs may not be one file under two spellings."""
+    outs = [o for o in outs if o]
+    export_pages.refuse_unsafe_outputs(outs)
+    files = [x for x in inputs if x] + [f for p in passes for f in pass_files(p)]
+    for n, out in enumerate(outs):
+        entries.refuse_output_is_input(out, files)
+        for p in passes:
+            if os.path.realpath(out).startswith(os.path.realpath(p) + os.sep):
+                raise SystemExit('refusing to write %s: it lies inside a pass that is read' % out)
+        for other in outs[:n]:
+            if _same_file(out, other):
+                raise SystemExit('refusing to write %s: two outputs are the same file' % out)
+
+
+def distinct_passes(paths):
+    """Refuse one pass given twice: its reader would count as two independent readers."""
+    paths = [p for p in paths if p]
+    for n, p in enumerate(paths):
+        if any(_same_file(p, q) for q in paths[:n]):
+            raise SystemExit('the same pass is given twice: %s' % p)
+
+
+def same_pages(docs):
+    """The sha256 of the pages file all these passes were built from; raises ValueError when one has none or
+    they differ (their answers would be about other texts)."""
+    shas = {d.get('pages_sha256') for d in docs}
+    if None in shas or len(shas) != 1:
+        raise ValueError('the passes were not all built from one pages file')
+    return shas.pop()
+
 def batches_path(pass_dir):
     return os.path.join(pass_dir, 'batches.json')
 
@@ -352,6 +427,8 @@ def load_doc(pass_dir):
     doc = rules_mod.read_json(batches_path(pass_dir))
     if doc.get('version') != 1 or not isinstance(doc.get('batches'), dict) or not isinstance(doc.get('items'), dict):
         raise ValueError('%s is not a batches file of this tool' % batches_path(pass_dir))
+    if not all(NAME.fullmatch(name) for name in doc['batches']):
+        raise ValueError('%s: a batch name is not a name (it could lead outside the pass)' % batches_path(pass_dir))
     answers.check_spec(doc['format'])
     return doc
 
@@ -406,27 +483,23 @@ def _same(doc, key, sha, what):
 def render_part(doc, name, k, part, texts, dates, order, header=()):
     """The lines view prints for one part."""
     items, show = doc['items'], doc['show']
-    pos = {p: i for i, p in enumerate(order or [])}
     count = len(to_answer(doc, part))
     out = list(header)
     out += ['', 'BATCH %s PART %d of %d: items to answer: %d, numbered 1..%d. Items marked context get no answer.'
             % (name, k, len(doc['batches'][name]), count, count)]
-    n, prev, group = 0, None, None
-    for idx, iid in enumerate(part):
+    n, group = 0, None
+    shown = part_context([items[i] for i in part], texts, order, show)
+    for iid, (before, after) in zip(part, shown):
         item = items[iid]
         page = item['page']
         if item['group'] != group:
             group = item['group']
             if doc['headings'].get(group):
                 out += ['', '##### %s #####' % doc['headings'][group]]
-        i = pos.get(page)
-        if order and (show['before_chars'] or show['before_page']) and page != prev:
-            if i == 0:
-                out += ['', '(the first page in the order: nothing comes before it)']
-            elif order[i - 1] != prev:
-                before = texts[order[i - 1]]
-                out += ['', '----- the page before, for context only (give no answer for it) -----',
-                        before if show['before_page'] else '...' + before[-show['before_chars']:]]
+        if before == '':
+            out += ['', '(the first page in the order: nothing comes before it)']
+        elif before is not None:
+            out += ['', '----- the page before, for context only (give no answer for it) -----', before]
         note = '  ' + item['note'] if item.get('note') else ''
         if item['answer']:
             n += 1
@@ -436,11 +509,8 @@ def render_part(doc, name, k, part, texts, dates, order, header=()):
         first = item.get('from', 1)
         lines = item_text(item, texts).split('\n')
         out += ['%d| %s' % (first + j, line) for j, line in enumerate(lines)] if show['line_numbers'] else lines
-        nxt = items[part[idx + 1]]['page'] if idx + 1 < len(part) else None
-        if order and show['after_chars'] and i + 1 < len(order) and order[i + 1] not in (nxt, page):
-            out += ['----- the start of the page after, for context only -----',
-                    texts[order[i + 1]][:show['after_chars']] + '...']
-        prev = page
+        if after is not None:
+            out += ['----- the start of the page after, for context only -----', after]
     out += ['', '===== END OF PART %d (%d items to answer). Answer all %d with put before viewing the next part. ====='
             % (k, count, count)]
     return out
@@ -452,9 +522,7 @@ def _fail(e):
 
 
 def cmd_page_items(args):
-    write_args = [args.pages, args.order] + list(args.ids or []) + [s[0] for s in args.sample or []]
-    export_pages.refuse_unsafe_outputs([args.out])
-    entries.refuse_output_is_input(args.out, write_args)
+    guard_outputs([args.out], [args.pages, args.order] + list(args.ids or []) + [x[0] for x in args.sample or []])
     try:
         texts, dates, _ = load_texts(args.pages)
         order = load_order_ids(args.order)[0] if args.order else None
@@ -487,8 +555,7 @@ def read_spans(path):
 
 
 def cmd_span_items(args):
-    export_pages.refuse_unsafe_outputs([args.out])
-    entries.refuse_output_is_input(args.out, [args.spans, args.skip, args.only, args.rules])
+    guard_outputs([args.out], [args.spans, args.skip, args.only, args.rules])
     try:
         spans = read_spans(args.spans)
         skip = set()
@@ -512,8 +579,8 @@ def cmd_span_items(args):
 
 
 def cmd_topic_items(args):
-    export_pages.refuse_unsafe_outputs([args.out])
-    entries.refuse_output_is_input(args.out, [args.spans, args.pages, args.labels])
+    distinct_passes(args.answered or [])
+    guard_outputs([args.out], [args.spans, args.pages, args.labels], passes=args.answered or [])
     try:
         spans = read_spans(args.spans)
         texts = load_texts(args.pages)[0]
@@ -556,8 +623,7 @@ def _spec(args):
 
 def cmd_build(args):
     out = batches_path(args.pass_dir)
-    export_pages.refuse_unsafe_outputs([out])
-    entries.refuse_output_is_input(out, [args.items, args.pages, args.order, args.codes, args.rules])
+    guard_outputs([out], [args.items, args.pages, args.order, args.codes, args.rules])
     if os.path.exists(out):
         raise SystemExit('%s exists: a pass is built once' % out)
     show = {'before_chars': args.before_chars, 'before_page': args.before_page, 'after_chars': args.after_chars,
@@ -585,12 +651,13 @@ def cmd_build(args):
     except FileExistsError:
         raise SystemExit('%s exists: a pass is built once' % out)
     parts = [p for b in made.values() for p in b]
-    sizes = [sum(len(item_text(doc['items'][i], texts)) for i in p) for p in parts]
+    over, largest = over_limit(made, doc['items'], texts, order, show, args.max_chars)
     print('items: %d (to answer: %d), groups: %d' % (len(items), sum(i['answer'] for i in items),
                                                     len({i['group'] for i in items})))
     print('batches: %d, parts: %d, parts per batch: %s' % (len(made), len(parts),
                                                           ' '.join(str(len(b)) for b in made.values())))
-    print('largest part: %d characters of item text, %d items' % (max(sizes), max(len(p) for p in parts)))
+    print('largest part: %d characters shown, %d items; parts over --max-chars: %d' % (
+        largest, max(len(p) for p in parts), over))
 
 
 def _check_inputs(doc, args, with_order=True):
@@ -666,12 +733,17 @@ def cmd_put(args):
         got = answers.parse(sys.stdin.read(), spec, len(ids), lines=lines, rule_set=rule_set, more=more)
     except ValueError as e:
         raise SystemExit('NOT SAVED:\n  ' + '\n  '.join(str(e).splitlines()))
-    if os.path.exists(path) and not args.replace:
-        raise SystemExit('NOT SAVED: part %d of %s is already answered (add --replace to overwrite it)'
-                         % (k, args.batch))
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
-    export_pages.write_atomic(path, [json.dumps({'batch': args.batch, 'part': k, 'answers':
-                                                 {i: got[n] for n, i in enumerate(ids, 1)}}, ensure_ascii=False)])
+    text = json.dumps({'batch': args.batch, 'part': k, 'answers': {i: got[n] for n, i in enumerate(ids, 1)}},
+                      ensure_ascii=False)
+    if args.replace:
+        export_pages.write_atomic(path, [text])
+    else:
+        try:
+            rules_mod.write_new(path, text)       # never replaces a part stored meanwhile by another put
+        except FileExistsError:
+            raise SystemExit('NOT SAVED: part %d of %s is already answered (add --replace to overwrite it)'
+                             % (k, args.batch))
     parts = doc['batches'][args.batch]
     done = sum(1 for j in range(1, len(parts) + 1) if os.path.exists(answers_path(args.pass_dir, args.batch, j)))
     print('saved %s part %d: items %d, with an answer %d, parts done %d/%d' % (
@@ -704,15 +776,17 @@ def _choice_pass(path, partial):
 
 
 def cmd_compare(args):
-    if args.out:
-        export_pages.refuse_unsafe_outputs([args.out])
-        entries.refuse_output_is_input(args.out, [batches_path(args.a), batches_path(args.b), args.ids])
+    distinct_passes([args.a, args.b])
+    guard_outputs([args.out], [args.ids], passes=[args.a, args.b])
     try:
-        _, a = _choice_pass(args.a, args.partial)
-        _, b = _choice_pass(args.b, args.partial)
+        doc_a, a = _choice_pass(args.a, args.partial)
+        doc_b, b = _choice_pass(args.b, args.partial)
+        same_pages([doc_a, doc_b])
         keep = set(load_ids(args.ids)) if args.ids else None
     except ValueError as e:
         _fail(e)
+    if keep is not None:
+        a, b = ({i: v for i, v in x.items() if i in keep} for x in (a, b))
     both = sorted(i for i in a if i in b and (keep is None or i in keep))
     same = [i for i in both if a[i]['answer'] == b[i]['answer']]
     k = answers.kappa([(a[i]['answer'], b[i]['answer']) for i in both])
@@ -792,7 +866,9 @@ def main(argv=None):
     bu.add_argument('--with-types', action='store_true', help='choice: a types file (borderline.py) adds codes')
     bu.add_argument('--codes', help='labels: JSON {"codes": [...], "needs": {code: code}}')
     bu.add_argument('--rules', help='labels: the rule set (rules.py); labels are <topic>.<role>')
-    bu.add_argument('--max-chars', type=int, default=MAX_CHARS, help='characters of a part, context included')
+    bu.add_argument('--max-chars', type=int, default=MAX_CHARS,
+                    help='characters a part shows, context included; a part goes over only when one item alone does '
+                         'or items shown as context cannot be parted from theirs (build counts such parts)')
     bu.add_argument('--batch-parts', type=int, default=BATCH_PARTS)
     bu.add_argument('--first-batch-parts', type=int, help='parts of the first batch (moves the batch edges)')
     bu.add_argument('--first-part-chars', type=int, help='characters of the first part (moves the part edges)')

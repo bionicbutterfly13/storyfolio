@@ -63,7 +63,8 @@ def load_types(path):
         return {}
     doc = rules_mod.read_json(path)
     types = doc.get('types')
-    if not isinstance(types, dict) or not all(k in LETTERS and isinstance(v, str) for k, v in types.items()):
+    if not isinstance(types, dict) or not all(len(k) == 1 and k in LETTERS and isinstance(v, str)
+                                              for k, v in types.items()):
         raise ValueError('a types file holds {"types": {letter: description}}')
     return types
 

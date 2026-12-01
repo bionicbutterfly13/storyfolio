@@ -33,12 +33,13 @@ def load(path):
         return json.load(f)
 
 
-def make_pass(folder, items, spec, given, prefix='A'):
-    """A pass of one batch with one part holding `items`, answered with `given` ({item id: value})."""
+def make_pass(folder, items, spec, given, prefix='A', pages_sha256='made-up-pages'):
+    """A pass of one batch with one part holding `items`, answered with `given` ({item id: value}), built on the
+    pages whose sha256 is `pages_sha256`."""
     full = [dict({'group': i['id'], 'answer': True}, **i) for i in items]
     doc = {'version': 1, 'prefix': prefix, 'format': spec,
            'show': {'before_chars': 0, 'before_page': False, 'after_chars': 0, 'line_numbers': False},
-           'pages_sha256': None, 'order_sha256': None, 'items_sha256': None,
+           'pages_sha256': pages_sha256, 'order_sha256': None, 'items_sha256': None,
            'items': {i['id']: i for i in full}, 'headings': {}, 'batches': {prefix + '01': [[i['id'] for i in full]]}}
     os.makedirs(os.path.join(folder, 'answers'), exist_ok=True)
     write(os.path.join(folder, 'batches.json'), doc)
@@ -82,6 +83,18 @@ class Fixture(unittest.TestCase):
                     '--pass', pass_dir or self.pass_a, '--prefix', 'A'] + list(more or CHOICE))
 
 
+class GuardOutputs(Fixture):
+    def test_outputs_inside_a_pass_equal_to_an_input_or_to_each_other_are_refused(self):
+        make_pass(self.pass_a, [{'id': 'p1', 'page': 'p1'}], {'kind': 'starts'}, {'p1': []})
+        stored = os.path.join(self.pass_a, 'answers', 'A01-01.json')
+        out = self.path('out.json')
+        for outs, inputs in (([stored], ()), ([os.path.join(self.pass_a, 'new.json')], ()), ([self.pages], [self.pages]),
+                             ([out, os.path.join(self.tmp.name, '.', 'out.json')], ())):
+            with self.assertRaises(SystemExit, msg=str(outs)):
+                batches.guard_outputs(outs, inputs, passes=[self.pass_a])
+        batches.guard_outputs([out, self.path('other.json')], [self.pages], passes=[self.pass_a])
+
+
 class Cut(unittest.TestCase):
     def test_greedy_parts(self):
         groups = [[('a', 5, True)], [('b', 5, True)], [('c', 5, True)], [('d', 12, True)]]
@@ -114,6 +127,74 @@ class Cut(unittest.TestCase):
         group = {'a': 'A', 'b1': 'B', 'b2': 'B', 'c': 'C'}
         self.assertEqual(batches.pack(parts, group, 2, one_batch=True), [[['a']], [['b1'], ['b2']], [['c']]])
         self.assertEqual(batches.pack(parts, group, 2), [[['a'], ['b1']], [['b2'], ['c']]])
+
+
+class ExactContext(unittest.TestCase):
+    """A part is sized as view shows it: the item that opens a part gets the context of the page before it."""
+    TEXTS = {'q1': 'aaaa', 'q2': 'bbbb', 'q3': 'cccc', 'q4': 'dddd'}
+    ORDER = ['q1', 'q2', 'q3', 'q4']
+    SHOW = {'before_chars': 1, 'before_page': False, 'after_chars': 0, 'line_numbers': False}
+
+    def items(self):
+        return [{'id': p, 'page': p, 'group': p, 'answer': True} for p in self.ORDER]
+
+    def test_parts_are_cut_on_what_view_shows(self):
+        got = batches.make_batches(self.items(), self.TEXTS, self.ORDER, self.SHOW, 'A', max_chars=10)
+        parts = [p for b in got.values() for p in b]
+        self.assertEqual(parts, [['q1', 'q2'], ['q3'], ['q4']])
+        items = {i['id']: i for i in self.items()}
+        for part in parts:
+            self.assertLessEqual(batches.part_chars([items[i] for i in part], self.TEXTS, self.ORDER, self.SHOW), 10)
+
+    def test_part_chars_counts_text_and_shown_context(self):
+        items = {i['id']: i for i in self.items()}
+        # q3 opens the part: '...b' (4) before it, then 4 + 4 of text; q4 follows q3, so no context for it
+        self.assertEqual(batches.part_chars([items['q3'], items['q4']], self.TEXTS, self.ORDER, self.SHOW), 12)
+
+    def test_negative_context_is_refused(self):
+        for key in ('before_chars', 'after_chars'):
+            with self.assertRaises(ValueError):
+                batches.make_batches(self.items(), self.TEXTS, self.ORDER, dict(self.SHOW, **{key: -1}), 'A')
+
+    def test_a_bad_prefix_is_refused(self):
+        for prefix in ('../x', 'a/b', '', '1A', 'A.'):
+            with self.assertRaises(ValueError, msg=prefix):
+                batches.make_batches(self.items(), self.TEXTS, self.ORDER, self.SHOW, prefix)
+
+    def test_parts_over_the_limit_are_counted(self):
+        got = batches.make_batches(self.items(), self.TEXTS, self.ORDER, self.SHOW, 'A', max_chars=6)
+        items = {i['id']: i for i in self.items()}
+        over = batches.over_limit(got, items, self.TEXTS, self.ORDER, self.SHOW, 6)
+        self.assertEqual(over, (3, 8))           # q2, q3 and q4 open parts with 4 characters of context
+
+
+class Shuffle(unittest.TestCase):
+    TEXTS = {p: 'text of %s' % p for p in ('a1', 'a2', 'a3', 'a4', 'a5', 'b1', 'b2', 'c1', 'c2')}
+
+    def items(self):
+        return [{'id': p, 'page': p, 'group': p[0], 'answer': True} for p in self.TEXTS]
+
+    def order_of(self, **kw):
+        show = dict(ExactContext.SHOW, before_chars=0)
+        got = batches.make_batches(self.items(), self.TEXTS, None, show, 'A', max_chars=1000, **kw)
+        return [i for b in got.values() for p in b for i in p]
+
+    def test_the_seed_fixes_the_order_and_moves_items(self):
+        plain = self.order_of()
+        self.assertEqual(plain, list(self.TEXTS))
+        once, again = self.order_of(seed='s1'), self.order_of(seed='s1')
+        self.assertEqual(once, again)
+        self.assertNotEqual(once, plain)
+        self.assertEqual([i[0] for i in once], [i[0] for i in plain])      # groups keep their place
+        self.assertNotEqual(self.order_of(seed='s1'), self.order_of(seed='s2'))
+
+    def test_shuffle_groups(self):
+        got = [i[0] for i in self.order_of(seed='s1', shuffle_groups=True)]
+        runs = [g for k, g in enumerate(got) if not k or got[k - 1] != g]
+        self.assertEqual(sorted(runs), ['a', 'b', 'c'])                      # each group still together
+        orders = {tuple(dict.fromkeys(i[0] for i in self.order_of(seed=s, shuffle_groups=True)))
+                  for s in ('s1', 's2', 's3', 's4', 's5')}
+        self.assertGreater(len(orders), 1)
 
 
 class PageItems(unittest.TestCase):
@@ -168,6 +249,16 @@ class SpanItems(unittest.TestCase):
 
     def test_headings(self):
         self.assertIn('2 segments', batches.span_headings(SPANS)['p1:1'])
+
+    def test_topic_items_of_a_long_entry_show_the_first_segment_and_neighbours_only(self):
+        span = {'id': 'r:1', 'kind': 'd', 'parts': [{'page': 'r%d' % n, 'from': 1, 'to': 1} for n in range(1, 6)]}
+        labels = {'r:1|r4': {'t02': {'role': 'plain', 'roles': ['plain'], 'unsure': False}}}
+        sizes = {'r:1|r%d' % n: 10 for n in range(1, 6)}
+        got = batches.topic_items([span], labels, 't02', sizes, whole_chars=49)
+        self.assertEqual([(i['id'], i.get('answer', True)) for i in got],
+                         [('r:1|r1', False), ('r:1|r3', False), ('r:1|r4', True), ('r:1|r5', False)])
+        got = batches.topic_items([span], labels, 't02', sizes, whole_chars=50)      # small enough: whole
+        self.assertEqual(len(got), 5)
 
     def test_topic_items_whole_entry_or_context_around_labelled_segments(self):
         labels = {'p1:1|p2': {'t02': {'role': 'plain', 'roles': ['plain'], 'unsure': True}},
@@ -252,6 +343,30 @@ class Build(Fixture):
             with self.assertRaises(SystemExit, msg=str(n)):
                 self.build(items=write(self.path('bad.json'), doc), pass_dir=self.path('p%d' % n))
 
+    def test_a_class_is_a_code_not_text(self):
+        items = write(self.path('cls.json'), {'items': [{'id': 'p1', 'page': 'p1', 'class': 'two words'}]})
+        with self.assertRaises(SystemExit):
+            self.build(items=items)
+        items = write(self.path('cls.json'), {'items': [{'id': 'p1', 'page': 'p1', 'class': 'one-sure'}]})
+        self.build(items=items)
+
+    def test_build_reports_parts_over_the_limit(self):
+        text = self.build('--max-chars', '20', *CHOICE)     # every page but p6 is longer than 20 characters
+        self.assertIn('parts: 6', text)
+        self.assertIn('parts over --max-chars: 5', text)
+
+    def test_a_batch_name_that_leaves_the_pass_is_refused(self):
+        self.build()
+        path = os.path.join(self.pass_a, 'batches.json')
+        doc = load(path)
+        doc['batches']['../other/A01'] = doc['batches'].pop('A01')
+        write(path, doc)
+        with self.assertRaises(ValueError):
+            batches.load_doc(self.pass_a)
+        with self.assertRaises(SystemExit):
+            run(['put', '--pass', self.pass_a, '--pages', self.pages, '../other/A01', '1', '--replace'],
+                stdin='1: C')
+
     def test_starts_need_whole_pages_and_context_needs_an_order(self):
         items = write(self.path('seg.json'), {'items': [{'id': 'a', 'page': 'p1', 'from': 1, 'to': 2}]})
         with self.assertRaises(SystemExit):
@@ -280,7 +395,7 @@ class ViewPutStatus(Fixture):
         self.instructions = self.path('readme.txt')
         with open(self.instructions, 'w') as f:
             f.write('Answer each page.')
-        self.build('--max-chars', '70', '--before-chars', '8', '--line-numbers', *CHOICE)
+        self.build('--max-chars', '90', '--before-chars', '8', '--line-numbers', *CHOICE)
         self.doc = load(os.path.join(self.pass_a, 'batches.json'))
 
     def view(self, *args):
@@ -344,6 +459,21 @@ class ViewPutStatus(Fixture):
             self.put('A01', 1, self.answer_all('A01', 1))
         self.assertIn('--replace', str(cm.exception))
         self.put('A01', 1, self.answer_all('A01', 1), '--replace')
+
+    def test_put_never_overwrites_answers_stored_while_it_checks(self):
+        """Another put stores part 1 after this one looked: without --replace this one must not overwrite it."""
+        path = os.path.join(self.pass_a, 'answers', 'A01-01.json')
+        real_makedirs = os.makedirs
+
+        def other_writer_in_between(name, *a, **kw):     # put makes the folder after its check, before it writes
+            real_makedirs(name, *a, **kw)
+            if os.path.realpath(name) == os.path.realpath(os.path.dirname(path)) and not os.path.exists(path):
+                write(path, {'batch': 'A01', 'part': 1, 'answers': 'the other reader'})
+        with mock.patch('os.makedirs', side_effect=other_writer_in_between):
+            with self.assertRaises(SystemExit) as cm:
+                self.put('A01', 1, self.answer_all('A01', 1))
+        self.assertIn('already answered', str(cm.exception))
+        self.assertEqual(load(path)['answers'], 'the other reader')
 
     def test_load_pass(self):
         with self.assertRaises(ValueError):
@@ -414,6 +544,31 @@ class CompareAndTally(Fixture):
         with self.assertRaises(SystemExit):
             run(['compare', '--a', self.pass_a, '--b', self.path('pass-b'), '--out',
                  os.path.join(self.pass_a, 'batches.json')])
+
+    def test_compare_never_writes_over_a_file_of_a_pass_it_reads(self):
+        self.two_passes('1: C\n2: C\n3: S\n4: C\n5: C\n6: G')
+        stored = os.path.join(self.pass_a, 'answers', 'A01-01.json')
+        before = load(stored)
+        for out in (stored, os.path.join(self.pass_a, 'report.json'),
+                    os.path.join(self.path('pass-b'), 'answers', '..', 'answers', 'A01-01.json')):
+            with self.assertRaises(SystemExit, msg=out):
+                run(['compare', '--a', self.pass_a, '--b', self.path('pass-b'), '--out', out])
+        self.assertEqual(load(stored), before)
+
+    def test_compare_refuses_one_pass_given_twice(self):
+        self.two_passes('1: C\n2: C\n3: S\n4: C\n5: C\n6: G')
+        with self.assertRaises(SystemExit):
+            run(['compare', '--a', self.pass_a, '--b', os.path.join(self.pass_a, '.')])
+
+    def test_compare_ids_count_only_the_chosen_items(self):
+        spec = {'kind': 'choice', 'choices': ['C', 'S'], 'flags': [], 'unsure': False}
+        c = {'answer': 'C', 'unsure': False, 'flags': []}
+        make_pass(self.path('a'), [{'id': 'p1', 'page': 'p1'}, {'id': 'p2', 'page': 'p2'}], spec, {'p1': c, 'p2': c})
+        make_pass(self.path('b'), [{'id': 'p1', 'page': 'p1'}], spec, {'p1': c})
+        ids = write(self.path('ids.json'), {'ids': ['p1']})
+        text = run(['compare', '--a', self.path('a'), '--b', self.path('b'), '--ids', ids])
+        self.assertIn('answered by one pass only: 0', text)
+        self.assertIn('answered by one pass only: 1', run(['compare', '--a', self.path('a'), '--b', self.path('b')]))
 
     def test_tally_counts_answers_by_class(self):
         self.build('--max-chars', '1000', *CHOICE)

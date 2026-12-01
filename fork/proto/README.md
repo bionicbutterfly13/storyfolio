@@ -306,14 +306,15 @@ Judging in batches. Several readers (people or model agents) judge the same item
 without seeing each other's answers; two passes, and a third where they differ, are combined by the rules above.
 `batches.py` runs the reading. Page text, the readers' instructions and every answer stay in the data folder:
 every command prints numbers only, except `view`, which prints one part for the reader who answers it (never copy
-it anywhere), and `places.py list` and `rules.py render`, the joiner's and the judge's own reading.
+it anywhere), and `places.py list`, `rules.py render` and `borderline.py list`, the joiner's, the judge's and the
+sorter's own reading.
 
 An item is one thing a reader answers. An items file is `{"items": [...], "headings": {group: text}}`, an item
 `{"id", "page", "from", "to", "group", "answer", "note", "class"}`: `id` is what the answer is stored under (a
 page id, `<span id>|<page id>`, `<query id>|<page id>`); `page` the page shown, `from`/`to` only those lines of it;
 items of one `group` (a run of pages, an entry, a query) stand next to each other and its heading is printed
 above them; `"answer": false` marks an item shown only as context (it gets no number, and every group holds an
-item to answer); `note` is printed with the item, `class` is what `tally` counts by. An ids file is
+item to answer); `note` is printed with the item, `class` (a code) is what `tally` counts by. An ids file is
 `{"ids": [...]}`. Three commands make items files:
 
     python3 batches.py page-items --pages <data dir>/pages.jsonl --order <data dir>/page-order.jsonl \
@@ -334,13 +335,18 @@ else its first segment and the neighbours of each labelled segment.
 A pass is a folder: `batches.json` from `build` and `answers/` from `put`. `build` cuts the items into parts of at
 most `--max-chars` characters (context included) and batches of `--batch-parts` parts, named `<prefix>01`, ...;
 a group that fits the current part goes in whole, else it starts a new part, and a group larger than a part is
-cut only before an item to answer, so every part has one. `--group-starts-part` starts a new part at every group,
+cut only before an item to answer, so every part has one. A part is measured as `view` shows it, context
+included; it goes over `--max-chars` only when one item alone does, or when items shown as context cannot be
+parted from the item they stand with, and `build` prints how many parts do. `--group-starts-part` starts a new part at every group,
 `--group-in-one-batch` keeps the parts of a cut group in one batch. A second pass over the same items gets other
 batch edges with `--first-batch-parts` (and other part edges with `--first-part-chars`); `--shuffle-seed` (with
 `--shuffle-groups`) shuffles the items so their position tells the reader nothing. What `view` shows is fixed
 here: `--before-chars N` or `--before-page` (the end, or all, of the page before an item, unless the item before
 it is that page), `--after-chars N`, `--line-numbers` (the page's own line numbers). A pass is built once; `view`
-and `put` refuse a pages file, and `view` an order file, other than the one the pass was built from:
+and `put` refuse a pages file, and `view` an order file, other than the one the pass was built from. Every
+command that writes refuses an output that is one of its inputs, a file of a pass it reads or inside such a pass,
+or the same file as its other output; a command that combines passes refuses one pass given twice and passes
+built from different pages files:
 
     python3 batches.py build --items <items.json> --pages ... [--order ...] --pass <data dir>/<pass> --prefix A \
         --format choice|labels|starts|mentions [--choices C,S,G --flags m --unsure --with-types] \
