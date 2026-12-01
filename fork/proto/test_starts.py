@@ -7,7 +7,7 @@ from contextlib import redirect_stdout
 
 import starts
 from batches import sha256_file
-from test_batches import load, make_pass, write
+from test_batches import load, make_pass, replaced_on_second_open, write
 
 STARTS = {'kind': 'starts'}
 TRANS = {'kind': 'choice', 'choices': ['C', 'S', 'G'], 'flags': [], 'unsure': False}
@@ -228,6 +228,27 @@ class Commands(unittest.TestCase):
                                     'order_sha256': 'an order before a correction'})
         with self.assertRaises(SystemExit):                     # starts marked with context of another order
             self.run_cmd(argv)
+
+    def test_update_reads_the_order_once_for_its_hash_and_its_pages(self):
+        pages, sha, argv = self.update_inputs()
+        write(self.path('s.json'), {'starts': {'b': [], 'c': [[2, 'd']]}, 'open': [], 'pages_sha256': sha})
+        order = argv[argv.index('--order') + 1]
+        with open(order, 'rb') as f:
+            later = f.read() + json.dumps({'id': 'z', 'ts': '2001-01-01T11:00:00.000'}).encode() + b'\n'
+        with replaced_on_second_open(order, later):          # an export replaces the order meanwhile
+            self.run_cmd(argv)
+        self.assertEqual(sorted(load(self.path('starts.json'))['starts']), ['a', 'b', 'c'])
+
+    def test_update_refuses_a_transition_read_on_part_of_a_page(self):
+        pages, sha, argv = self.update_inputs()
+        write(self.path('s.json'), {'starts': {'b': [], 'c': [[2, 'd']]}, 'open': [], 'pages_sha256': sha})
+        for name in ('TA', 'TB'):
+            doc = load(os.path.join(self.path(name), 'batches.json'))
+            doc['items']['b'].update({'from': 1, 'to': 1})          # only line 1 of page b was shown
+            write(os.path.join(self.path(name), 'batches.json'), doc)
+        with self.assertRaises(SystemExit) as cm:
+            self.run_cmd(argv)
+        self.assertIn('whole page', str(cm.exception))
 
     def test_update_refuses_two_outputs_that_are_one_file(self):
         pages, sha, argv = self.update_inputs()

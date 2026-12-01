@@ -387,7 +387,8 @@ blank line, and writes the
 `--starts` and `--breaks` files of `entries.py spans`: the settled pages take their new starts and are a break when
 both transition readers (who read exactly these pages) say so; the other pages keep `--old-starts` and
 `--old-breaks`. `entries.py transitions` checks the time-gap grouping against a transition pass: the step to a page
-is inside an entry or at a boundary, `--expect` gives the answer each should get:
+is inside an entry or at a boundary, `--expect` gives the answer each should get; the pass must have been built in
+the page order the entries were grouped from:
 
     python3 starts.py settle --a <pass> --b <pass> [--c <pass>] --out <settled.json> [--items-out <items.json>]
     python3 starts.py update --settled <settled.json> --trans-a <pass> --trans-b <pass> --order ... --pages ... \

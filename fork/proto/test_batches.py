@@ -1,3 +1,5 @@
+import builtins
+import contextlib
 import io
 import json
 import os
@@ -31,6 +33,25 @@ def write(path, obj):
 def load(path):
     with open(path, encoding='utf-8') as f:
         return json.load(f)
+
+
+@contextlib.contextmanager
+def replaced_on_second_open(path, new_bytes):
+    """The file at `path` is replaced, as a later export replaces it, just before anything opens it a second time
+    (through open(), whatever helper calls it). Yields how many times it was opened."""
+    real_open = builtins.open
+    target = os.path.realpath(path)
+    count = [0]
+
+    def watched(file, *a, **kw):
+        if isinstance(file, (str, os.PathLike)) and os.path.realpath(file) == target:
+            count[0] += 1
+            if count[0] == 2:
+                with real_open(target, 'wb') as f:
+                    f.write(new_bytes)
+        return real_open(file, *a, **kw)
+    with mock.patch('builtins.open', side_effect=watched):
+        yield count
 
 
 def make_pass(folder, items, spec, given, prefix='A', pages_sha256='made-up-pages', order_sha256=None):
@@ -127,16 +148,12 @@ class GuardOutputs(Fixture):
     def test_texts_and_their_hash_come_from_one_read(self):
         with open(self.pages, 'rb') as f:
             first = f.read()
-        real = batches.sha256_file
-
-        def replaced_meanwhile(path):                   # an export replaces the file between two opens
-            with open(self.pages, 'ab') as f:
-                f.write(json.dumps({'id': 'p9', 'date': '2002-01-01', 'visibility': 'timeline', 'text': 'Late.',
-                                    'clean': 'Late.'}).encode() + b'\n')
-            return real(path)
-        with mock.patch('batches.sha256_file', side_effect=replaced_meanwhile):
+        later = first + json.dumps({'id': 'p9', 'date': '2002-01-01', 'visibility': 'timeline', 'text': 'Late.',
+                                    'clean': 'Late.'}).encode() + b'\n'
+        with replaced_on_second_open(self.pages, later) as opened:
             texts, _, sha = batches.load_texts(self.pages)
         import hashlib
+        self.assertEqual(opened[0], 1)
         self.assertEqual(sha, hashlib.sha256(first).hexdigest())
         self.assertNotIn('p9', texts)
 

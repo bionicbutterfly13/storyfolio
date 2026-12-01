@@ -152,8 +152,7 @@ def _pass(path, kind):
     doc, got = batches.load_pass(path)
     if doc['format']['kind'] != kind:
         raise ValueError('a pass of %s answers is needed' % kind)
-    pages = {i: doc['items'][i]['page'] for i in got}
-    if any(i != p for i, p in pages.items()):
+    if any(batches.shown(doc['items'][i]) != (i, None, None) for i in got):
         raise ValueError('every item of the pass must be a whole page, its id the page id')
     return doc, got
 
@@ -219,14 +218,13 @@ def cmd_update(args):
         texts, _, sha = batches.load_texts(args.pages)       # one read: the text checked is the text hashed
         if settled.get('pages_sha256') != sha or batches.same_pages([doc_ta, doc_tb]) != sha:
             raise ValueError('the starts were settled, or the transitions read, on other pages than --pages')
-        order_sha = batches.load_order_ids(args.order)[1]
+        order, order_sha = batches.load_order_ids(args.order)     # one read: the order checked is the order used
         if batches.same_source([doc_ta, doc_tb], 'order_sha256', 'page order') != order_sha \
                 or settled.get('order_sha256') not in (None, order_sha):
             raise ValueError('the transitions were read, or the starts marked, in another page order than --order: '
                              'a break says how a page follows the page before it in that order')
         if set(ta) != set(new) or set(tb) != set(new):
             raise ValueError('the transition readers did not read exactly the settled pages')
-        order = batches.load_order_ids(args.order)[0]
         new_breaks = breaks(ta, tb, order)
         old_starts = {p: [list(m) for m in v] for p, v in entries.load_starts(args.old_starts).items()} \
             if args.old_starts else {}

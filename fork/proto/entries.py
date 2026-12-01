@@ -355,9 +355,13 @@ def cmd_transitions(args):
         doc, got = batches.load_pass(args.pass_dir, args.partial)
         if doc['format']['kind'] != 'choice':
             raise ValueError('a pass of choice answers is needed')
-        entry_list = rules.read_json(args.entries).get('entries')
+        grouped = rules.read_json(args.entries)
+        entry_list = grouped.get('entries')
         if not isinstance(entry_list, list):
             raise ValueError('the entries file holds a list under "entries"')
+        if doc.get('order_sha256') is None or doc['order_sha256'] != grouped.get('order_sha256'):
+            raise ValueError('the pass was not read in the page order the entries were grouped from: a reader '
+                             'judged how a page follows the page before it in that order')
         table, differ, flagged = transitions(entry_list, got, expect)
     except ValueError as e:
         raise SystemExit('error: %s' % e)
