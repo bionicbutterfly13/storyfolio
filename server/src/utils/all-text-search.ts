@@ -181,7 +181,28 @@ export const storageRootPattern = (mediaLocation: string) => {
   return `^(${escapeRegexPattern(media)})?/?(upload|library)/[^/]+/`;
 };
 
-/** fork: search groups - the term anywhere in the page text (stored search text of the description, or OCR). */
+/**
+ * fork: transcribed pages - the OCR text is a machine's guess at the page. Once a page has transcribed text (a
+ * description with words left after its markers are removed), only that text is matched, so a misread word never
+ * lists the page. Every match of the OCR text goes through this one rule.
+ */
+const hasNoTranscribedText = (): Expression<SqlBool> => {
+  const eb = expressionBuilder<DB, 'asset'>();
+  return eb.not(
+    eb.exists(
+      eb
+        .selectFrom('description_search_text as all_text_transcribed')
+        .select(sql.lit(1).as('exists'))
+        .whereRef('all_text_transcribed.assetId', '=', 'asset.id')
+        .where(sql<boolean>`btrim(${sql.ref('all_text_transcribed.text')}) <> ''`),
+    ),
+  );
+};
+
+/**
+ * fork: search groups - the term anywhere in the page text (stored search text of the description, or the OCR text
+ * of a page with no transcribed text).
+ */
 const pageTextPartialPredicate = (normalizedTerm: string): Expression<SqlBool> => {
   const eb = expressionBuilder<DB, 'asset'>();
   const match = (text: Expression<string>) =>
@@ -194,13 +215,16 @@ const pageTextPartialPredicate = (normalizedTerm: string): Expression<SqlBool> =
         .whereRef('partial_description.assetId', '=', 'asset.id')
         .where(match(sql.ref('partial_description.text'))),
     ),
-    eb.exists(
-      eb
-        .selectFrom('ocr_search as partial_ocr')
-        .select(sql.lit(1).as('exists'))
-        .whereRef('partial_ocr.assetId', '=', 'asset.id')
-        .where(match(sql<string>`f_search_text(${sql.ref('partial_ocr.text')})`)),
-    ),
+    eb.and([
+      eb.exists(
+        eb
+          .selectFrom('ocr_search as partial_ocr')
+          .select(sql.lit(1).as('exists'))
+          .whereRef('partial_ocr.assetId', '=', 'asset.id')
+          .where(match(sql<string>`f_search_text(${sql.ref('partial_ocr.text')})`)),
+      ),
+      hasNoTranscribedText(),
+    ]),
   ]);
 };
 
@@ -210,7 +234,8 @@ const pageTextPartialPredicate = (normalizedTerm: string): Expression<SqlBool> =
  * sides for free-text fields (description, OCR, tags, people, albums, place and camera fields); the file name and
  * path are matched as stored, against the term with or without its dots. The description is matched without its
  * transcription markers (fork: search text, src/utils/page-text-markers.ts), so "turned [?] on" matches the phrase
- * "turned on" and marker words such as "crossed out" never match. Every term and phrase must be a whole
+ * "turned on" and marker words such as "crossed out" never match. The OCR text is matched only for an asset with
+ * no transcribed text (fork: transcribed pages). Every term and phrase must be a whole
  * word (see wholeWordPattern: a hyphenated word is one word, so "ray" never matches "X-ray"). Related tables are
  * probed with correlated EXISTS subqueries so no rows are multiplied. Tags and people are the viewer's own; albums
  * are ones the viewer belongs to.
@@ -226,7 +251,7 @@ export const allTextTermPredicate = (
   }: {
     viewingUserId: string;
     mediaLocation: string;
-    /** fork: album search - match only the page text (description and OCR), same word rules */
+    /** fork: album search - match only the page text (description, or OCR where there is none), same word rules */
     pageTextOnly?: boolean;
     /** fork: search expand - a term also matches words that start with it (wordFormPattern) */
     wordForms?: boolean;
@@ -258,13 +283,17 @@ export const allTextTermPredicate = (
   const fileMatchers = [...new Set([term, normalizedTerm])].map((value) => matcher(value));
   const matchesFile = (text: Expression<string>) => eb.or(fileMatchers.map((match) => match(sql`f_unaccent(${text})`)));
 
-  const ocrMatch = eb.exists(
-    eb
-      .selectFrom('ocr_search as all_text_ocr')
-      .select(sql.lit(1).as('exists'))
-      .whereRef('all_text_ocr.assetId', '=', 'asset.id')
-      .where(matches('all_text_ocr.text')),
-  );
+  // fork: transcribed pages - the OCR text only where the page has no transcribed text (hasNoTranscribedText)
+  const ocrMatch = eb.and([
+    eb.exists(
+      eb
+        .selectFrom('ocr_search as all_text_ocr')
+        .select(sql.lit(1).as('exists'))
+        .whereRef('all_text_ocr.assetId', '=', 'asset.id')
+        .where(matches('all_text_ocr.text')),
+    ),
+    hasNoTranscribedText(),
+  ]);
 
   // fork: search text - the description is matched in its stored search form (description_search_text: markers
   // removed, already f_search_text), whose trigram index backs the ILIKE pre-filter
@@ -276,7 +305,7 @@ export const allTextTermPredicate = (
       .where(freeTextMatch(sql.ref('all_text_description.text'))),
   );
 
-  // fork: album search - page text only: the description and the OCR text, nothing else
+  // fork: album search - page text only: the description, or the OCR text of an untranscribed page, nothing else
   if (pageTextOnly) {
     return eb.or([descriptionMatch, ocrMatch]);
   }

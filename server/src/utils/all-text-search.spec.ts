@@ -278,6 +278,10 @@ describe('allTextTermPredicate SQL', () => {
       .compile();
     expect(sql).toContain('from "description_search_text" as "partial_description"');
     expect(sql).toContain('(f_search_text("partial_ocr"."text") ilike $');
+    // fork: transcribed pages - the same rule as the whole-word match: no OCR text once a page is transcribed
+    expect(sql).toMatch(
+      /from "ocr_search" as "partial_ocr" .*\) and not exists \(select [^()]* from "description_search_text" as "all_text_transcribed"/,
+    );
     expect(sql).not.toContain('"partial_exif"');
     expect(sql).toContain('"all_text_tag"."value"');
     expect(parameters).toContain('bump');
@@ -291,6 +295,20 @@ describe('allTextTermPredicate SQL', () => {
       .compile();
     expect(sql).not.toContain('partial_description');
   });
+
+  // fork: transcribed pages - the machine reading (OCR) of a page is a guess; once a page has transcribed text,
+  // only that text is matched
+  it.each([false, true])(
+    'reads the OCR text only where the page has no transcribed text (pageTextOnly %s)',
+    (pageTextOnly) => {
+      const { sql } = compile('rex', pageTextOnly);
+      expect(sql).toContain('from "description_search_text" as "all_text_transcribed"');
+      expect(sql).toContain('btrim("all_text_transcribed"."text") <> ');
+      expect(sql).toMatch(
+        /exists \(select [^()]* from "ocr_search" as "all_text_ocr" .*\) and not exists \(select [^()]* from "description_search_text" as "all_text_transcribed"/,
+      );
+    },
+  );
 
   it('keeps the other fields in normal mode only', () => {
     const normal = compile('rex', false).sql;
