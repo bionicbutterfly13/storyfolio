@@ -388,10 +388,10 @@ def write_json(out, obj, inputs=()):
 
 
 def pass_files(pass_dir):
-    """The files of a pass that a command reading it reads: batches.json and every stored part (listed, not
-    globbed, so a folder name is never read as a pattern)."""
+    """The files of a pass that a command reading it reads: batches.json and every file of answers/, whatever its
+    name or case (listed, not globbed, so a folder name is never read as a pattern)."""
     folder = os.path.join(pass_dir, 'answers')
-    stored = sorted(n for n in os.listdir(folder) if n.endswith('.json')) if os.path.isdir(folder) else []
+    stored = sorted(os.listdir(folder)) if os.path.isdir(folder) else []
     return [batches_path(pass_dir)] + [os.path.join(folder, n) for n in stored]
 
 
@@ -406,32 +406,18 @@ def _same_file(a, b):
             and (pa == pb or os.path.isdir(pa) and os.path.isdir(pb) and os.path.samefile(pa, pb)))
 
 
-def pass_of(path):
-    """The pass folder (one holding a batches.json) that a path lies in, or None."""
-    d = os.path.dirname(os.path.realpath(path))
-    while True:
-        if os.path.isfile(os.path.join(d, 'batches.json')):
-            return d
-        parent = os.path.dirname(d)
-        if parent == d:
-            return None
-        d = parent
-
-
 def guard_outputs(outs, inputs=(), passes=(), own_pass=None):
     """The one guard of every command that writes files: each output must be safe to write (not a link, not in a
     git work tree), may not be an input or a file of a pass it reads, may not lie inside any pass folder (but
     `own_pass`, where put stores its answers), and two outputs may not be one file under two spellings."""
     outs = [o for o in outs if o]
-    export_pages.refuse_unsafe_outputs(outs)
+    export_pages.refuse_unsafe_outputs(outs, own_pass)        # links, git work trees and every pass folder
     files = [x for x in inputs if x] + [f for p in passes for f in pass_files(p)]
     for n, out in enumerate(outs):
         for f in files:
             if _same_file(out, f):
                 raise SystemExit('refusing to write %s: it is also an input' % out)
-        home = pass_of(out)
-        inside_read = any(os.path.realpath(out).startswith(os.path.realpath(p) + os.sep) for p in passes)
-        if inside_read or home is not None and not (own_pass and _same_file(home, own_pass)):
+        if any(os.path.realpath(out).startswith(os.path.realpath(p) + os.sep) for p in passes):
             raise SystemExit('refusing to write %s: it lies inside a pass folder' % out)
         for other in outs[:n]:
             if _same_file(out, other):
@@ -803,10 +789,10 @@ def cmd_put(args):
     text = json.dumps({'batch': args.batch, 'part': k, 'answers': {i: got[n] for n, i in enumerate(ids, 1)}},
                       ensure_ascii=False)
     if args.replace:
-        export_pages.write_atomic(path, [text])
+        export_pages.write_atomic(path, [text], own_pass=args.pass_dir)
     else:
         try:
-            rules_mod.write_new(path, text)       # never replaces a part stored meanwhile by another put
+            rules_mod.write_new(path, text, own_pass=args.pass_dir)       # never replaces a part stored meanwhile by another put
         except FileExistsError:
             raise SystemExit('NOT SAVED: part %d of %s is already answered (add --replace to overwrite it)'
                              % (k, args.batch))

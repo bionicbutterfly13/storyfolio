@@ -499,7 +499,8 @@ def write_result(out_dir, name, result):
     path = os.path.join(out_dir, name)
     export_pages.refuse_unsafe_outputs([path])
     os.makedirs(out_dir, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=out_dir, prefix='.run-', suffix='.tmp')
+    path = export_pages.safe_target(path)
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.run-', suffix='.tmp')
     try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, 'w') as f:

@@ -127,6 +127,78 @@ class Guard(unittest.TestCase):
                 self.assertEqual(f.read(), 'keep\n')
 
 
+WRITE_CALLS = {('os', 'replace'), ('os', 'link'), ('os', 'rename'), ('tempfile', 'mkstemp'), ('os', 'open')}
+GUARDS = {'safe_target', 'refuse_unsafe_outputs', 'refuse_store_outputs'}
+
+
+def writers():
+    """(module, function, guarded) for every function of the proto that writes a file: it calls one of
+    WRITE_CALLS or opens a file for writing with open()."""
+    import ast
+    here = os.path.dirname(os.path.abspath(__file__))
+    out = []
+    for name in sorted(os.listdir(here)):
+        if not name.endswith('.py') or name.startswith('test_'):
+            continue
+        with open(os.path.join(here, name), encoding='utf-8') as f:
+            tree = ast.parse(f.read())
+        for fn in [n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))]:
+            calls = [c for c in ast.walk(fn) if isinstance(c, ast.Call)]
+            writes = False
+            for c in calls:
+                f_ = c.func
+                if isinstance(f_, ast.Attribute) and isinstance(f_.value, ast.Name) and (f_.value.id, f_.attr) in WRITE_CALLS:
+                    writes = True
+                if isinstance(f_, ast.Name) and f_.id == 'open':
+                    mode = c.args[1] if len(c.args) > 1 else next((k.value for k in c.keywords if k.arg == 'mode'), None)
+                    if isinstance(mode, ast.Constant) and any(x in str(mode.value) for x in 'wax+'):
+                        writes = True
+            if writes:
+                names = {getattr(c.func, 'attr', getattr(c.func, 'id', None)) for c in calls}
+                out.append((name, fn.name, bool(names & GUARDS)))
+    return out
+
+
+class EveryWriter(unittest.TestCase):
+    def test_every_writer_of_the_proto_goes_through_the_output_guard(self):
+        found = writers()
+        self.assertGreater(len(found), 5)
+        self.assertEqual([(m, f) for m, f, guarded in found if not guarded], [])
+
+
+class PassFolders(unittest.TestCase):
+    """No command writes into a pass folder (one holding a batches.json of batches.py), whatever it is told."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.pass_dir = os.path.join(self.tmp.name, 'pass')
+        os.makedirs(os.path.join(self.pass_dir, 'answers'))
+        with open(os.path.join(self.pass_dir, 'batches.json'), 'w') as f:
+            f.write('{"version": 1}')
+
+    def test_the_low_level_guard_refuses_a_pass_folder(self):
+        for out in (os.path.join(self.pass_dir, 'batches.json'), os.path.join(self.pass_dir, 'answers', 'A01-01.json'),
+                    os.path.join(self.pass_dir, 'spans.json')):
+            with self.assertRaises(SystemExit, msg=out) as cm:
+                ep.write_atomic(out, ['{}'])
+            self.assertIn('pass', str(cm.exception))
+        ep.write_atomic(os.path.join(self.pass_dir, 'answers', 'A01-01.json'), ['{}'], own_pass=self.pass_dir)
+
+    def test_export_entries_and_rules_commands_refuse_a_pass_folder(self):
+        import entries
+        import rules
+        manifest = os.path.join(self.pass_dir, 'batches.json')
+        with self.assertRaises(SystemExit), mock.patch('export_pages.subprocess.run') as run:
+            ep.main(['--out', manifest])
+        run.assert_not_called()
+        with self.assertRaises(SystemExit):
+            entries.main(['spans', '--order', 'o', '--pages', 'p', '--starts', 's', '--out', manifest])
+        with self.assertRaises(SystemExit):
+            rules.main(['build', '--rulings', 'r', '--topics', 't', '--version', 'v9', '--out', manifest, '--replace'])
+        with open(manifest) as f:
+            self.assertEqual(f.read(), '{"version": 1}')
+
+
 class Write(unittest.TestCase):
     def test_atomic_write_and_mode(self):
         with tempfile.TemporaryDirectory() as d:

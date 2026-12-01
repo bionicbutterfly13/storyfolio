@@ -108,6 +108,14 @@ class GuardOutputs(Fixture):
         with self.assertRaises(SystemExit):
             batches.guard_outputs([outside], passes=[odd])
 
+    def test_stored_answers_of_any_spelling_are_inputs(self):
+        outside = self.path('external.json')
+        write(outside, {'keep': True})
+        make_pass(self.pass_a, [{'id': 'p1', 'page': 'p1'}], {'kind': 'starts'}, None)
+        os.symlink(outside, os.path.join(self.pass_a, 'answers', 'A01-01.JSON'))
+        with self.assertRaises(SystemExit):
+            batches.guard_outputs([outside], passes=[self.pass_a])
+
     def test_no_output_inside_any_pass_whether_given_or_not(self):
         make_pass(self.pass_a, [{'id': 'p1', 'page': 'p1'}], {'kind': 'starts'}, {'p1': []})
         for out in (os.path.join(self.pass_a, 'batches.json'), os.path.join(self.pass_a, 'answers', 'new.json'),

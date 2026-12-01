@@ -326,10 +326,10 @@ def print_counts(rules):
         print('%s: %d' % (key, n))
 
 
-def write_new(out, text):
+def write_new(out, text, own_pass=None):
     """Write a file that must not exist yet. Raises FileExistsError, and leaves the file alone, if it does
     by the time of writing."""
-    target = export_pages.safe_target(out)
+    target = export_pages.safe_target(out, own_pass)
     fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), prefix='.rules-', suffix='.tmp')
     try:
         os.fchmod(fd, 0o600)
