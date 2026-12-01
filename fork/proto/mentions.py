@@ -34,6 +34,7 @@ LEVELS = ('city', 'area', 'home', 'room')
 FIELDS = ('place', 'in', 'level', 'when', 'with')
 MAX_FIELD = 200
 LINE = re.compile(r'^\s*(\d+)\s*:\s*(.*?)\s*$')
+EDGES = ' .,;:!?-"\'()[]{}\u2018\u2019\u201c\u201d'
 
 
 def _mention(n, body, errors):
@@ -44,22 +45,21 @@ def _mention(n, body, errors):
     relation, place, inside, level, when, who = fields
     unsure = relation.endswith('?')
     relation = relation[:-1] if unsure else relation
+    before = len(errors)                           # every problem of the line is reported, not only the first
     if relation not in RELATIONS:
         errors.append('segment %d: unknown relation %r (use one of: %s)' % (n, relation, ' '.join(RELATIONS)))
-        return None
     if any(len(f) > MAX_FIELD for f in fields):
         errors.append('segment %d: a field is longer than %d characters' % (n, MAX_FIELD))
-        return None
-    if not place or place == '-':
-        errors.append('segment %d: no place; write "unnamed" when the text names none' % n)
-        return None
     if place == 'unnamed':
         if level != '-':
             errors.append('segment %d: an unnamed place has no level, write -' % n)
-            return None
         place, level = None, None
-    elif level not in LEVELS:
-        errors.append('segment %d: level must be one of: %s' % (n, ' '.join(LEVELS)))
+    else:
+        if place_key(place) is None or place == '-':
+            errors.append('segment %d: no place; write "unnamed" when the text names none' % n)
+        if level not in LEVELS:
+            errors.append('segment %d: level must be one of: %s' % (n, ' '.join(LEVELS)))
+    if len(errors) > before:
         return None
 
     def opt(x):
@@ -107,11 +107,12 @@ def parse_lines(text, segments):
 
 
 def place_key(text):
-    """A place name reduced for comparing: lower case, no punctuation at the ends, no leading "the"."""
+    """A place name reduced for comparing: lower case, no punctuation, brackets or quotes at the ends, no
+    leading "the". None when nothing is left."""
     if not isinstance(text, str):
         return None
-    key = re.sub(r'\s+', ' ', text.lower()).strip(' .,;:!?"\'()')
-    key = re.sub(r'^the ', '', key).strip()
+    key = re.sub(r'\s+', ' ', text.lower()).strip(EDGES)
+    key = re.sub(r'^the ', '', key).strip(EDGES)
     return key or None
 
 

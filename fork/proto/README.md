@@ -245,9 +245,12 @@ and a parent is a larger place with no circles. `timeline(mentions, groups, "cit
 that carry `date`, `page`, `unsure`, `relation` and the name of their group, counts a room for its home and a
 home for its town, and returns the stays: runs of consecutive evidence (`lives`, `moved-in`, `address`) of one
 place, each with first and last date, how many mentions and how many unsure, its pages, `workup_from` (the
-first plan or thought of living there before the stay), `moved_in` and `moved_out` dates. A stay's dates are
-the first and last evidence, not the day of the move. `others` lists temporary stays and towns only planned or
-weighed. The module reads and writes no files.
+first plan or thought of living there since the stay before began), `moved_in` and `moved_out` dates. A
+reported move out of the place itself ends the stay, so coming back starts a new one; a move between two homes
+of one town is no move of town; a move-out goes to the latest stay of that place that began on or before that
+day. A stay's dates are the first and last evidence, not the day of the move. `others` lists temporary stays,
+towns only planned or weighed, and towns the author only looks back on or left. Every date is checked. The
+module reads and writes no files.
 
 Answer key and find-all scores. `answer_key.py` turns judged topic labels into a queries file that
 `run_offline.py`, `compare_runs.py` and `summarize_runs.py` read. A query's id is the topic id of its labels.

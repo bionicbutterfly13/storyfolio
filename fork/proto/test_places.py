@@ -39,6 +39,14 @@ class ParseGroups(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 places.parse_groups(bad, 2 if '2 |' in bad else 1)
 
+    def test_a_dash_is_not_a_name_and_circles_are_reported_with_other_problems(self):
+        with self.assertRaises(ValueError):
+            places.parse_groups('1 | - | city | -', 1)
+        with self.assertRaises(ValueError) as c:
+            places.parse_groups('1 | A | home | B\n2 | B | home | A', 3)
+        self.assertIn('circle', str(c.exception))
+        self.assertIn('missing: 3', str(c.exception))
+
     def test_city_of(self):
         g = places.parse_groups(groups_text(), 6)
         self.assertEqual(places.city_of('Attic', g), 'Springfield')
@@ -108,6 +116,60 @@ class Timeline(unittest.TestCase):
                          [('Blue House', '1990-01-05', '1990-02-01'), ('Dorm', '1991-05-01', '1991-05-01')])
         self.assertEqual(rows[0]['moved_out'], ['1991-01-01'])
 
+    def rows(self, items, level='city'):
+        return [(r['place'], r['first'], r['last'], r['moved_in'], r['moved_out'])
+                for r in places.timeline(items, self.groups, level)]
+
+    def test_leaving_and_coming_back_makes_two_stays(self):
+        got = self.rows([ev('1990-01-01', 'Springfield'), ev('1990-02-01', 'Springfield', 'moved-out'),
+                         ev('1990-04-01', 'Springfield', 'moved-in')])
+        self.assertEqual(got, [('Springfield', '1990-01-01', '1990-01-01', [], ['1990-02-01']),
+                               ('Springfield', '1990-04-01', '1990-04-01', ['1990-04-01'], [])])
+
+    def test_a_move_out_on_the_day_the_next_stay_starts_is_kept(self):
+        for order in (('a', 'b'), ('b', 'a')):                    # whichever page comes first
+            got = self.rows([ev('1990-01-01', 'Springfield'),
+                             ev('1990-02-01', 'Springfield', 'moved-out', page=order[0]),
+                             ev('1990-02-01', 'Shelbyville', 'moved-in', page=order[1])])
+            self.assertEqual(got, [('Springfield', '1990-01-01', '1990-01-01', [], ['1990-02-01']),
+                                   ('Shelbyville', '1990-02-01', '1990-02-01', ['1990-02-01'], [])], order)
+
+    def test_a_move_in_belongs_to_one_stay_only(self):
+        got = self.rows([ev('1990-01-01', 'Springfield', 'moved-in', page='a'),
+                         ev('1990-01-01', 'Shelbyville', page='b'), ev('1990-01-01', 'Springfield', page='c')])
+        self.assertEqual([r[3] for r in got], [['1990-01-01'], [], []])
+
+    def test_moving_between_two_homes_of_one_town_is_no_move_of_town(self):
+        groups = places.parse_groups(groups_text() + '7 | Red House | home | Springfield\n', 7)
+        items = [ev('1990-01-01', 'Blue House'), ev('1990-06-01', 'Blue House', 'moved-out'),
+                 ev('1990-06-02', 'Red House', 'moved-in'), ev('1991-01-01', 'Red House')]
+        town = places.timeline(items, groups, 'city')
+        self.assertEqual([(r['place'], r['first'], r['last'], r['moved_in'], r['moved_out']) for r in town],
+                         [('Springfield', '1990-01-01', '1991-01-01', [], [])])
+        home = places.timeline(items, groups, 'home')
+        self.assertEqual([(r['place'], r['moved_in'], r['moved_out']) for r in home],
+                         [('Blue House', [], ['1990-06-01']), ('Red House', ['1990-06-02'], [])])
+
+    def test_a_move_out_with_no_stay_before_it_is_in_no_row(self):
+        self.assertEqual(self.rows([ev('1990-02-01', 'Springfield', 'moved-out')]), [])
+
+    def test_an_address_is_evidence_of_living_there(self):
+        self.assertEqual(self.rows([ev('1990-02-01', 'Springfield', 'address')]),
+                         [('Springfield', '1990-02-01', '1990-02-01', [], [])])
+
+    def test_workup_counts_from_the_start_of_the_stay_before(self):
+        rows = places.timeline([ev('1988-01-01', 'Shelbyville', 'plans'), ev('1989-01-01', 'Springfield'),
+                                ev('1989-06-01', 'Shelbyville', 'considers'), ev('1990-01-01', 'Shelbyville')],
+                               self.groups, 'city')
+        self.assertEqual([r['workup_from'] for r in rows], [None, '1989-06-01'])
+
+    def test_every_date_is_checked(self):
+        for relation in ('plans', 'moved-out', 'lives', 'stays', 'lived'):
+            with self.assertRaises(ValueError, msg=relation):
+                places.timeline([ev('1999-02-29', 'Springfield', relation)], self.groups, 'city')
+            with self.assertRaises(ValueError, msg=relation):
+                places.others([ev('2000-02-30', 'Springfield', relation)], self.groups)
+
     def test_refusals(self):
         with self.assertRaises(ValueError):
             places.timeline(self.mentions(), self.groups, 'room')
@@ -126,6 +188,20 @@ class Timeline(unittest.TestCase):
                                                ev('1992-02-01', 'Ogdenville', 'plans')], self.groups)
         self.assertEqual(got['never_lived'], [{'place': 'Ogdenville', 'first': '1992-01-01', 'last': '1992-02-01',
                                                'mentions': 2}])
+
+    def test_a_town_the_author_looks_back_on_or_left_was_lived_in(self):
+        for relation in ('lived', 'moved-out'):
+            got = places.others([ev('1992-01-01', 'Shelbyville', 'plans'), ev('1993-01-01', 'Shelbyville', relation)],
+                                self.groups)
+            self.assertEqual(got['never_lived'], [], relation)
+            self.assertEqual(got['recalled'], [{'place': 'Shelbyville', 'first': '1993-01-01', 'last': '1993-01-01',
+                                                'mentions': 1}], relation)
+        got = places.others([ev('1990-01-01', 'Shelbyville'), ev('1993-01-01', 'Shelbyville', 'lived')], self.groups)
+        self.assertEqual(got['recalled'], [])                     # it has a stay row already
+
+    def test_others_takes_any_iterable(self):
+        got = places.others(iter([ev('1990-06-01', 'Shelbyville', 'stays')]), self.groups)
+        self.assertEqual(len(got['stays']), 1)
 
 
 if __name__ == '__main__':

@@ -23,8 +23,12 @@ class ParseLines(unittest.TestCase):
                                    'when': None, 'with': None}])
 
     def test_every_relation_and_level_is_accepted(self):
-        for relation in mentions.RELATIONS:
-            for level in mentions.LEVELS:
+        relations = ('lives', 'moved-in', 'moved-out', 'plans', 'considers', 'stays', 'lived', 'household',
+                     'detail', 'address')
+        levels = ('city', 'area', 'home', 'room')
+        self.assertEqual((tuple(mentions.RELATIONS), mentions.LEVELS), (relations, levels))
+        for relation in relations:
+            for level in levels:
                 got = mentions.parse_lines('1: %s | A | - | %s | - | -' % (relation, level), 1)
                 self.assertEqual((got[1][0]['relation'], got[1][0]['level']), (relation, level))
 
@@ -42,6 +46,12 @@ class ParseLines(unittest.TestCase):
         for part in ('segment 1', 'segment 2', 'unreadable', 'outside 1..3', 'missing'):
             self.assertIn(part, text)
 
+    def test_every_problem_of_one_line_is_reported(self):
+        with self.assertRaises(ValueError) as c:
+            mentions.parse_lines('1: owns | A | - | village | %s | -' % ('x' * 201), 1)
+        for part in ('unknown relation', 'level must be', 'longer than'):
+            self.assertIn(part, str(c.exception))
+
     def test_refusals(self):
         for bad in ('1: -\n1: lives | A | - | home | - | -',       # a dash and a mention
                     '1: -\n1: -',                                  # a dash twice
@@ -50,6 +60,8 @@ class ParseLines(unittest.TestCase):
                     '1: lives | A | - | - | - | -',                # a named place needs a level
                     '1: lives | unnamed | - | home | - | -',       # an unnamed place has no level
                     '1: lives | - | - | home | - | -',             # write unnamed, not a dash
+                    '1: lives | . | - | home | - | -',             # punctuation is not a place
+                    '1: lives | !? | - | home | - | -',
                     '1: lives | A | - | home | %s | -' % ('x' * 201),
                     '1: lives?? | A | - | home | - | -',
                     ''):
@@ -62,7 +74,9 @@ class ParseLines(unittest.TestCase):
 
 class PlaceKey(unittest.TestCase):
     def test_same_place_written_differently_gets_one_key(self):
-        keys = {mentions.place_key(x) for x in ('The Blue House', 'the  blue house.', ' blue house', 'Blue House,')}
+        keys = {mentions.place_key(x) for x in ('The Blue House', 'the  blue house.', ' blue house', 'Blue House,',
+                                                '[Blue House]', '\u201cBlue House\u201d', '{the blue house}',
+                                                '\u2018Blue House\u2019')}
         self.assertEqual(keys, {'blue house'})
         self.assertNotEqual(mentions.place_key('Blue House'), mentions.place_key('Blue Houses'))
 
