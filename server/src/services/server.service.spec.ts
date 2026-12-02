@@ -158,7 +158,7 @@ describe(ServerService.name, () => {
     // fork: journal graph - the public features never tell whether a journal graph exists
     it('says nothing about the journal graph', async () => {
       await expect(sut.getFeatures()).resolves.not.toHaveProperty('journalGraph');
-      expect(mocks.journalGraph.hasVisibleGraph).not.toHaveBeenCalled();
+      expect(mocks.journalGraph.read).not.toHaveBeenCalled();
     });
   });
 

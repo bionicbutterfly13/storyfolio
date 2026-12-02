@@ -1,15 +1,23 @@
 // fork: journal graph - the queries keep the vault boundary of the all-text search (compiled, no database)
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { ClsServiceManager } from 'nestjs-cls';
-import { JournalGraphRepository, kindFromMentions, labelFromNames } from 'src/repositories/journal-graph.repository.js';
+import {
+  JournalGraphReader,
+  JournalGraphRepository,
+  kindFromMentions,
+  labelFromNames,
+} from 'src/repositories/journal-graph.repository.js';
 import { DB } from 'src/schema/index.js';
 import { setVaultAccessContext } from 'src/utils/vault-access.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
 
 describe(JournalGraphRepository.name, () => {
   let db: Kysely<DB>;
-  let sut: JournalGraphRepository;
+  let repository: JournalGraphRepository;
+  // the reader exists only inside a request's snapshot: each test reads through it
+  let sut: { [K in keyof JournalGraphReader]: JournalGraphReader[K] };
   let queries: Array<{ sql: string; parameters: readonly unknown[] }>;
+  let allQueries: Array<{ sql: string; parameters: readonly unknown[] }>;
   const auth = AuthFactory.from().session().build();
   const id = '00000000-0000-4000-8000-000000000001';
   const scope = { userId: auth.user.id, withLocked: false };
@@ -21,6 +29,7 @@ describe(JournalGraphRepository.name, () => {
 
   beforeEach(() => {
     queries = [];
+    allQueries = [];
     db = new Kysely<DB>({
       dialect: {
         createAdapter: () => new PostgresAdapter(),
@@ -29,12 +38,29 @@ describe(JournalGraphRepository.name, () => {
         createQueryCompiler: () => new PostgresQueryCompiler(),
       },
       log(event) {
-        if (event.level === 'query') {
+        if (event.level !== 'query') {
+          return;
+        }
+
+        allQueries.push(event.query);
+        if (event.query.sql !== 'set transaction read only') {
           queries.push(event.query);
         }
       },
     });
-    sut = new JournalGraphRepository(db);
+    repository = new JournalGraphRepository(db);
+    sut = new Proxy({} as typeof sut, {
+      get:
+        (_, name: keyof JournalGraphReader) =>
+        (...args: unknown[]) =>
+          repository.read((reader) => (reader[name] as (...values: unknown[]) => Promise<unknown>)(...args)),
+    });
+  });
+
+  it('opens every request as a read-only snapshot before its first query', async () => {
+    await repository.read((reader) => reader.hasVisibleGraph(scope));
+    expect(allQueries[0].sql).toBe('set transaction read only');
+    expect(allQueries.length).toBeGreaterThan(1);
   });
   afterEach(async () => db.destroy());
 

@@ -57,7 +57,13 @@ describe(JournalGraphController.name, () => {
       expect(service.getEntity).toHaveBeenCalledWith(undefined, 42);
     });
 
-    it.each(['abc', '1.5'])('rejects the id %s', async (id) => {
+    it.each(['-2147483648', '2147483647'])('accepts the int32 id %s', async (id) => {
+      const { status } = await request(ctx.getHttpServer()).get(`/journal-graph/entities/${id}`);
+      expect(status).toBe(200);
+      expect(service.getEntity).toHaveBeenCalledWith(undefined, Number(id));
+    });
+
+    it.each(['abc', '1.5', '-2147483649', '2147483648'])('rejects the id %s', async (id) => {
       const { status } = await request(ctx.getHttpServer()).get(`/journal-graph/entities/${id}`);
       expect(status).toBe(400);
       expect(service.getEntity).not.toHaveBeenCalled();

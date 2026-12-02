@@ -4,7 +4,7 @@
 // The entity rows hold no page text (their name is a placeholder): what an entity is called is computed per viewer
 // from the names written on the pages that viewer may see (entityLabels).
 import { Injectable } from '@nestjs/common';
-import { type Expression, type Kysely, type OrderByDirection, sql } from 'kysely';
+import { type Expression, type Kysely, type OrderByDirection, type Transaction, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
@@ -119,9 +119,33 @@ export const placeholderName = (id: number, rowName: string) =>
 const pageDate = (localDateTime: Expression<unknown>) =>
   sql<string | null>`to_char((${localDateTime} at time zone 'UTC')::date, 'YYYY-MM-DD')`;
 
-@Injectable()
-export class JournalGraphRepository {
-  constructor(@InjectKysely() private db: Kysely<DB>) {}
+/**
+ * Every journal graph query of one request, on one read-only REPEATABLE READ snapshot: the access lookups (partners,
+ * album membership, the page the asset endpoint shows) and the graph and label queries all see the same data, so a
+ * change in the middle of a request (a page archived, a partner revoked, an album member removed) never lets the tail
+ * of the request use the old access. Made only by JournalGraphRepository.read, on its transaction.
+ */
+export class JournalGraphReader {
+  constructor(private db: Transaction<DB>) {}
+
+  /** The users whose timeline the viewer sees: as getMyPartnerIds with timelineEnabled, read in this snapshot. */
+  @GenerateSql({ params: [DummyValue.UUID] })
+  async timelinePartnerIds(userId: string): Promise<string[]> {
+    const rows = await this.db
+      .selectFrom('partner')
+      .innerJoin('user as sharedBy', (join) =>
+        join.onRef('sharedBy.id', '=', 'partner.sharedById').on('sharedBy.deletedAt', 'is', null),
+      )
+      .innerJoin('user as sharedWith', (join) =>
+        join.onRef('sharedWith.id', '=', 'partner.sharedWithId').on('sharedWith.deletedAt', 'is', null),
+      )
+      .select('partner.sharedById')
+      .where('partner.sharedWithId', '=', userId)
+      .where('partner.inTimeline', '=', true)
+      .orderBy('partner.sharedById')
+      .execute();
+    return rows.map(({ sharedById }) => sharedById);
+  }
 
   /**
    * The pages the viewer may see, with the asset filter of the all-text search (searchAssetBuilderLegacy: owner,
@@ -150,6 +174,16 @@ export class JournalGraphRepository {
           ),
         )
         .$if(!!scope.albumId, withDefaultVisibility)
+        // album read access, checked again in this snapshot: the viewer is still a member of a live album
+        .$if(!!scope.albumId, (qb) =>
+          qb.where(
+            sql<boolean>`exists (
+              select 1 from album
+              join album_user on album_user."albumId" = album.id and album_user."userId" = ${scope.userId}::uuid
+              where album.id = ${scope.albumId!}::uuid and album."deletedAt" is null and ${vaultAlbumPredicate('album.id')}
+            )`,
+          ),
+        )
     );
   }
 
@@ -654,11 +688,11 @@ export class JournalGraphRepository {
   }
 
   private async pageList(
-    pageIds: ReturnType<JournalGraphRepository['entityPageIds']>,
+    pageIds: ReturnType<JournalGraphReader['entityPageIds']>,
     scope: JournalGraphScope,
     { page, size, order = 'asc', withExif }: JournalGraphPageOptions,
   ) {
-    const filtered = <Q extends ReturnType<JournalGraphRepository['visibleAssets']>>(qb: Q) =>
+    const filtered = <Q extends ReturnType<JournalGraphReader['visibleAssets']>>(qb: Q) =>
       qb.where('asset.id', 'in', pageIds) as Q;
 
     const [items, count] = await Promise.all([
@@ -678,5 +712,21 @@ export class JournalGraphRepository {
         .executeTakeFirst(),
     ]);
     return { ...paginationHelper(items, size), total: count?.total ?? 0 };
+  }
+}
+
+@Injectable()
+export class JournalGraphRepository {
+  constructor(@InjectKysely() private db: Kysely<DB>) {}
+
+  /** The only way to query the journal graph: one read-only REPEATABLE READ transaction per request. */
+  read<T>(request: (graph: JournalGraphReader) => Promise<T>): Promise<T> {
+    return this.db
+      .transaction()
+      .setIsolationLevel('repeatable read')
+      .execute(async (trx) => {
+        await sql`set transaction read only`.execute(trx);
+        return request(new JournalGraphReader(trx));
+      });
   }
 }

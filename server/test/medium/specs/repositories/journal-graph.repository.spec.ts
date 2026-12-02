@@ -5,7 +5,11 @@ import { ClsServiceManager } from 'nestjs-cls';
 import { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetVisibility } from 'src/enum.js';
 import { CryptoRepository } from 'src/repositories/crypto.repository.js';
-import { JournalGraphRepository, JournalGraphScope } from 'src/repositories/journal-graph.repository.js';
+import {
+  JournalGraphReader,
+  JournalGraphRepository,
+  JournalGraphScope,
+} from 'src/repositories/journal-graph.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { VaultRepository } from 'src/repositories/vault.repository.js';
 import { immich_uuid_v7 } from 'src/schema/functions.js';
@@ -28,6 +32,16 @@ const mention = (entityId: number, name: string, assetId: string, unsure = false
 const nameAndCount = (entities: Array<{ name: string; pageCount: number }>) =>
   entities.map(({ name, pageCount }) => [name, pageCount]);
 let defaultDatabase: Kysely<DB>;
+
+type Reader = { [K in keyof JournalGraphReader]: JournalGraphReader[K] };
+/** Each call is its own request: its own read-only snapshot (JournalGraphRepository.read). */
+const requests = (repository: JournalGraphRepository) =>
+  new Proxy({} as Reader, {
+    get:
+      (_, name: keyof JournalGraphReader) =>
+      (...args: unknown[]) =>
+        repository.read((reader) => (reader[name] as (...values: unknown[]) => Promise<unknown>)(...args)),
+  });
 
 const setup = () => {
   const { ctx } = newMediumService(BaseService, { database: defaultDatabase, real: [], mock: [LoggingRepository] });
@@ -102,13 +116,14 @@ describe('journal graph tables', () => {
     await expect(defaultDatabase.selectFrom('journal_graph_relation').selectAll().execute()).resolves.toEqual([]);
     await defaultDatabase.deleteFrom('journal_graph_entity').execute();
     await expect(
-      new JournalGraphRepository(defaultDatabase).hasVisibleGraph({ userId: user.id, withLocked: false }),
+      requests(new JournalGraphRepository(defaultDatabase)).hasVisibleGraph({ userId: user.id, withLocked: false }),
     ).resolves.toBe(false);
   });
 });
 
 describe(JournalGraphRepository.name, () => {
-  let sut: JournalGraphRepository;
+  let sut: Reader;
+  let repository: JournalGraphRepository;
   let owner: string;
   let other: string;
   let third: string;
@@ -125,7 +140,8 @@ describe(JournalGraphRepository.name, () => {
     sut.findEntities(query, scope(overrides)).then(nameAndCount);
 
   beforeAll(async () => {
-    sut = new JournalGraphRepository(defaultDatabase);
+    repository = new JournalGraphRepository(defaultDatabase);
+    sut = requests(repository);
     const { ctx } = setup();
     ({
       user: { id: owner },
@@ -273,6 +289,50 @@ describe(JournalGraphRepository.name, () => {
     const { ctx } = setup();
     const { user: stranger } = await ctx.newUser();
     await expect(sut.hasVisibleGraph(scope({ userId: stranger.id }))).resolves.toBe(false);
+  });
+
+  describe('one snapshot per request', () => {
+    it('answers the whole request from the snapshot its first query saw, while a new request sees changes', async () => {
+      const partners = scope({ userIds: [owner, third] });
+      const seen = await repository.read(async (graph) => {
+        const first = await graph.getEntity(8, partners);
+        const partnerIds = await graph.timelinePartnerIds(owner);
+        // a second connection, in the middle of the request: the page is trashed and the partner revoked
+        await defaultDatabase.updateTable('asset').set({ deletedAt: new Date() }).where('id', '=', page.p5).execute();
+        await defaultDatabase.deleteFrom('partner').where('sharedById', '=', third).execute();
+        return {
+          first,
+          partnerIds,
+          later: await graph.getEntity(8, partners),
+          partnerIdsLater: await graph.timelinePartnerIds(owner),
+          pages: await graph.getEntityPages(8, partners, { page: 1, size: 10 }),
+          labels: await graph.entityLabels([8], partners),
+        };
+      });
+      try {
+        expect(seen.first).toEqual(expect.objectContaining({ name: 'Zoë', pageCount: 2 }));
+        expect(seen.later).toEqual(seen.first);
+        expect(seen.partnerIds).toEqual([third]);
+        expect(seen.partnerIdsLater).toEqual([third]);
+        expect(seen.pages.total).toBe(2);
+        expect(seen.labels.get(8)).toEqual({ name: 'Zoë', aliases: [], kind: 'fictional' });
+
+        // a new request sees the change
+        await expect(sut.getEntity(8, partners)).resolves.toEqual(expect.objectContaining({ pageCount: 1 }));
+        await expect(sut.timelinePartnerIds(owner)).resolves.toEqual([]);
+      } finally {
+        await defaultDatabase.updateTable('asset').set({ deletedAt: null }).where('id', '=', page.p5).execute();
+        const { ctx } = setup();
+        await ctx.newPartner({ sharedById: third, sharedWithId: owner, inTimeline: true });
+      }
+    });
+
+    it('checks album membership inside the snapshot', async () => {
+      await expect(sut.getEntity(5, scope({ albumId: otherAlbumId, userId: third }))).resolves.toBeUndefined();
+      await expect(sut.getEntity(5, scope({ albumId: otherAlbumId }))).resolves.toEqual(
+        expect.objectContaining({ pageCount: 1 }),
+      );
+    });
   });
 
   describe('getAssetGraph', () => {
@@ -706,7 +766,7 @@ describe('journal graph in the hidden gallery (vault)', () => {
   const pin = '654321';
 
   it('shows no name, relation or page that exists only on a page in a hidden album while it is locked', async () => {
-    const sut = new JournalGraphRepository(defaultDatabase);
+    const sut = requests(new JournalGraphRepository(defaultDatabase));
     const { ctx } = setup();
     const { user } = await ctx.newUser();
     await ctx.database
@@ -795,7 +855,7 @@ describe('journal graph in the hidden gallery (vault)', () => {
 
 describe('journal graph entity with many connections', () => {
   it('caps the connections at 200 in the database, most pages first, then by name', async () => {
-    const sut = new JournalGraphRepository(defaultDatabase);
+    const sut = requests(new JournalGraphRepository(defaultDatabase));
     const { ctx } = setup();
     const { user } = await ctx.newUser();
     const pages: string[] = [];

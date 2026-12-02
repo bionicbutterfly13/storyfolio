@@ -9,14 +9,15 @@ const MAX_INT = 2_147_483_647;
 export const JOURNAL_GRAPH_MAX_PAGE_SIZE = 250;
 export const JOURNAL_GRAPH_QUERY_MAX_LENGTH = 200;
 
-const EntityIdSchema = z.int().min(-MAX_INT).max(MAX_INT);
+const MIN_INT = -2_147_483_648;
+const EntityIdSchema = z.int().min(MIN_INT).max(MAX_INT);
 const EntityTypeSchema = z.string().describe('Entity type: person, place, event, group or thing');
 const PageDateSchema = z.string().nullable().describe('Local date (YYYY-MM-DD) of a page');
 const PartialDateSchema = z.string().nullable().describe('Partial ISO date: YYYY, YYYY-MM or YYYY-MM-DD');
 
 export const JournalGraphEntityIdParamSchema = z
   .object({
-    id: z.coerce.number().int().min(-MAX_INT).max(MAX_INT).describe('Entity ID'),
+    id: z.coerce.number().int().min(MIN_INT).max(MAX_INT).describe('Entity ID'),
   })
   .meta({ id: 'JournalGraphEntityIdParamDto' });
 export class JournalGraphEntityIdParamDto extends createZodDto(JournalGraphEntityIdParamSchema) {}

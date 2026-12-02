@@ -12,9 +12,8 @@ import {
   JournalGraphStatusResponseDto,
 } from 'src/dtos/journal-graph.dto.js';
 import { AssetOrder, Permission } from 'src/enum.js';
-import { JournalGraphScope } from 'src/repositories/journal-graph.repository.js';
+import { JournalGraphReader, JournalGraphScope } from 'src/repositories/journal-graph.repository.js';
 import { BaseService } from 'src/services/base.service.js';
-import { getMyPartnerIds } from 'src/utils/asset.util.js';
 
 const byTypeThenDirection = (a: { type: string; outgoing: boolean }, b: { type: string; outgoing: boolean }) =>
   a.type.localeCompare(b.type) || Number(b.outgoing) - Number(a.outgoing);
@@ -22,13 +21,17 @@ const byTypeThenDirection = (a: { type: string; outgoing: boolean }, b: { type: 
 @Injectable()
 export class JournalGraphService extends BaseService {
   // Signed in only: the public server features never tell whether a journal graph exists.
-  async getStatus(auth: AuthDto): Promise<JournalGraphStatusResponseDto> {
-    return { available: await this.journalGraphRepository.hasVisibleGraph(await this.scope(auth)) };
+  getStatus(auth: AuthDto): Promise<JournalGraphStatusResponseDto> {
+    return this.journalGraphRepository.read(async (graph) => ({
+      available: await graph.hasVisibleGraph(await this.scope(graph, auth)),
+    }));
   }
 
   async getAsset(auth: AuthDto, id: string): Promise<JournalGraphAssetResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
-    const { entities, relations } = await this.journalGraphRepository.getAssetGraph(id, await this.scope(auth));
+    const { entities, relations } = await this.journalGraphRepository.read(async (graph) =>
+      graph.getAssetGraph(id, await this.scope(graph, auth)),
+    );
     return {
       entities,
       relations: relations.map((relation) => ({
@@ -45,11 +48,10 @@ export class JournalGraphService extends BaseService {
   }
 
   async getEntity(auth: AuthDto, id: number): Promise<JournalGraphEntityResponseDto> {
-    const scope = await this.scope(auth);
-    const [entity, connections] = await Promise.all([
-      this.journalGraphRepository.getEntity(id, scope),
-      this.journalGraphRepository.getConnections(id, scope),
-    ]);
+    const { entity, connections } = await this.journalGraphRepository.read(async (graph) => {
+      const scope = await this.scope(graph, auth);
+      return { entity: await graph.getEntity(id, scope), connections: await graph.getConnections(id, scope) };
+    });
     if (!entity) {
       throw new NotFoundException('Entity not found');
     }
@@ -70,16 +72,19 @@ export class JournalGraphService extends BaseService {
     id: number,
     dto: JournalGraphEntityPagesDto,
   ): Promise<JournalGraphPagesResponseDto> {
-    const scope = await this.scope(auth);
     const page = dto.page ?? 1;
-    const result = await this.journalGraphRepository.getEntityPages(
-      id,
-      scope,
-      { page, size: dto.size, order: dto.order ?? AssetOrder.Asc, withExif: dto.withExif },
-      dto.withEntityId,
-    );
-    // An entity with no visible page does not exist for the caller; with withEntityId, no shared page is no error.
-    if (result.total === 0 && !(await this.journalGraphRepository.getEntity(id, scope))) {
+    const { result, found } = await this.journalGraphRepository.read(async (graph) => {
+      const scope = await this.scope(graph, auth);
+      const result = await graph.getEntityPages(
+        id,
+        scope,
+        { page, size: dto.size, order: dto.order ?? AssetOrder.Asc, withExif: dto.withExif },
+        dto.withEntityId,
+      );
+      // An entity with no visible page does not exist for the caller; with withEntityId, no shared page is no error.
+      return { result, found: result.total > 0 || !!(await graph.getEntity(id, scope)) };
+    });
+    if (!found) {
       throw new NotFoundException('Entity not found');
     }
     return this.mapPages(auth, page, result);
@@ -89,32 +94,27 @@ export class JournalGraphService extends BaseService {
     if (dto.albumId) {
       await this.requireAccess({ auth, permission: Permission.AlbumRead, ids: [dto.albumId] });
     }
-    const scope = await this.scope(auth, dto.albumId);
     const page = dto.page ?? 1;
-    const entities = await this.journalGraphRepository.findEntities(dto.query, scope);
-    const result = await this.journalGraphRepository.searchPages(
-      entities.map(({ id }) => id),
-      scope,
-      { page, size: dto.size, order: dto.order ?? AssetOrder.Asc, withExif: dto.withExif },
-    );
+    const { entities, result } = await this.journalGraphRepository.read(async (graph) => {
+      const scope = await this.scope(graph, auth, dto.albumId);
+      const entities = await graph.findEntities(dto.query, scope);
+      const result = await graph.searchPages(
+        entities.map(({ id }) => id),
+        scope,
+        { page, size: dto.size, order: dto.order ?? AssetOrder.Asc, withExif: dto.withExif },
+      );
+      return { entities, result };
+    });
     return { entities, ...this.mapPages(auth, page, result) };
   }
 
   /**
    * The pages the lists and counts show, by the access rule of the all-text search: the caller's and their timeline
-   * partners' pages, or every page of an album the caller may read; locked pages only with an elevated session.
+   * partners' pages, or every page of an album the caller may read; locked pages only with an elevated session. The
+   * partners are read in the request's snapshot, as everything else.
    */
-  private async scope(auth: AuthDto, albumId?: string): Promise<JournalGraphScope> {
-    const userIds = albumId
-      ? undefined
-      : [
-          auth.user.id,
-          ...(await getMyPartnerIds({
-            userId: auth.user.id,
-            repository: this.partnerRepository,
-            timelineEnabled: true,
-          })),
-        ];
+  private async scope(graph: JournalGraphReader, auth: AuthDto, albumId?: string): Promise<JournalGraphScope> {
+    const userIds = albumId ? undefined : [auth.user.id, ...(await graph.timelinePartnerIds(auth.user.id))];
     return { userId: auth.user.id, userIds, withLocked: !!auth.session?.hasElevatedPermission, albumId };
   }
 

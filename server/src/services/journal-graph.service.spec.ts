@@ -1,14 +1,16 @@
 // fork: journal graph
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { Mocked } from 'vitest';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import { AssetOrder } from 'src/enum.js';
+import { JournalGraphReader } from 'src/repositories/journal-graph.repository.js';
 import { JournalGraphService } from 'src/services/journal-graph.service.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { PartnerFactory } from 'test/factories/partner.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
-import { getForAsset, getForPartner } from 'test/mappers.js';
+import { getForAsset } from 'test/mappers.js';
 import { newUuid } from 'test/small.factory.js';
-import { ServiceMocks, newTestService } from 'test/utils.js';
+import { ServiceMocks, automock, newTestService } from 'test/utils.js';
 
 const ann = { id: 1, type: 'person', name: 'Ann Example', kind: 'friend', note: null };
 const town = { id: 3, type: 'place', name: 'Sample Town', kind: 'town', note: null };
@@ -19,17 +21,29 @@ describe(JournalGraphService.name, () => {
   const auth = authStub.user1;
   const scope = { userId: auth.user.id, userIds: [auth.user.id], withLocked: false, albumId: undefined };
 
+  let graph: Mocked<JournalGraphReader>;
+
   beforeEach(() => {
     ({ sut, mocks } = newTestService(JournalGraphService));
-    mocks.partner.getAll.mockResolvedValue([]);
+    // every request reads through one snapshot (JournalGraphRepository.read)
+    graph = automock(JournalGraphReader, { strict: false }) as unknown as Mocked<JournalGraphReader>;
+    graph.timelinePartnerIds.mockResolvedValue([]);
+    mocks.journalGraph.read.mockImplementation((read) => read(graph as unknown as JournalGraphReader));
+  });
+
+  it('reads every request through one snapshot', async () => {
+    graph.hasVisibleGraph.mockResolvedValue(true);
+    await sut.getStatus(auth);
+    expect(mocks.journalGraph.read).toHaveBeenCalledTimes(1);
+    expect(graph.timelinePartnerIds).toHaveBeenCalledWith(auth.user.id);
   });
 
   describe('getStatus', () => {
     it("is available when the caller's visible pages hold any of the graph", async () => {
-      mocks.journalGraph.hasVisibleGraph.mockResolvedValue(true);
+      graph.hasVisibleGraph.mockResolvedValue(true);
       await expect(sut.getStatus(auth)).resolves.toEqual({ available: true });
-      expect(mocks.journalGraph.hasVisibleGraph).toHaveBeenCalledWith(scope);
-      mocks.journalGraph.hasVisibleGraph.mockResolvedValue(false);
+      expect(graph.hasVisibleGraph).toHaveBeenCalledWith(scope);
+      graph.hasVisibleGraph.mockResolvedValue(false);
       await expect(sut.getStatus(auth)).resolves.toEqual({ available: false });
     });
   });
@@ -38,13 +52,13 @@ describe(JournalGraphService.name, () => {
     it('requires read access to the page', async () => {
       const id = newUuid();
       await expect(sut.getAsset(auth, id)).rejects.toBeInstanceOf(BadRequestException);
-      expect(mocks.journalGraph.getAssetGraph).not.toHaveBeenCalled();
+      expect(graph.getAssetGraph).not.toHaveBeenCalled();
     });
 
     it('maps entities and relations of a page the caller may read', async () => {
       const id = newUuid();
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([id]));
-      mocks.journalGraph.getAssetGraph.mockResolvedValue({
+      graph.getAssetGraph.mockResolvedValue({
         entities: [{ ...ann, nameOnPage: 'Ann', unsure: false, pageCount: 4 }],
         relations: [
           {
@@ -79,15 +93,15 @@ describe(JournalGraphService.name, () => {
           },
         ],
       });
-      expect(mocks.journalGraph.getAssetGraph).toHaveBeenCalledWith(id, scope);
+      expect(graph.getAssetGraph).toHaveBeenCalledWith(id, scope);
     });
 
     it('counts locked pages with an elevated session', async () => {
       const id = newUuid();
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([id]));
-      mocks.journalGraph.getAssetGraph.mockResolvedValue({ entities: [], relations: [] });
+      graph.getAssetGraph.mockResolvedValue({ entities: [], relations: [] });
       await sut.getAsset(authStub.adminWithElevatedPermission, id);
-      expect(mocks.journalGraph.getAssetGraph).toHaveBeenCalledWith(id, {
+      expect(graph.getAssetGraph).toHaveBeenCalledWith(id, {
         userId: authStub.adminWithElevatedPermission.user.id,
         userIds: [authStub.adminWithElevatedPermission.user.id],
         withLocked: true,
@@ -98,11 +112,12 @@ describe(JournalGraphService.name, () => {
     it('counts the pages of partners who share their timeline, as the text search does', async () => {
       const id = newUuid();
       const partner = PartnerFactory.create({ sharedWithId: auth.user.id, inTimeline: true });
-      mocks.partner.getAll.mockResolvedValue([getForPartner(partner)]);
+      // looked up inside the request's snapshot
+      graph.timelinePartnerIds.mockResolvedValue([partner.sharedById]);
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([id]));
-      mocks.journalGraph.getAssetGraph.mockResolvedValue({ entities: [], relations: [] });
+      graph.getAssetGraph.mockResolvedValue({ entities: [], relations: [] });
       await sut.getAsset(auth, id);
-      expect(mocks.journalGraph.getAssetGraph).toHaveBeenCalledWith(id, {
+      expect(graph.getAssetGraph).toHaveBeenCalledWith(id, {
         ...scope,
         userIds: [auth.user.id, partner.sharedById],
       });
@@ -111,20 +126,20 @@ describe(JournalGraphService.name, () => {
 
   describe('getEntity', () => {
     it('is not found without a visible page', async () => {
-      mocks.journalGraph.getEntity.mockResolvedValue(undefined);
-      mocks.journalGraph.getConnections.mockResolvedValue([]);
+      graph.getEntity.mockResolvedValue(undefined);
+      graph.getConnections.mockResolvedValue([]);
       await expect(sut.getEntity(auth, 1)).rejects.toBeInstanceOf(NotFoundException);
     });
 
     it('maps the entity and its connections, relation types in a stable order', async () => {
-      mocks.journalGraph.getEntity.mockResolvedValue({
+      graph.getEntity.mockResolvedValue({
         ...ann,
         aliases: ['Annie'],
         pageCount: 4,
         firstDate: '2001-01-01',
         lastDate: '2001-05-01',
       });
-      mocks.journalGraph.getConnections.mockResolvedValue([
+      graph.getConnections.mockResolvedValue([
         {
           ...town,
           pageCount: 3,
@@ -158,15 +173,15 @@ describe(JournalGraphService.name, () => {
           },
         ],
       });
-      expect(mocks.journalGraph.getEntity).toHaveBeenCalledWith(1, scope);
-      expect(mocks.journalGraph.getConnections).toHaveBeenCalledWith(1, scope);
+      expect(graph.getEntity).toHaveBeenCalledWith(1, scope);
+      expect(graph.getConnections).toHaveBeenCalledWith(1, scope);
     });
   });
 
   describe('getEntityPages', () => {
     it('maps assets the way the description search does, with the next page', async () => {
       const asset = AssetFactory.create();
-      mocks.journalGraph.getEntityPages.mockResolvedValue({
+      graph.getEntityPages.mockResolvedValue({
         items: [{ ...getForAsset(asset), exifInfo: undefined, faces: undefined }],
         hasNextPage: true,
         total: 3,
@@ -177,18 +192,18 @@ describe(JournalGraphService.name, () => {
         assets: { items: [mapAsset(getForAsset(asset), { auth })], nextPage: '3' },
         total: 3,
       });
-      expect(mocks.journalGraph.getEntityPages).toHaveBeenCalledWith(
+      expect(graph.getEntityPages).toHaveBeenCalledWith(
         1,
         scope,
         { page: 2, size: 1, order: 'desc', withExif: undefined },
         3,
       );
-      expect(mocks.journalGraph.getEntity).not.toHaveBeenCalled();
+      expect(graph.getEntity).not.toHaveBeenCalled();
     });
 
     it('defaults to the first page, oldest first', async () => {
-      mocks.journalGraph.getEntityPages.mockResolvedValue({ items: [], hasNextPage: false, total: 0 });
-      mocks.journalGraph.getEntity.mockResolvedValue({
+      graph.getEntityPages.mockResolvedValue({ items: [], hasNextPage: false, total: 0 });
+      graph.getEntity.mockResolvedValue({
         ...ann,
         aliases: [],
         pageCount: 1,
@@ -199,7 +214,7 @@ describe(JournalGraphService.name, () => {
         assets: { items: [], nextPage: null },
         total: 0,
       });
-      expect(mocks.journalGraph.getEntityPages).toHaveBeenCalledWith(
+      expect(graph.getEntityPages).toHaveBeenCalledWith(
         1,
         scope,
         { page: 1, size: 100, order: 'asc', withExif: undefined },
@@ -208,21 +223,21 @@ describe(JournalGraphService.name, () => {
     });
 
     it('is not found when the entity has no visible page', async () => {
-      mocks.journalGraph.getEntityPages.mockResolvedValue({ items: [], hasNextPage: false, total: 0 });
-      mocks.journalGraph.getEntity.mockResolvedValue(undefined);
+      graph.getEntityPages.mockResolvedValue({ items: [], hasNextPage: false, total: 0 });
+      graph.getEntity.mockResolvedValue(undefined);
       await expect(sut.getEntityPages(auth, 1, { size: 100 })).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 
   describe('search', () => {
     beforeEach(() => {
-      mocks.journalGraph.findEntities.mockResolvedValue([{ ...ann, pageCount: 4 }]);
-      mocks.journalGraph.searchPages.mockResolvedValue({ items: [], hasNextPage: false, total: 0 });
+      graph.findEntities.mockResolvedValue([{ ...ann, pageCount: 4 }]);
+      graph.searchPages.mockResolvedValue({ items: [], hasNextPage: false, total: 0 });
     });
 
     it('lists the named entities and their pages', async () => {
       const asset = AssetFactory.create();
-      mocks.journalGraph.searchPages.mockResolvedValue({
+      graph.searchPages.mockResolvedValue({
         items: [{ ...getForAsset(asset), exifInfo: undefined, faces: undefined }],
         hasNextPage: false,
         total: 1,
@@ -232,8 +247,8 @@ describe(JournalGraphService.name, () => {
         assets: { items: [mapAsset(getForAsset(asset), { auth })], nextPage: null },
         total: 1,
       });
-      expect(mocks.journalGraph.findEntities).toHaveBeenCalledWith('ann', scope);
-      expect(mocks.journalGraph.searchPages).toHaveBeenCalledWith([1], scope, {
+      expect(graph.findEntities).toHaveBeenCalledWith('ann', scope);
+      expect(graph.searchPages).toHaveBeenCalledWith([1], scope, {
         order: 'asc',
         page: 1,
         size: 100,
@@ -243,7 +258,7 @@ describe(JournalGraphService.name, () => {
 
     it('orders the pages newest first on request', async () => {
       await sut.search(auth, { query: 'ann', size: 10, page: 2, order: AssetOrder.Desc });
-      expect(mocks.journalGraph.searchPages).toHaveBeenCalledWith([1], scope, {
+      expect(graph.searchPages).toHaveBeenCalledWith([1], scope, {
         page: 2,
         size: 10,
         order: 'desc',
@@ -254,13 +269,13 @@ describe(JournalGraphService.name, () => {
     it('requires read access to the album', async () => {
       const albumId = newUuid();
       await expect(sut.search(auth, { query: 'ann', size: 100, albumId })).rejects.toBeInstanceOf(BadRequestException);
-      expect(mocks.journalGraph.findEntities).not.toHaveBeenCalled();
+      expect(graph.findEntities).not.toHaveBeenCalled();
 
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
       await sut.search(auth, { query: 'ann', size: 100, albumId, page: 2 });
       // an album search counts every page of the album, whoever owns it (the all-text album search)
-      expect(mocks.journalGraph.findEntities).toHaveBeenCalledWith('ann', { ...scope, userIds: undefined, albumId });
-      expect(mocks.journalGraph.searchPages).toHaveBeenCalledWith(
+      expect(graph.findEntities).toHaveBeenCalledWith('ann', { ...scope, userIds: undefined, albumId });
+      expect(graph.searchPages).toHaveBeenCalledWith(
         [1],
         { ...scope, userIds: undefined, albumId },
         { page: 2, size: 100, order: 'asc', withExif: undefined },
