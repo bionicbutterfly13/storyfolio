@@ -171,3 +171,45 @@ def merge_pairs(groups, pages):
         keep = sorted(g, key=lambda i: (-pages.get(i, 0), i))[0]
         out += [{'keep': keep, 'drop': i} for i in g if i != keep]
     return out
+
+
+CHECK = re.compile(r'^\s*(\d+)\s*:\s*(ok|no|same\b.*)$', re.I)
+
+
+def parse_check(text, groups):
+    """A second judge's answer on proposed groups, numbered from 1: 'N: ok' (all one entity), 'N: no' (none are
+    the same), or 'N: same 1 2 | 3 4' (these parts are each one entity; ids left out stay apart). Returns the
+    groups the judge holds together. Raises ValueError naming the lines or groups at fault."""
+    out, seen, errors = {}, set(), []
+    for n, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        m = CHECK.match(line)
+        if not m or not 1 <= int(m.group(1)) <= len(groups):
+            errors.append('line %d: use "N: ok", "N: no" or "N: same ids | ids" with a group number shown' % n)
+            continue
+        g = int(m.group(1))
+        word = m.group(2).strip().lower()
+        if g in seen:
+            errors.append('line %d: group answered twice' % n)
+            continue
+        seen.add(g)
+        if word == 'ok':
+            out[g] = [sorted(groups[g - 1])]
+        elif word == 'no':
+            out[g] = []
+        else:
+            parts = [[int(x) for x in re.findall(r'\d+', part)] for part in word[4:].split('|')]
+            flat = [i for part in parts for i in part]
+            if any(i not in groups[g - 1] for i in flat):
+                errors.append('line %d: an id that is not in that group' % n)
+            elif len(flat) != len(set(flat)):
+                errors.append('line %d: an id in two parts' % n)
+            else:
+                out[g] = [sorted(part) for part in parts if len(part) > 1]
+    missing = [g for g in range(1, len(groups) + 1) if g not in seen]
+    if missing:
+        errors.append('no answer for group %s' % ', group '.join(map(str, missing)))
+    if errors:
+        raise ValueError('; '.join(errors))
+    return [part for g in sorted(out) for part in out[g]]

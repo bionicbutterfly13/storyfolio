@@ -82,5 +82,28 @@ class Pairs(unittest.TestCase):
         self.assertEqual(joining.confirmed([[1, 2, 3]], [[1, 2], [2, 3]]), [[1, 2, 3]])
 
 
+class Check(unittest.TestCase):
+    groups = [[1, 2, 3], [4, 5], [6, 7, 8, 9]]
+
+    def test_ok_no_and_parts(self):
+        got = joining.parse_check('1: ok\n2: no\n3: same 6 7 | 8 9', self.groups)
+        self.assertEqual(got, [[1, 2, 3], [6, 7], [8, 9]])
+
+    def test_a_single_id_in_a_part_and_ids_left_out_stay_apart(self):
+        self.assertEqual(joining.parse_check('1: same 1 3\n2: ok\n3: same 6 | 7 8', self.groups),
+                         [[1, 3], [4, 5], [7, 8]])
+
+    def test_every_group_needs_an_answer_and_ids_must_belong_to_it(self):
+        with self.assertRaises(ValueError) as c:
+            joining.parse_check('1: ok\n3: same 6 4\n9: ok\nwhat', self.groups)
+        msg = str(c.exception)
+        for part in ('group 2', 'line 2', 'line 3', 'line 4'):
+            self.assertIn(part, msg)
+
+    def test_an_id_in_two_parts_is_refused(self):
+        with self.assertRaises(ValueError):
+            joining.parse_check('1: same 1 2 | 2 3\n2: ok\n3: ok', self.groups)
+
+
 if __name__ == '__main__':
     unittest.main()
