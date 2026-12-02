@@ -20,7 +20,7 @@ PLACE_RELATIONS = {'lives': 'lives-in', 'moved-in': 'moved-to', 'moved-out': 'mo
                    'lived': 'lived-in', 'household': None, 'detail': None, 'address': None}
 LEVEL_KIND = {'city': 'town', 'area': 'area', 'home': 'home', 'room': 'room'}
 UNNAMED = 'unnamed'
-REF = 'pm-%d'
+REF = 'pm-%s-%d'        # with the page's unit id: inside a batch a ref is one entity, and these are not
 PRONOUNS = frozenset('he she him her his hers they them their we us it i me you someone somebody'.split())
 MAYBE_NOTE = re.compile(r"(?:possibly|may ?be|perhaps|probably)\s+(?:the\s+)?same\s+as\s+ref:?\s*[\"'`(<]*([A-Za-z0-9][A-Za-z0-9_-]*)", re.I)
 FICTIONAL = 'fictional'
@@ -55,10 +55,11 @@ def _place_ref(out, name, kind):
         if e['type'] == 'place' and compare.norm_name(e['name']) == want:
             return e['ref']
     refs = {e['ref'] for e in out['entities']}
+    unit = re.sub(r'[^A-Za-z0-9]', '', str(out.get('unit') or out['pages'][0]['id']))[:40]
     n = 1
-    while REF % n in refs:
+    while REF % (unit, n) in refs:
         n += 1
-    e = {'ref': REF % n, 'type': 'place', 'name': name[:records.MAX_FIELD]}
+    e = {'ref': REF % (unit, n), 'type': 'place', 'name': name[:records.MAX_FIELD]}
     if kind:
         e['kind'] = kind
     out['entities'].append(e)

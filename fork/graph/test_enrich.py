@@ -61,6 +61,14 @@ class Places(unittest.TestCase):
                    [{'from': 'author', 'to': 'house', 'type': 'Lives In'}])
         self.assertEqual(len(enrich.add_place_mentions(base, [mention('the blue house', 'lives')])['relations']), 1)
 
+    def test_added_places_of_two_pages_never_share_a_ref(self):
+        a = enrich.add_place_mentions(rec(), [mention('the blue house')])
+        other = rec()
+        other['unit'] = 'p2'
+        b = enrich.add_place_mentions(other, [mention('Shelbyville', level='city')])
+        self.assertNotEqual(a['entities'][0]['ref'], b['entities'][0]['ref'])
+        self.assertLessEqual(len(a['entities'][0]['ref']), 60)
+
     def test_the_larger_place_is_linked(self):
         r = enrich.add_place_mentions(rec(), [mention('the blue house', 'lives', **{'in': 'Springfield'})])
         got = records.parse_record(r)
