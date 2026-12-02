@@ -55,6 +55,22 @@ describe(JournalGraphManager.name, () => {
     expect(getJournalGraphStatus).not.toHaveBeenCalled();
   });
 
+  it('drops an answer that was on its way when the user signed out', async () => {
+    let finishOld!: (value: { available: boolean }) => void;
+    vi.mocked(getJournalGraphStatus)
+      .mockReturnValueOnce(new Promise((resolve) => (finishOld = resolve)) as never)
+      .mockResolvedValueOnce({ available: false });
+    const old = sut.ensure();
+    eventManager.emit('AuthLogout');
+    eventManager.emit('AuthLogin', {} as never);
+    expect(await sut.ensure()).toBe(false);
+    finishOld({ available: true });
+    expect(await old).toBe(false);
+    expect(sut.available).toBe(false);
+    expect(await sut.ensure()).toBe(false);
+    expect(getJournalGraphStatus).toHaveBeenCalledTimes(2);
+  });
+
   it('forgets the answer when the user signs out or another one signs in', async () => {
     vi.mocked(getJournalGraphStatus)
       .mockResolvedValueOnce({ available: true })

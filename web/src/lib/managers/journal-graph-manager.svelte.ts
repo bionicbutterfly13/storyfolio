@@ -10,6 +10,8 @@ import { eventManager } from '$lib/managers/event-manager.svelte';
 export class JournalGraphManager {
   #available = $state(false);
   #status: Promise<boolean> | undefined;
+  /** the signed-in session an answer belongs to: an answer from before a sign-out or sign-in is dropped */
+  #session = 0;
 
   constructor() {
     eventManager.on({ AuthLogout: () => this.#forget(), AuthLogin: () => this.#forget() });
@@ -25,17 +27,27 @@ export class JournalGraphManager {
     if (!authManager.authenticated) {
       return Promise.resolve(false);
     }
+    const session = this.#session;
     this.#status ??= getJournalGraphStatus()
-      .then(({ available }) => (this.#available = available))
+      .then(({ available }) => {
+        if (session !== this.#session) {
+          return false;
+        }
+        this.#available = available;
+        return available;
+      })
       .catch((error: unknown) => {
-        console.error('Journal graph status could not be loaded', error);
-        this.#status = undefined;
+        if (session === this.#session) {
+          console.error('Journal graph status could not be loaded', error);
+          this.#status = undefined;
+        }
         return false;
       });
     return this.#status;
   }
 
   #forget() {
+    this.#session++;
     this.#status = undefined;
     this.#available = false;
   }
