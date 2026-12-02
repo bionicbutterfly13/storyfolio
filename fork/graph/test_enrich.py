@@ -82,5 +82,28 @@ class Places(unittest.TestCase):
         self.assertEqual(set(enrich.PLACE_RELATIONS), set(mentions.RELATIONS))
 
 
+class Fictional(unittest.TestCase):
+    def test_a_note_that_calls_a_person_fictional_sets_the_kind(self):
+        r = enrich.mark_fictional(rec([{'ref': 'a', 'type': 'person', 'name': 'Ann', 'note': 'Fictional character in the story'},
+                                       {'ref': 'b', 'type': 'person', 'name': 'Bo', 'note': 'a made-up person'},
+                                       {'ref': 'c', 'type': 'person', 'name': 'Cy', 'note': 'character in the play'}]))
+        self.assertEqual([e.get('kind') for e in r['entities']], ['fictional', 'fictional', 'fictional'])
+
+    def test_real_people_things_and_other_words_are_left_alone(self):
+        ents = [{'ref': 'a', 'type': 'person', 'name': 'Ann', 'note': 'writes fiction; a friend'},
+                {'ref': 'b', 'type': 'thing', 'name': 'The Story', 'note': 'fictional story the author wrote'},
+                {'ref': 'c', 'type': 'person', 'name': 'Cy', 'note': 'a real character, says the author'},
+                {'ref': 'd', 'type': 'person', 'name': 'Di'}]
+        r = enrich.mark_fictional(rec(ents))
+        self.assertEqual([e.get('kind') for e in r['entities']], [None, None, None, None])
+
+    def test_a_character_in_link_sets_the_kind_and_an_existing_kind_is_replaced(self):
+        r = enrich.mark_fictional(rec([{'ref': 'a', 'type': 'person', 'name': 'Ann', 'kind': 'hero'},
+                                       {'ref': 's', 'type': 'thing', 'name': 'The Story'}],
+                                      [{'from': 'a', 'to': 's', 'type': 'Character In'},
+                                       {'from': 'a', 'to': 's', 'type': 'appears-in'}]))
+        self.assertEqual(r['entities'][0]['kind'], 'fictional')
+
+
 if __name__ == '__main__':
     unittest.main()

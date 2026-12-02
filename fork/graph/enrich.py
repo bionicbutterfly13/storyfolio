@@ -8,6 +8,7 @@ Standard library only; no files. The record is not changed in place.
 - A relation the reader already recorded between the same two entities with the same type is not added again.
 """
 import copy
+import re
 
 import compare
 import records
@@ -19,6 +20,9 @@ PLACE_RELATIONS = {'lives': 'lives-in', 'moved-in': 'moved-to', 'moved-out': 'mo
 LEVEL_KIND = {'city': 'town', 'area': 'area', 'home': 'home', 'room': 'room'}
 UNNAMED = 'unnamed'
 REF = 'pm-%d'
+FICTIONAL = 'fictional'
+FICTION_NOTE = re.compile(r"\b(fictional|made[- ]up|invented)\b|\bcharacter (in|of|from)\b", re.I)
+FICTION_LINKS = ('character-in', 'appears-in', 'character-of')
 
 
 def add_topics(record, topics, ruleset):
@@ -84,4 +88,15 @@ def add_place_mentions(record, mentions):
         parent = (m.get('in') or '').strip()
         if parent and compare.norm_name(parent) != compare.norm_name(name):
             _link(out, ref, _place_ref(out, parent, 'town'), 'located-in')
+    return out
+
+
+def mark_fictional(record):
+    """A person the reader's note calls fictional (or made up, or a character in a work), or who is linked to a
+    work as a character, gets the kind 'fictional', so a story's characters can be told from real people."""
+    out = copy.deepcopy(record)
+    linked = {r['from'] for r in out['relations'] if records.relation_type(r['type']) in FICTION_LINKS}
+    for e in out['entities']:
+        if e['type'] == 'person' and (e['ref'] in linked or FICTION_NOTE.search(e.get('note') or '')):
+            e['kind'] = FICTIONAL
     return out
