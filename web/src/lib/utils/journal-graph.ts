@@ -2,7 +2,11 @@
 // (server: journal-graph endpoints, feature flag `journalGraph`). Requests and plain-word helpers shared by the
 // search's connected group, the "On this page" section of the viewer and the entity view.
 import {
+  getJournalGraphEntity,
+  isHttpError,
   JournalFilter,
+  type JournalGraphConnectionDto,
+  type JournalGraphEntityResponseDto,
   type JournalGraphPageEntityDto,
   type JournalGraphPageRelationDto,
   type JournalGraphSearchEntityDto,
@@ -10,6 +14,7 @@ import {
 } from '@immich/sdk';
 import { DateTime } from 'luxon';
 import type { SearchPage } from '$lib/utils/expanding-search';
+import { handleError } from '$lib/utils/handle-error';
 
 /** Entity types in display order (the server lists a page's entities in this order too). */
 export const ENTITY_TYPES = ['person', 'place', 'event', 'group', 'thing'] as const;
@@ -21,6 +26,10 @@ export const isEntityType = (type: string): type is EntityType => (ENTITY_TYPES 
 export const QUERY_ENTITIES_SHOWN = 8;
 /** How many relations "On this page" lists before "Show all". */
 export const RELATIONS_SHOWN = 12;
+/** How many other names the entity view lists before "+N more". */
+export const ALIASES_SHOWN = 6;
+/** How many connections the entity view lists before "Show all". */
+export const CONNECTIONS_SHOWN = 20;
 
 /** The first `limit` items unless all are wanted, and how many are left out. */
 export const capList = <T>(items: readonly T[], limit: number, showAll = false) => {
@@ -68,6 +77,69 @@ export const relationWhen = (
     return formatPartialDate(date, locale);
   }
   return whenText?.trim() || undefined;
+};
+
+/**
+ * The link types of a connection in plain words, seen from the entity of the view: "knows → Bob Sample" when it is
+ * the source, "Bob Sample → knows" when the other one is.
+ */
+export const connectionTypeTexts = ({ entity, types }: Pick<JournalGraphConnectionDto, 'entity' | 'types'>) =>
+  types.map(({ type, outgoing }) =>
+    outgoing ? `${relationLabel(type)} → ${entity.name}` : `${entity.name} → ${relationLabel(type)}`,
+  );
+
+/** The page count of an entity with its first and last page dates written out (one date when they are the same). */
+export const entityPageSummary = (
+  { pageCount, firstDate, lastDate }: Pick<JournalGraphEntityResponseDto, 'pageCount' | 'firstDate' | 'lastDate'>,
+  locale?: string,
+) => {
+  const first = firstDate ? formatPartialDate(firstDate, locale) : undefined;
+  const last = lastDate && lastDate !== firstDate ? formatPartialDate(lastDate, locale) : undefined;
+  return { count: pageCount, first: first ?? last, last: first ? last : undefined };
+};
+
+/** An entity id from the URL: a positive whole number, or undefined. */
+export const parseEntityId = (value: string | null | undefined) =>
+  value && /^\d{1,15}$/.test(value) && Number(value) > 0 ? Number(value) : undefined;
+
+const isNotFound = (error: unknown) => isHttpError(error) && (error.status === 404 || error.status === 400);
+
+const fetchEntity = async (id: number, errorMessage: string) => {
+  try {
+    return await getJournalGraphEntity({ id });
+  } catch (error) {
+    // an entity none of the user's pages names is "not found"; anything else is shown, and the view stays empty
+    if (!isNotFound(error)) {
+      handleError(error, errorMessage);
+    }
+    return undefined;
+  }
+};
+
+export type EntityViewData = {
+  entity?: JournalGraphEntityResponseDto;
+  /** the other entity of `?with=`: the pages are those of both */
+  withEntity?: JournalGraphEntityResponseDto;
+};
+
+/**
+ * The entity of the entity view and the one of `?with=`. Nothing is asked when the user has no graph; an unknown or
+ * malformed id gives no entity (the view shows its not-found state).
+ */
+export const loadEntityView = async (
+  { entityId, withId, enabled }: { entityId: string; withId: string | null; enabled: boolean },
+  errorMessage: string,
+): Promise<EntityViewData> => {
+  const id = parseEntityId(entityId);
+  if (!enabled || id === undefined) {
+    return {};
+  }
+  const otherId = parseEntityId(withId);
+  const [entity, withEntity] = await Promise.all([
+    fetchEntity(id, errorMessage),
+    otherId === undefined || otherId === id ? undefined : fetchEntity(otherId, errorMessage),
+  ]);
+  return entity ? { entity, withEntity } : {};
 };
 
 export type ConnectedOptions = {

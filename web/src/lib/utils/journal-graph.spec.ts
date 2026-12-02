@@ -1,6 +1,28 @@
 // fork: journal graph - plain-word helpers of the graph (made-up names only)
-import type { JournalGraphPageEntityDto } from '@immich/sdk';
-import { capList, formatPartialDate, groupEntitiesByType, relationLabel, relationWhen } from '$lib/utils/journal-graph';
+import { getJournalGraphEntity, type JournalGraphEntityResponseDto, type JournalGraphPageEntityDto } from '@immich/sdk';
+import { handleError } from '$lib/utils/handle-error';
+import {
+  capList,
+  connectionTypeTexts,
+  entityPageSummary,
+  formatPartialDate,
+  groupEntitiesByType,
+  loadEntityView,
+  parseEntityId,
+  relationLabel,
+  relationWhen,
+} from '$lib/utils/journal-graph';
+
+vi.mock('@immich/sdk', async () => {
+  const sdk = await vi.importActual<typeof import('@immich/sdk')>('@immich/sdk');
+  // the SDK's HttpError comes from a package the web tests cannot import; the test errors carry its name
+  return {
+    ...sdk,
+    getJournalGraphEntity: vi.fn(),
+    isHttpError: (error: unknown) => (error as { name?: string } | undefined)?.name === 'HttpError',
+  };
+});
+vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
 
 const entity = (id: number, type: string, name: string): JournalGraphPageEntityDto => ({
   id,
@@ -69,5 +91,95 @@ describe('relationWhen', () => {
     expect(relationWhen({ start: null, end: '1993', whenText: null }, 'en-US')).toBe('1993');
     expect(relationWhen({ start: null, end: null, whenText: ' that summer ' }, 'en-US')).toBe('that summer');
     expect(relationWhen({ start: null, end: null, whenText: null }, 'en-US')).toBeUndefined();
+  });
+});
+
+// fork: journal graph - the entity view
+describe('connectionTypeTexts', () => {
+  it('writes each link type from the side of the entity of the view', () => {
+    expect(
+      connectionTypeTexts({
+        entity: { id: 2, name: 'Bob Sample', type: 'person', kind: null },
+        types: [
+          { type: 'works-for', outgoing: true },
+          { type: 'knows', outgoing: false },
+        ],
+      }),
+    ).toEqual(['works for → Bob Sample', 'Bob Sample → knows']);
+  });
+});
+
+describe('entityPageSummary', () => {
+  it('gives the page count with the first and last page dates, one date when they are the same', () => {
+    expect(entityPageSummary({ pageCount: 12, firstDate: '1990-01-02', lastDate: '1994-07-26' }, 'en-US')).toEqual({
+      count: 12,
+      first: 'January 2, 1990',
+      last: 'July 26, 1994',
+    });
+    expect(entityPageSummary({ pageCount: 1, firstDate: '1991-07-09', lastDate: '1991-07-09' }, 'en-US')).toEqual({
+      count: 1,
+      first: 'July 9, 1991',
+      last: undefined,
+    });
+    expect(entityPageSummary({ pageCount: 3, firstDate: null, lastDate: null }, 'en-US')).toEqual({
+      count: 3,
+      first: undefined,
+      last: undefined,
+    });
+  });
+});
+
+describe('parseEntityId', () => {
+  it('reads a positive whole number only', () => {
+    expect(parseEntityId('42')).toBe(42);
+    expect(parseEntityId('0')).toBeUndefined();
+    expect(parseEntityId('-1')).toBeUndefined();
+    expect(parseEntityId('4x')).toBeUndefined();
+    expect(parseEntityId(null)).toBeUndefined();
+  });
+});
+
+describe('loadEntityView', () => {
+  const ann = { id: 1, name: 'Ann Example' } as JournalGraphEntityResponseDto;
+  const bob = { id: 2, name: 'Bob Sample' } as JournalGraphEntityResponseDto;
+  const notFound = { name: 'HttpError', status: 404, data: { message: 'Entity not found' } };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('asks for the entity and the one it is shown with', async () => {
+    vi.mocked(getJournalGraphEntity).mockImplementation(({ id }) => Promise.resolve(id === 1 ? ann : bob));
+    expect(await loadEntityView({ entityId: '1', withId: '2', enabled: true }, 'failed')).toEqual({
+      entity: ann,
+      withEntity: bob,
+    });
+    expect(vi.mocked(getJournalGraphEntity).mock.calls.map(([{ id }]) => id)).toEqual([1, 2]);
+  });
+
+  it('asks nothing when the user has no graph or with a malformed id', async () => {
+    expect(await loadEntityView({ entityId: '1', withId: null, enabled: false }, 'failed')).toEqual({});
+    expect(await loadEntityView({ entityId: 'abc', withId: null, enabled: true }, 'failed')).toEqual({});
+    expect(getJournalGraphEntity).not.toHaveBeenCalled();
+  });
+
+  it('gives no entity for one that does not exist, without an error message', async () => {
+    vi.mocked(getJournalGraphEntity).mockRejectedValue(notFound);
+    expect(await loadEntityView({ entityId: '9', withId: null, enabled: true }, 'failed')).toEqual({});
+    expect(handleError).not.toHaveBeenCalled();
+  });
+
+  it('shows any other failure and gives no entity', async () => {
+    const error = new Error('server down');
+    vi.mocked(getJournalGraphEntity).mockRejectedValue(error);
+    expect(await loadEntityView({ entityId: '9', withId: null, enabled: true }, 'failed')).toEqual({});
+    expect(handleError).toHaveBeenCalledWith(error, 'failed');
+  });
+
+  it('ignores a "with" entity that is the same one', async () => {
+    vi.mocked(getJournalGraphEntity).mockResolvedValue(ann);
+    expect(await loadEntityView({ entityId: '1', withId: '1', enabled: true }, 'failed')).toEqual({
+      entity: ann,
+      withEntity: undefined,
+    });
+    expect(getJournalGraphEntity).toHaveBeenCalledOnce();
   });
 });

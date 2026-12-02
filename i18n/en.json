@@ -1349,6 +1349,7 @@
   "journal_graph_more": "+{count} more",
   "journal_graph_not_certain": "not certain",
   "journal_graph_on_this_page": "On this page",
+  "journal_graph_page_day": "{count, plural, one {# page} other {# pages}}, {date}",
   "journal_graph_page_range": "{count, plural, one {# page} other {# pages}}, {first} to {last}",
   "journal_graph_pages_with_both": "Pages with both {first} and {second}",
   "journal_graph_shared_pages": "{count, plural, one {# shared page} other {# shared pages}}",
