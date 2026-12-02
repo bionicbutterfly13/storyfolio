@@ -103,14 +103,21 @@ describe(JournalGraphController.name, () => {
     it('passes the options through', async () => {
       await request(ctx.getHttpServer())
         .post('/journal-graph/search')
-        .send({ query: 'ann', page: 2, size: 5, albumId: assetId, excludeWholeWordMatches: true });
+        .send({ query: 'ann', page: 2, size: 5, albumId: assetId, withExif: true });
       expect(service.search).toHaveBeenCalledWith(undefined, {
         query: 'ann',
         page: 2,
         size: 5,
         albumId: assetId,
-        excludeWholeWordMatches: true,
+        withExif: true,
       });
+    });
+
+    it('has no option to leave out whole-word matches (the web de-duplicates the groups)', async () => {
+      await request(ctx.getHttpServer())
+        .post('/journal-graph/search')
+        .send({ query: 'ann', excludeWholeWordMatches: true });
+      expect(service.search).toHaveBeenCalledWith(undefined, { query: 'ann', size: 100 });
     });
 
     it.each([

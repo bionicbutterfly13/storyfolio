@@ -454,17 +454,6 @@ describe(JournalGraphRepository.name, () => {
       expect(result.total).toBe(2);
     });
 
-    it('leaves out the pages the whole-word text search finds', async () => {
-      const result = await sut.searchPages(
-        [1],
-        scope(),
-        { page: 1, size: 100 },
-        { query: [['ann']], mediaLocation: '' },
-      );
-      expect(ids(result.items)).toEqual([page.p2, page.p3, page.p5]);
-      expect(result.total).toBe(3);
-    });
-
     it('finds nothing for no entities', async () => {
       await expect(sut.searchPages([], scope(), { page: 1, size: 100 })).resolves.toEqual({
         items: [],

@@ -1,17 +1,12 @@
 // fork: journal graph - read-only queries over the journal graph tables (entities, the pages that name them,
 // relations and their evidence pages). Every row is seen only through pages the viewer may see (visibleAssets).
 import { Injectable } from '@nestjs/common';
-import { type Expression, type Kysely, type OrderByDirection, type SqlBool, sql } from 'kysely';
+import { type Expression, type Kysely, type OrderByDirection, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { DB } from 'src/schema/index.js';
-import {
-  type AllTextQuery,
-  allTextQueryPredicate,
-  unaccentAllTextQuery,
-  wholeWordPattern,
-} from 'src/utils/all-text-search.js';
+import { wholeWordPattern } from 'src/utils/all-text-search.js';
 import { searchAssetBuilderLegacy, withDefaultVisibility } from 'src/utils/database.js';
 import { paginationHelper } from 'src/utils/pagination.js';
 
@@ -369,45 +364,24 @@ export class JournalGraphRepository {
       .execute();
   }
 
-  /**
-   * The visible pages that name any of the entities or are evidence for one of their relations, by page date. With
-   * `excludeWholeWords`, pages the plain all-text search finds for the same query (whole words) are left out.
-   */
+  /** The visible pages that name any of the entities or are evidence for one of their relations, by page date. */
   @GenerateSql({
-    params: [[DummyValue.NUMBER], { userId: DummyValue.UUID, withLocked: false }, { page: 1, size: 100 }, undefined],
+    params: [[DummyValue.NUMBER], { userId: DummyValue.UUID, withLocked: false }, { page: 1, size: 100 }],
   })
-  async searchPages(
-    entityIds: number[],
-    scope: JournalGraphScope,
-    pagination: JournalGraphPageOptions,
-    excludeWholeWords?: { query: AllTextQuery; mediaLocation: string },
-  ) {
+  async searchPages(entityIds: number[], scope: JournalGraphScope, pagination: JournalGraphPageOptions) {
     if (entityIds.length === 0) {
       return { items: [], hasNextPage: false, total: 0 };
     }
-    let exclude: Expression<SqlBool> | undefined;
-    if (excludeWholeWords) {
-      const groups = await unaccentAllTextQuery(this.db, excludeWholeWords.query);
-      if (groups.length > 0) {
-        exclude = allTextQueryPredicate(groups, {
-          viewingUserId: scope.userId,
-          mediaLocation: excludeWholeWords.mediaLocation,
-          // an album's text search matches page text only (fork: album search)
-          pageTextOnly: !!scope.albumId,
-        });
-      }
-    }
-    return this.pageList(this.entityPageIds(entityIds), scope, pagination, exclude);
+    return this.pageList(this.entityPageIds(entityIds), scope, pagination);
   }
 
   private async pageList(
     pageIds: ReturnType<JournalGraphRepository['entityPageIds']>,
     scope: JournalGraphScope,
     { page, size, order = 'asc', withExif }: JournalGraphPageOptions,
-    exclude?: Expression<SqlBool>,
   ) {
     const filtered = <Q extends ReturnType<JournalGraphRepository['visibleAssets']>>(qb: Q) =>
-      qb.where('asset.id', 'in', pageIds).$if(!!exclude, (qb) => qb.where((eb) => eb.not(exclude!))) as Q;
+      qb.where('asset.id', 'in', pageIds) as Q;
 
     const [items, count] = await Promise.all([
       this.visibleAssets(scope, withExif)

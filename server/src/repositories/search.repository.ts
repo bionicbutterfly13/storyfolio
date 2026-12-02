@@ -11,7 +11,7 @@ import { AssetStatus, AssetType, AssetVisibility, VectorIndex } from 'src/enum.j
 import { probes } from 'src/repositories/database.repository.js';
 import { DB } from 'src/schema/index.js';
 import { AssetExifTable } from 'src/schema/tables/asset-exif.table.js';
-import { type AllTextQuery, allTextQueryPredicate, unaccentAllTextQuery } from 'src/utils/all-text-search.js'; // fork: all text
+import { type AllTextQuery, allTextTermPredicate } from 'src/utils/all-text-search.js'; // fork: all text
 import {
   anyUuid,
   searchAssetBuilder,
@@ -763,7 +763,15 @@ export class SearchRepository {
       return paginationHelper([], pagination.size);
     }
 
-    const groups = await unaccentAllTextQuery(this.db, query);
+    // Unaccent the terms first so LIKE/regex escaping applies to the text actually compared (f_unaccent can
+    // turn a plain character into a wildcard, e.g. '…' into '...').
+    const flat = query.flat();
+    const { rows } = await sql<{ terms: string[] }>`
+      select array(select f_unaccent(t) from unnest(${flat}::text[]) with ordinality as u(t, n) order by n) as terms
+    `.execute(this.db);
+    const unaccented = rows[0].terms;
+    let index = 0;
+    const groups = query.map((group) => group.map(() => unaccented[index++]));
 
     const orderDirection = (options.orderDirection?.toLowerCase() || 'asc') as OrderByDirection;
     const items = await searchAssetBuilderLegacy(this.db, {
@@ -783,13 +791,21 @@ export class SearchRepository {
       // AND of OR-groups
       .where((eb) => {
         const matches = (partial: boolean) => {
-          const text = allTextQueryPredicate(groups, {
-            viewingUserId,
-            mediaLocation,
-            pageTextOnly,
-            wordForms,
-            partialWords: partial,
-          });
+          const text = eb.and(
+            groups.map((group) =>
+              eb.or(
+                group.map((term) =>
+                  allTextTermPredicate(term, {
+                    viewingUserId,
+                    mediaLocation,
+                    pageTextOnly,
+                    wordForms,
+                    partialWords: partial,
+                  }),
+                ),
+              ),
+            ),
+          );
           // fork: entry dates - a query that is a date also finds pages with that entry date
           return entryDate ? eb.or([text, this.entryDateAssetIdsPredicate(entryDate, entryDateMinConfidence)]) : text;
         };

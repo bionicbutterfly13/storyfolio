@@ -206,12 +206,11 @@ describe(JournalGraphService.name, () => {
         total: 1,
       });
       expect(mocks.journalGraph.findEntities).toHaveBeenCalledWith('ann', scope);
-      expect(mocks.journalGraph.searchPages).toHaveBeenCalledWith(
-        [1],
-        scope,
-        { page: 1, size: 100, withExif: undefined },
-        undefined,
-      );
+      expect(mocks.journalGraph.searchPages).toHaveBeenCalledWith([1], scope, {
+        page: 1,
+        size: 100,
+        withExif: undefined,
+      });
     });
 
     it('requires read access to the album', async () => {
@@ -226,24 +225,7 @@ describe(JournalGraphService.name, () => {
         [1],
         { ...scope, albumId },
         { page: 2, size: 100, withExif: undefined },
-        undefined,
       );
-    });
-
-    it('leaves out whole-word matches of the parsed query on request', async () => {
-      await sut.search(auth, { query: 'ann "lee example"', size: 100, excludeWholeWordMatches: true });
-      expect(mocks.journalGraph.searchPages).toHaveBeenCalledWith(
-        [1],
-        scope,
-        { page: 1, size: 100, withExif: undefined },
-        { query: [['ann'], ['lee example']], mediaLocation: expect.any(String) },
-      );
-    });
-
-    it('leaves nothing out when the text search would refuse the query (too many terms)', async () => {
-      const query = Array.from({ length: 21 }, (_, index) => `w${index}`).join(' ');
-      await sut.search(auth, { query, size: 100, excludeWholeWordMatches: true });
-      expect(mocks.journalGraph.searchPages).toHaveBeenCalledWith([1], scope, expect.any(Object), undefined);
     });
   });
 });

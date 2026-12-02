@@ -153,13 +153,6 @@ export const JournalGraphSearchSchema = z
     page: pageField,
     size: sizeField,
     albumId: z.uuidv4().optional().describe('Only pages in this album (timeline and archived, as the album shows)'),
-    excludeWholeWordMatches: z
-      .boolean()
-      .optional()
-      .describe(
-        'Leave out the pages the all-text search finds for the same query with whole words (page text only with ' +
-          'albumId, as the album search)',
-      ),
     withExif: withExifField,
   })
   .meta({ id: 'JournalGraphSearchDto' });

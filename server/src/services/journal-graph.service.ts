@@ -12,9 +12,7 @@ import {
 } from 'src/dtos/journal-graph.dto.js';
 import { AssetOrder, Permission } from 'src/enum.js';
 import { JournalGraphScope } from 'src/repositories/journal-graph.repository.js';
-import { getMediaLocation } from 'src/services/all-text-search.service.js';
 import { BaseService } from 'src/services/base.service.js';
-import { ALL_TEXT_MAX_TERMS, countAllTextTerms, parseAllTextQuery } from 'src/utils/all-text-search.js';
 
 const byTypeThenDirection = (a: { type: string; outgoing: boolean }, b: { type: string; outgoing: boolean }) =>
   a.type.localeCompare(b.type) || Number(b.outgoing) - Number(a.outgoing);
@@ -87,18 +85,10 @@ export class JournalGraphService extends BaseService {
     const scope = this.scope(auth, dto.albumId);
     const page = dto.page ?? 1;
     const entities = await this.journalGraphRepository.findEntities(dto.query, scope);
-
-    // The whole-word text search refuses a query with too many terms, so it finds nothing to leave out.
-    const query = parseAllTextQuery(dto.query);
-    const excludeWholeWords =
-      dto.excludeWholeWordMatches && countAllTextTerms(query) <= ALL_TEXT_MAX_TERMS
-        ? { query, mediaLocation: getMediaLocation() }
-        : undefined;
     const result = await this.journalGraphRepository.searchPages(
       entities.map(({ id }) => id),
       scope,
       { page, size: dto.size, withExif: dto.withExif },
-      excludeWholeWords,
     );
     return { entities, ...this.mapPages(auth, page, result) };
   }
