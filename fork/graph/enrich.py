@@ -22,6 +22,7 @@ LEVEL_KIND = {'city': 'town', 'area': 'area', 'home': 'home', 'room': 'room'}
 UNNAMED = 'unnamed'
 REF = 'pm-%d'
 PRONOUNS = frozenset('he she him her his hers they them their we us it i me you someone somebody'.split())
+MAYBE_NOTE = re.compile(r"(?:possibly|may ?be|perhaps|probably)\s+(?:the\s+)?same\s+as\s+ref:?\s*[\"'`(<]*([A-Za-z0-9][A-Za-z0-9_-]*)", re.I)
 FICTIONAL = 'fictional'
 FICTION_NOTE = re.compile(r"\b(fictional|made[- ]up|invented)\b|\bcharacter (in|of|from)\b", re.I)
 FICTION_LINKS = ('character-in', 'appears-in', 'character-of')
@@ -133,3 +134,26 @@ def pronoun_only_refs(batch):
     """The refs of a batch that no page ever names (pronouns only), sorted."""
     names = _real_names(batch)
     return sorted({e['ref'] for r in batch for e in r['entities']} - set(names))
+
+
+def note_maybe_refs(batch):
+    """`batch`: the records of one reader's batch, in order. A note saying an entity is "possibly the same as ref
+    X" becomes `maybe_refs` on the one of the two that first appears later (at its first appearance), naming the
+    other: the two stay apart and are linked as possibly the same. Refs the batch does not hold are ignored."""
+    first = {}
+    for n, r in enumerate(batch):
+        for k, e in enumerate(r['entities']):
+            first.setdefault(e['ref'], (n, k))
+    pairs = set()
+    for r in batch:
+        for e in r['entities']:
+            for other in MAYBE_NOTE.findall(e.get('note') or ''):
+                if other in first and other != e['ref']:
+                    pairs.add(tuple(sorted((e['ref'], other), key=lambda ref: first[ref])))
+    out = copy.deepcopy(batch)
+    for earlier, later in sorted(pairs, key=lambda p: (first[p[1]], first[p[0]])):
+        n, k = first[later]
+        refs = out[n]['entities'][k].setdefault('maybe_refs', [])
+        if earlier not in refs:
+            refs.append(earlier)
+    return out

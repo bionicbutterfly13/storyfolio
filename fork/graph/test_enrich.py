@@ -127,5 +127,41 @@ class PronounNames(unittest.TestCase):
         self.assertEqual(b[1]['entities'][0]['name'], 'She')
 
 
+class NoteMaybeRefs(unittest.TestCase):
+    def ent(self, ref, note=None):
+        e = {'ref': ref, 'type': 'person', 'name': ref.title()}
+        if note:
+            e['note'] = note
+        return e
+
+    def test_a_note_naming_an_earlier_ref_becomes_maybe_refs(self):
+        out = enrich.note_maybe_refs([rec([self.ent('ann')]),
+                                      rec([self.ent('a2', 'a friend; possibly the same as ref ann')])])
+        self.assertEqual(out[1]['entities'][0]['maybe_refs'], ['ann'])
+        self.assertNotIn('maybe_refs', out[0]['entities'][0])
+
+    def test_a_note_naming_a_later_ref_is_recorded_where_that_ref_first_appears(self):
+        out = enrich.note_maybe_refs([rec([self.ent('a2', 'May be the same as ref: ann.')]),
+                                      rec([self.ent('ann')]), rec([self.ent('ann')])])
+        self.assertNotIn('maybe_refs', out[0]['entities'][0])
+        self.assertEqual(out[1]['entities'][0]['maybe_refs'], ['a2'])
+        self.assertNotIn('maybe_refs', out[2]['entities'][0])
+
+    def test_both_notes_naming_each_other_give_one_link(self):
+        out = enrich.note_maybe_refs([rec([self.ent('ann', 'possibly the same as ref a2'),
+                                           self.ent('a2', 'possibly the same as ref ann')])])
+        self.assertEqual([e.get('maybe_refs') for e in out[0]['entities']], [None, ['ann']])
+
+    def test_unknown_refs_itself_and_other_wording_are_ignored(self):
+        out = enrich.note_maybe_refs([rec([self.ent('ann', 'possibly the same as ref nobody'),
+                                           self.ent('bo', 'possibly the same as ref bo'),
+                                           self.ent('cy', 'the same age as ann')])])
+        self.assertTrue(all('maybe_refs' not in e for e in out[0]['entities']))
+
+    def test_a_quoted_ref_with_trailing_punctuation(self):
+        out = enrich.note_maybe_refs([rec([self.ent('ann-lee'), self.ent('al', 'Possibly the same as ref "ann-lee").')])])
+        self.assertEqual(out[0]['entities'][1]['maybe_refs'], ['ann-lee'])
+
+
 if __name__ == '__main__':
     unittest.main()
