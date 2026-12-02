@@ -171,12 +171,17 @@ describe(JournalGraphRepository.name, () => {
     await newPage('q2', '2001-08-01', { ownerId: other, visibility: AssetVisibility.Locked });
     // a timeline partner's archived page: partners share only their timeline
     await newPage('r1', '2001-09-01', { ownerId: third, visibility: AssetVisibility.Archive });
+    await newPage('r2', '2001-10-01', { ownerId: third });
+    // the third user shares their timeline with the owner
+    await ctx.newPartner({ sharedById: third, sharedWithId: owner, inTimeline: true });
     ({
       album: { id: albumId },
     } = await ctx.newAlbum({ ownerId: owner, albumName: 'Example album' }, [page.p2, page.p5]));
     ({
       album: { id: otherAlbumId },
     } = await ctx.newAlbum({ ownerId: other, albumName: 'Shared example album' }, [page.q1]));
+    // the owner may read the other user's page q1 through this shared album
+    await ctx.newAlbumUser({ albumId: otherAlbumId, userId: owner });
 
     await defaultDatabase
       .insertInto('journal_graph_entity')
@@ -220,6 +225,7 @@ describe(JournalGraphRepository.name, () => {
         mention(13, 'he', page.p7),
         mention(1, 'Annette', page.r1),
         mention(12, 'Archived Secret', page.r1),
+        mention(8, 'Zoë', page.r2),
         mention(1, 'Ann', page.p4),
         // the kind is read per page: this one is on a trashed page
         mention(5, 'Bob', page.p4, false, 'fictional'),
@@ -354,6 +360,21 @@ describe(JournalGraphRepository.name, () => {
         ['Bob', 0],
       ]);
       expect(relations.map(({ id }) => id)).toEqual([3]);
+    });
+
+    it("shows a partner's timeline page, never a partner's archived page, even when asked directly", async () => {
+      const partners = scope({ userIds: [owner, third] });
+      const shared = await sut.getAssetGraph(page.r2, partners);
+      expect(shared.entities.map(({ name }) => name)).toEqual(['Zoë']);
+      await expect(sut.getAssetGraph(page.r1, partners)).resolves.toEqual({ entities: [], relations: [] });
+      await expect(sut.getAssetGraph(page.r1, scope())).resolves.toEqual({ entities: [], relations: [] });
+    });
+
+    it('shows nothing of a page the caller has no way to read', async () => {
+      await expect(sut.getAssetGraph(page.q1, scope({ userId: third }))).resolves.toEqual({
+        entities: [],
+        relations: [],
+      });
     });
 
     it('shows a locked page only to its owner with locked access', async () => {
@@ -650,6 +671,17 @@ describe(JournalGraphRepository.name, () => {
       const second = await sut.searchPages([1], scope(), { page: 2, size: 2 });
       expect(ids(second.items)).toEqual([page.p3, page.p5]);
       expect(second.hasNextPage).toBe(false);
+    });
+
+    it('orders by page date, newest first on request, and pages in that order', async () => {
+      const ascending = await sut.searchPages([1], scope(), { page: 1, size: 100, order: 'asc' });
+      expect(ids(ascending.items)).toEqual([page.p1, page.p2, page.p3, page.p5]);
+      const first = await sut.searchPages([1], scope(), { page: 1, size: 3, order: 'desc' });
+      expect(ids(first.items)).toEqual([page.p5, page.p3, page.p2]);
+      expect(first).toEqual(expect.objectContaining({ hasNextPage: true, total: 4 }));
+      const second = await sut.searchPages([1], scope(), { page: 2, size: 3, order: 'desc' });
+      expect(ids(second.items)).toEqual([page.p1]);
+      expect(second).toEqual(expect.objectContaining({ hasNextPage: false, total: 4 }));
     });
 
     it('restricts to the album', async () => {

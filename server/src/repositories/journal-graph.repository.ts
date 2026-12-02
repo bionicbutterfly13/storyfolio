@@ -13,7 +13,7 @@ import { DB } from 'src/schema/index.js';
 import { wholeWordPattern } from 'src/utils/all-text-search.js';
 import { searchAssetBuilderLegacy, withDefaultVisibility, withExif as withExifLeft } from 'src/utils/database.js';
 import { paginationHelper } from 'src/utils/pagination.js';
-import { vaultAssetFilter } from 'src/utils/vault-access.js';
+import { vaultAlbumPredicate, vaultAssetFilter } from 'src/utils/vault-access.js';
 
 export const JOURNAL_GRAPH_ENTITY_TYPES = ['person', 'place', 'event', 'group', 'thing'] as const;
 export const JOURNAL_GRAPH_CONNECTION_LIMIT = 200;
@@ -202,9 +202,11 @@ export class JournalGraphRepository {
   }
 
   /**
-   * The rule the lists apply to a page, applied again to the one page the asset endpoint shows: read access (asset
-   * read, which also admits trashed pages and locked pages in albums) is not enough. Never trashed; a locked page only
-   * the caller's own, with an elevated session.
+   * The one page the asset endpoint shows, checked again inside the graph query (the access check ran before it, and
+   * also admits trashed pages and locked pages in albums): never trashed; a locked page only the caller's own, with an
+   * elevated session; and reachable the way asset read access grants it, checked now: the caller's own page, a
+   * partner's timeline or hidden page (the partner access check), or a page in an album the caller belongs to (the
+   * album access check).
    */
   private shownPage(assetId: string, scope: JournalGraphScope) {
     return sql<boolean>`exists (
@@ -212,6 +214,23 @@ export class JournalGraphRepository {
       where shown.id = ${assetId}::uuid
         and shown."deletedAt" is null
         and (shown.visibility <> ${AssetVisibility.Locked} or (${scope.withLocked} and shown."ownerId" = ${scope.userId}::uuid))
+        and (
+          shown."ownerId" = ${scope.userId}::uuid
+          or (
+            shown.visibility in (${AssetVisibility.Timeline}, ${AssetVisibility.Hidden})
+            and exists (
+              select 1 from partner
+              join "user" shared_by on shared_by.id = partner."sharedById" and shared_by."deletedAt" is null
+              where partner."sharedById" = shown."ownerId" and partner."sharedWithId" = ${scope.userId}::uuid
+            )
+          )
+          or exists (
+            select 1 from album_asset
+            join album on album.id = album_asset."albumId" and album."deletedAt" is null
+            join album_user on album_user."albumId" = album.id and album_user."userId" = ${scope.userId}::uuid
+            where album_asset."assetId" = shown.id and ${vaultAlbumPredicate('album.id')}
+          )
+        )
     )`;
   }
 
