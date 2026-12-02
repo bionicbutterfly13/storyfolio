@@ -59,6 +59,11 @@ import { ClusterGroupTable } from 'src/schema/tables/cluster-group.table.js';
 import { DescriptionSearchTextTable } from 'src/schema/tables/description-search-text.table.js'; // fork: search text
 import { DescriptionSearchTable } from 'src/schema/tables/description-search.table.js';
 import { AssetEntryDateTable } from 'src/schema/tables/asset-entry-date.table.js'; // fork: entry dates
+// fork: journal graph
+import { JournalGraphEntityTable } from 'src/schema/tables/journal-graph-entity.table.js';
+import { JournalGraphEvidenceTable } from 'src/schema/tables/journal-graph-evidence.table.js';
+import { JournalGraphMentionTable } from 'src/schema/tables/journal-graph-mention.table.js';
+import { JournalGraphRelationTable } from 'src/schema/tables/journal-graph-relation.table.js';
 import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
 import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
 import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
@@ -138,6 +143,11 @@ export class ImmichDatabase {
     DescriptionSearchTable,
     DescriptionSearchTextTable, // fork: search text
     AssetEntryDateTable, // fork: entry dates
+    // fork: journal graph
+    JournalGraphEntityTable,
+    JournalGraphMentionTable,
+    JournalGraphRelationTable,
+    JournalGraphEvidenceTable,
     FaceSearchTable,
     GeodataPlacesTable,
     IntegrityReportTable,
@@ -303,6 +313,11 @@ export interface DB {
   description_search: DescriptionSearchTable;
   description_search_text: DescriptionSearchTextTable; // fork: search text
   asset_entry_date: AssetEntryDateTable; // fork: entry dates
+  // fork: journal graph
+  journal_graph_entity: JournalGraphEntityTable;
+  journal_graph_mention: JournalGraphMentionTable;
+  journal_graph_relation: JournalGraphRelationTable;
+  journal_graph_evidence: JournalGraphEvidenceTable;
 
   stack: StackTable;
   stack_audit: StackAuditTable;
