@@ -36,10 +36,11 @@
 
   let { data }: Props = $props();
 
-  const entity = $derived(data.entity);
+  // `?with=` names an entity that is not there: the pair is not found, never the first entity's whole list
+  const entity = $derived(data.withMissing ? undefined : data.entity);
   const withEntity = $derived(data.withEntity);
   // primitives: the layout data changes when the viewer opens a page, the list must not start over then
-  const entityId = $derived(data.entity?.id);
+  const entityId = $derived(entity?.id);
   const withId = $derived(data.withEntity?.id);
 
   const viewport: Viewport = $state({ width: 0, height: 0 });
@@ -176,6 +177,13 @@
       {/if}
       {#if pages.isLoading}
         <div class="flex justify-center py-8"><LoadingSpinner size="large" /></div>
+      {:else if pages.failed}
+        <div class="flex flex-col items-center gap-2 py-8" data-testid="entity-pages-failed">
+          <p class="text-sm text-gray-500 dark:text-gray-400">{$t('errors.failed_to_load_assets')}</p>
+          <Button size="small" variant="ghost" color="secondary" onclick={() => void pages.loadMore()}>
+            {$t('retry')}
+          </Button>
+        </div>
       {/if}
       <div class="hidden">
         <GalleryViewer
@@ -187,6 +195,20 @@
         />
       </div>
     </section>
+  {:else if data.entity && data.withMissing}
+    <div
+      class="flex min-h-[calc(66vh-11rem)] w-full place-content-center items-center dark:text-white"
+      data-testid="entity-with-missing"
+    >
+      <div class="flex flex-col content-center items-center text-center">
+        <Icon icon={mdiImageOffOutline} size="3.5em" />
+        <p class="mt-5 text-3xl font-medium">{$t('journal_graph_entity_not_found')}</p>
+        <p class="text-base font-normal">{$t('journal_graph_pair_not_found_description')}</p>
+        <a class="mt-2 text-base text-primary hover:underline" href={Route.journalGraphEntity({ id: data.entity.id })}
+          >{entityLabel(data.entity, $t)}</a
+        >
+      </div>
+    </div>
   {:else}
     <div
       class="flex min-h-[calc(66vh-11rem)] w-full place-content-center items-center dark:text-white"

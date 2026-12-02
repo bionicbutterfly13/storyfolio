@@ -109,9 +109,9 @@ export const entityPageSummary = (
   return { count: pageCount, first: first ?? last, last: first ? last : undefined };
 };
 
-/** An entity id from the URL: a positive whole number, or undefined. */
+/** An entity id from the URL: a whole number (the server decides which exist), or undefined. */
 export const parseEntityId = (value: string | null | undefined) =>
-  value && /^\d{1,15}$/.test(value) && Number(value) > 0 ? Number(value) : undefined;
+  value && /^-?\d{1,15}$/.test(value) ? Number(value) : undefined;
 
 const isNotFound = (error: unknown) => isHttpError(error) && (error.status === 404 || error.status === 400);
 
@@ -131,11 +131,14 @@ export type EntityViewData = {
   entity?: JournalGraphEntityResponseDto;
   /** the other entity of `?with=`: the pages are those of both */
   withEntity?: JournalGraphEntityResponseDto;
+  /** `?with=` names an entity that is not there (or could not be loaded): the pair is not found */
+  withMissing?: boolean;
 };
 
 /**
  * The entity of the entity view and the one of `?with=`. Nothing is asked when the user has no graph; an unknown or
- * malformed id gives no entity (the view shows its not-found state).
+ * malformed id gives no entity (the view shows its not-found state), an unknown or malformed `?with=` marks the pair
+ * as not found.
  */
 export const loadEntityView = async (
   { entityId, withId, enabled }: { entityId: string; withId: string | null; enabled: boolean },
@@ -145,12 +148,20 @@ export const loadEntityView = async (
   if (!enabled || id === undefined) {
     return {};
   }
+  const wantsOther = !!withId;
   const otherId = parseEntityId(withId);
   const [entity, withEntity] = await Promise.all([
     fetchEntity(id, errorMessage),
     otherId === undefined || otherId === id ? undefined : fetchEntity(otherId, errorMessage),
   ]);
-  return entity ? { entity, withEntity } : {};
+  if (!entity) {
+    return {};
+  }
+  // never the first entity's whole list in place of the pages of both
+  if (wantsOther && otherId !== id && !withEntity) {
+    return { entity, withMissing: true };
+  }
+  return { entity, withEntity };
 };
 
 export type ConnectedOptions = {

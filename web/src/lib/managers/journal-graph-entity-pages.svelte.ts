@@ -13,6 +13,8 @@ export type EntityPagesQuery = { id: number; withId?: number; order: AssetOrder 
 export class JournalGraphEntityPages {
   assets = $state<AssetResponseDto[]>([]);
   isLoading = $state(false);
+  /** the last load failed: the list offers "Retry" (loadMore) */
+  failed = $state(false);
   /** pages in all, once the first answer came */
   total = $state<number>();
   #query: EntityPagesQuery | undefined;
@@ -36,6 +38,7 @@ export class JournalGraphEntityPages {
     this.assets = [];
     this.total = undefined;
     this.isLoading = false;
+    this.failed = false;
     return this.loadMore();
   }
 
@@ -47,6 +50,7 @@ export class JournalGraphEntityPages {
     }
     const request = this.#request;
     this.isLoading = true;
+    this.failed = false;
     try {
       const { assets, total } = await getJournalGraphEntityPages({
         id: query.id,
@@ -68,6 +72,7 @@ export class JournalGraphEntityPages {
       this.#nextPage = Number(assets.nextPage) || 0;
     } catch (error) {
       if (request === this.#request) {
+        this.failed = true;
         handleError(error, this.#errorMessage());
       }
     } finally {

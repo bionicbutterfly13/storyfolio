@@ -1,6 +1,7 @@
 // fork: journal graph - the entity view: who or what it is, what it connects to, and its pages by date (made-up data)
 import {
   AssetOrder,
+  getJournalGraphEntity,
   getJournalGraphEntityPages,
   type JournalGraphConnectionDto,
   type JournalGraphEntityResponseDto,
@@ -10,6 +11,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { init, register, waitLocale } from 'svelte-i18n';
 import { searchOrderManager } from '$lib/managers/search-order-manager.svelte';
 import { assetFactory } from '@test-data/factories/asset-factory';
+import { load } from './+page';
 import EntityPage from './+page.svelte';
 
 vi.mock('$app/state', () => ({
@@ -24,6 +26,12 @@ vi.mock(
 vi.mock('@immich/sdk', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@immich/sdk')>()),
   getJournalGraphEntityPages: vi.fn(),
+  getJournalGraphEntity: vi.fn(),
+}));
+vi.mock('$lib/utils/auth', () => ({ authenticate: vi.fn() }));
+vi.mock('$lib/utils/handle-error', () => ({ handleError: vi.fn() }));
+vi.mock('$lib/managers/journal-graph-manager.svelte', () => ({
+  journalGraphManager: { available: true, ensure: () => Promise.resolve(true) },
 }));
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -174,6 +182,37 @@ describe('entity view', () => {
     );
     await waitFor(() => expect(getJournalGraphEntityPages).toHaveBeenCalledOnce());
     expect(vi.mocked(getJournalGraphEntityPages).mock.calls[0][0].journalGraphEntityPagesDto.withEntityId).toBe(2);
+  });
+
+  it('a "with" entity that is not there: the pair is not found, with a link to the first entity alone', () => {
+    mount({ entity: ann(), withMissing: true });
+    const missing = screen.getByTestId('entity-with-missing');
+    expect(missing).toHaveTextContent('Not found');
+    expect(within(missing).getByRole('link', { name: 'Ann Example' })).toHaveAttribute('href', '/journal-graph/1');
+    expect(screen.queryByTestId('dated-result')).toBeNull();
+    expect(screen.queryByTestId('entity-header')).toBeNull();
+    expect(getJournalGraphEntityPages).not.toHaveBeenCalled();
+  });
+
+  it('a failed page load says so and tries again on "Retry"', async () => {
+    vi.mocked(getJournalGraphEntityPages).mockRejectedValueOnce(new Error('server down'));
+    mount({ entity: ann() });
+    const failed = await screen.findByTestId('entity-pages-failed');
+    expect(screen.queryByTestId('dated-result')).toBeNull();
+    await fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.getAllByTestId('dated-result')).toHaveLength(2));
+    expect(screen.queryByTestId('entity-pages-failed')).toBeNull();
+    expect(getJournalGraphEntityPages).toHaveBeenCalledTimes(2);
+  });
+
+  // a private name must not stay in the browser history after a sign-out
+  it('titles the page "Journal graph", never with the entity name', async () => {
+    vi.mocked(getJournalGraphEntity).mockResolvedValue(ann());
+    const data = await load({
+      params: { entityId: '1' },
+      url: new URL('http://localhost/journal-graph/1'),
+    } as never);
+    expect(data).toMatchObject({ entity: { name: 'Ann Example' }, meta: { title: 'Journal graph' } });
   });
 
   it('shows the not-found state for an unknown entity (or when the user has no graph), and asks nothing', () => {

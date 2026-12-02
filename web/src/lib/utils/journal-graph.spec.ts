@@ -144,11 +144,13 @@ describe('entityLabel', () => {
 });
 
 describe('parseEntityId', () => {
-  it('reads a positive whole number only', () => {
+  // the server decides which ids exist; the web only needs a whole number
+  it('reads any whole number', () => {
     expect(parseEntityId('42')).toBe(42);
-    expect(parseEntityId('0')).toBeUndefined();
-    expect(parseEntityId('-1')).toBeUndefined();
+    expect(parseEntityId('0')).toBe(0);
+    expect(parseEntityId('-1')).toBe(-1);
     expect(parseEntityId('4x')).toBeUndefined();
+    expect(parseEntityId('')).toBeUndefined();
     expect(parseEntityId(null)).toBeUndefined();
   });
 });
@@ -186,6 +188,19 @@ describe('loadEntityView', () => {
     vi.mocked(getJournalGraphEntity).mockRejectedValue(error);
     expect(await loadEntityView({ entityId: '9', withId: null, enabled: true }, 'failed')).toEqual({});
     expect(handleError).toHaveBeenCalledWith(error, 'failed');
+  });
+
+  // never the unfiltered list of the first entity in place of the pages of both
+  it.each([
+    ['does not exist', '2', () => Promise.reject({ name: 'HttpError', status: 404, data: {} })],
+    ['cannot be loaded', '2', () => Promise.reject(new Error('server down'))],
+    ['is no number', 'abc', () => Promise.resolve(bob)],
+  ])('marks the pair as not found when the "with" entity %s', async (_, withId, other) => {
+    vi.mocked(getJournalGraphEntity).mockImplementation(({ id }) => (id === 1 ? Promise.resolve(ann) : other()));
+    expect(await loadEntityView({ entityId: '1', withId, enabled: true }, 'failed')).toEqual({
+      entity: ann,
+      withMissing: true,
+    });
   });
 
   it('ignores a "with" entity that is the same one', async () => {

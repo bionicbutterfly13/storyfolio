@@ -70,7 +70,9 @@ describe(JournalGraphEntityPages.name, () => {
     await sut.reset({ id: 7, order: AssetOrder.Asc });
     expect(handleError).toHaveBeenCalledWith(error, 'failed');
     expect(sut.isLoading).toBe(false);
+    expect(sut.failed).toBe(true);
     await sut.loadMore();
+    expect(sut.failed).toBe(false);
     expect(sut.assets.map(({ id }) => id)).toEqual(['a']);
   });
 });
