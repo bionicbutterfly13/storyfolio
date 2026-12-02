@@ -2003,6 +2003,8 @@ export type JournalGraphPagesResponseDto = {
 export type JournalGraphSearchDto = {
     /** Only pages in this album (timeline and archived, as the album shows) */
     albumId?: string;
+    /** Page date order (default asc, oldest first) */
+    order?: AssetOrder;
     /** Page number, from 1 */
     page?: number;
     /** Name to look for: equal to an entity name or alias, or whole words of one (ann matches Ann Lee, not Joanne), case- and accent-insensitive */
