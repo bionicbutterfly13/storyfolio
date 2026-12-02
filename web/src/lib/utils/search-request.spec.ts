@@ -1,6 +1,8 @@
 // fork: all text
 import {
   AssetOrder,
+  AssetTypeEnum,
+  AssetVisibility,
   searchAllText,
   searchAssets,
   searchDescriptionSemantic,
@@ -10,6 +12,7 @@ import {
 import { JournalFilter } from '$lib/managers/journal-filter-manager.svelte';
 import { albumSearchFetchers } from '$lib/utils/album-search';
 import { handleError } from '$lib/utils/handle-error';
+import { connectedFitsSearch } from '$lib/utils/journal-graph';
 import {
   allTextFetchers,
   isDateOrderedSearch,
@@ -173,10 +176,7 @@ describe('connected group requests', () => {
       total: 1,
     });
     const onEntities = vi.fn();
-    const fetchers = allTextFetchers(
-      { allText: 'ann', city: 'Boston', withExif: true },
-      { ...context, connected: true, onEntities },
-    );
+    const fetchers = allTextFetchers({ allText: 'ann', withExif: true }, { ...context, connected: true, onEntities });
     expect(await fetchers.connected!(1)).toEqual({ items: [], nextPage: '2' });
     await fetchers.connected!(2);
     expect(graphCalls()).toEqual([
@@ -196,13 +196,40 @@ describe('connected group requests', () => {
     expect(searchJournalGraph).not.toHaveBeenCalled();
   });
 
-  it('has no connected group with Photos only: the graph is made of journal pages', () => {
-    for (const journal of [JournalFilter.Exclude, JournalFilter.ExcludeNoMessages]) {
+  // the graph request takes no filters: with any filter besides the text the group is absent, never unfiltered
+  it.each([
+    { isFavorite: true },
+    { visibility: AssetVisibility.Archive },
+    { takenAfter: '1990-01-01T00:00:00.000Z' },
+    { personIds: ['person-1'] },
+    { city: 'Springfield' },
+    { make: 'Acme' },
+    { type: AssetTypeEnum.Image },
+  ])('has no connected group with the filter %o', (filter) => {
+    expect(
+      allTextFetchers({ allText: 'ann', withExif: true, ...filter }, { ...context, connected: true }).connected,
+    ).toBeUndefined();
+    expect(connectedFitsSearch({ allText: 'ann', ...filter }, undefined)).toBe(false);
+  });
+
+  it('has no connected group with any journal filter (Journals only, Photos only, messages hidden)', () => {
+    for (const journal of [
+      JournalFilter.Only,
+      JournalFilter.OnlyWithMessages,
+      JournalFilter.Exclude,
+      JournalFilter.ExcludeNoMessages,
+      JournalFilter.AllNoMessages,
+    ]) {
       expect(allTextFetchers({ allText: 'ann' }, { ...context, journal, connected: true }).connected).toBeUndefined();
     }
-    expect(
-      allTextFetchers({ allText: 'ann' }, { ...context, journal: JournalFilter.Only, connected: true }).connected,
-    ).toBeDefined();
+    for (const journal of [undefined, JournalFilter.All]) {
+      expect(allTextFetchers({ allText: 'ann' }, { ...context, journal, connected: true }).connected).toBeDefined();
+    }
+  });
+
+  it('counts only the text, the page and the page text request as no filter', () => {
+    expect(connectedFitsSearch({ allText: 'ann', withExif: true, page: 2 }, JournalFilter.All)).toBe(true);
+    expect(connectedFitsSearch({ allText: 'ann', city: undefined }, undefined)).toBe(true);
   });
 
   it('the grouped search runs for an all-text search when any later group is on; the feature adds one', () => {
@@ -232,6 +259,16 @@ describe('connected group requests', () => {
     expect(albumSearchFetchers('album-1', 'ann', { order: AssetOrder.Asc, journal, meaning: false }).connected).toBe(
       undefined,
     );
+  });
+
+  it('the album search has no connected group with a journal filter', () => {
+    const fetchers = albumSearchFetchers('album-1', 'ann', {
+      order: AssetOrder.Asc,
+      journal: JournalFilter.Exclude,
+      meaning: false,
+      connected: true,
+    });
+    expect(fetchers.connected).toBeUndefined();
   });
 });
 

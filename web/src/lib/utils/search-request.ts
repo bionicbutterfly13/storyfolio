@@ -14,7 +14,7 @@ import { RELATED_PAGE_SIZE, type SectionFetchers } from '$lib/utils/expanding-se
 // fork: search expand
 import { handleError } from '$lib/utils/handle-error';
 // fork: journal graph
-import { type ConnectedOptions, connectedFetcher, graphFitsJournalFilter } from '$lib/utils/journal-graph';
+import { type ConnectedOptions, connectedFetcher, connectedFitsSearch } from '$lib/utils/journal-graph';
 
 // fork: journal filter
 
@@ -136,7 +136,9 @@ export const allTextFetchers = (
     // fork: search groups - "Carolina" for "carol", "speedbumper" for "bump": a group of its own
     ...(expanded && { partial: (page: number) => allTextPage(page, true) }),
     // fork: journal graph - the pages that involve a person, place, event, group or thing the query names
-    ...(connected && graphFitsJournalFilter(journal) && { connected: connectedFetcher(allText, { onEntities }) }),
+    // only for a search narrowed by nothing but its text (connectedFitsSearch)
+    ...(connected &&
+      connectedFitsSearch(searchDto, journal) && { connected: connectedFetcher(allText, { onEntities }) }),
     // fork: meaning search - only with the top-bar switch on
     ...(meaning && {
       related: (page: number) =>

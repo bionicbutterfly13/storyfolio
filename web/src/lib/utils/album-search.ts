@@ -4,7 +4,7 @@ import { AssetOrder, type AssetResponseDto, searchAllText, searchDescriptionSema
 import { type JournalFilter, journalParams } from '$lib/managers/journal-filter-manager.svelte';
 import { RELATED_PAGE_SIZE, type SectionFetchers } from '$lib/utils/expanding-search';
 // fork: journal graph
-import { type ConnectedOptions, connectedFetcher, graphFitsJournalFilter } from '$lib/utils/journal-graph';
+import { type ConnectedOptions, connectedFetcher, connectedFitsSearch } from '$lib/utils/journal-graph';
 
 // fork: search expand
 
@@ -103,7 +103,7 @@ export const albumSearchFetchers = (
     word: (page) => pageOf(searchAlbumPageText(albumId, query, { page, order, journal })),
     // fork: exact words - no word-forms group
     ...(connected &&
-      graphFitsJournalFilter(journal) && { connected: connectedFetcher(query, { albumId, onEntities }) }),
+      connectedFitsSearch({}, journal) && { connected: connectedFetcher(query, { albumId, onEntities }) }),
     ...(meaning && {
       related: (page: number) => pageOf(searchAlbumRelated(albumId, query, { page, journal })),
     }),

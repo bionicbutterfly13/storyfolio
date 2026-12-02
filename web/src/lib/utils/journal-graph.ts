@@ -160,12 +160,17 @@ export type ConnectedOptions = {
   onEntities?: (entities: JournalGraphSearchEntityDto[]) => void;
 };
 
+/** Search fields that are not filters: the text, the result page and the request for the page text. */
+const NOT_FILTERS: ReadonlySet<string> = new Set(['allText', 'withExif', 'page', 'size']);
+
 /**
- * The graph is built from journal pages: "Photos only" (the journal filter) leaves no room for its group. The graph
- * request has no journal filter of its own, so the other settings show its pages as they are.
+ * The graph request takes no filter but the album: its group runs only for a search narrowed by nothing but its text
+ * (and the album, in the album search). With any other filter (favorites, archive, dates, people, camera, place, media
+ * type, the journal filter and the messages toggle) the group is absent, so no page outside the filter shows.
  */
-export const graphFitsJournalFilter = (journal: JournalFilter | undefined) =>
-  journal !== JournalFilter.Exclude && journal !== JournalFilter.ExcludeNoMessages;
+export const connectedFitsSearch = (terms: object, journal: JournalFilter | undefined) =>
+  (journal === undefined || journal === JournalFilter.All) &&
+  Object.entries(terms).every(([key, value]) => value === undefined || NOT_FILTERS.has(key));
 
 /**
  * One page of the connected group: the pages that involve an entity the query names, by date, oldest first. A page

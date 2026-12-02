@@ -21,6 +21,7 @@
   import { assetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { journalGraphManager } from '$lib/managers/journal-graph-manager.svelte'; // fork: journal graph
+  import { connectedFitsSearch } from '$lib/utils/journal-graph'; // fork: journal graph
   import { searchManager } from '$lib/managers/search-manager.svelte';
   import type { Viewport } from '$lib/managers/timeline-manager/types';
   import { Route } from '$lib/route';
@@ -200,7 +201,10 @@
   // related ones
   let expandingSearch: ExpandingSearch | undefined;
   let canLoadMoreRelated = $state(false);
-  let graphSearch = $derived(journalGraphManager.available);
+  // the graph takes no filter: its group only for a search narrowed by nothing but its text
+  let graphSearch = $derived(
+    journalGraphManager.available && connectedFitsSearch(terms, journalFilterManager.requestFilter),
+  );
   let connectedEntities = $state<JournalGraphSearchEntityDto[]>([]);
   let connectedFailed = $state(false);
   let expandedAllText = $derived(
