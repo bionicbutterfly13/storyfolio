@@ -95,7 +95,7 @@ export class JournalGraphService extends BaseService {
     const result = await this.journalGraphRepository.searchPages(
       entities.map(({ id }) => id),
       scope,
-      { page, size: dto.size, withExif: dto.withExif },
+      { page, size: dto.size, order: dto.order ?? AssetOrder.Asc, withExif: dto.withExif },
     );
     return { entities, ...this.mapPages(auth, page, result) };
   }

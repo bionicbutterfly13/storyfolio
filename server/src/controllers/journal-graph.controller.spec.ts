@@ -111,13 +111,14 @@ describe(JournalGraphController.name, () => {
     it('passes the options through', async () => {
       await request(ctx.getHttpServer())
         .post('/journal-graph/search')
-        .send({ query: 'ann', page: 2, size: 5, albumId: assetId, withExif: true });
+        .send({ query: 'ann', page: 2, size: 5, albumId: assetId, withExif: true, order: 'desc' });
       expect(service.search).toHaveBeenCalledWith(undefined, {
         query: 'ann',
         page: 2,
         size: 5,
         albumId: assetId,
         withExif: true,
+        order: 'desc',
       });
     });
 
@@ -134,6 +135,7 @@ describe(JournalGraphController.name, () => {
       [{ query: 'a'.repeat(201) }, 'query'],
       [{ query: 'ann', size: 251 }, 'size'],
       [{ query: 'ann', albumId: 'abc' }, 'albumId'],
+      [{ query: 'ann', order: 'up' }, 'order'],
     ])('rejects %j', async (body, field) => {
       const { status, body: response } = await request(ctx.getHttpServer()).post('/journal-graph/search').send(body);
       expect(status).toBe(400);

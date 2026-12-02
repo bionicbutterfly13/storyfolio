@@ -162,6 +162,7 @@ export const JournalGraphSearchSchema = z
     page: pageField,
     size: sizeField,
     albumId: z.uuidv4().optional().describe('Only pages in this album (timeline and archived, as the album shows)'),
+    order: AssetOrderSchema.optional().describe('Page date order (default asc, oldest first)'),
     withExif: withExifField,
   })
   .meta({ id: 'JournalGraphSearchDto' });

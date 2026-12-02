@@ -1,6 +1,7 @@
 // fork: journal graph
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
+import { AssetOrder } from 'src/enum.js';
 import { JournalGraphService } from 'src/services/journal-graph.service.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
 import { PartnerFactory } from 'test/factories/partner.factory.js';
@@ -233,8 +234,19 @@ describe(JournalGraphService.name, () => {
       });
       expect(mocks.journalGraph.findEntities).toHaveBeenCalledWith('ann', scope);
       expect(mocks.journalGraph.searchPages).toHaveBeenCalledWith([1], scope, {
+        order: 'asc',
         page: 1,
         size: 100,
+        withExif: undefined,
+      });
+    });
+
+    it('orders the pages newest first on request', async () => {
+      await sut.search(auth, { query: 'ann', size: 10, page: 2, order: AssetOrder.Desc });
+      expect(mocks.journalGraph.searchPages).toHaveBeenCalledWith([1], scope, {
+        page: 2,
+        size: 10,
+        order: 'desc',
         withExif: undefined,
       });
     });
@@ -251,7 +263,7 @@ describe(JournalGraphService.name, () => {
       expect(mocks.journalGraph.searchPages).toHaveBeenCalledWith(
         [1],
         { ...scope, userIds: undefined, albumId },
-        { page: 2, size: 100, withExif: undefined },
+        { page: 2, size: 100, order: 'asc', withExif: undefined },
       );
     });
   });
