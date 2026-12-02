@@ -635,7 +635,8 @@ export class JournalGraphReader {
     // a query of punctuation only ("(", ".*") names an entity only by equal to its name, never as a part of it
     const asWords = /[\p{L}\p{N}]/u.test(unaccented);
     const oneLetter = [...unaccented].length < 2;
-    if (oneLetter && !asWords) {
+    // one character is a query only when it is a letter: never a digit, never punctuation
+    if (oneLetter && !/\p{L}/u.test(unaccented)) {
       return [];
     }
     const names = (name: Expression<string>) => {

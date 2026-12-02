@@ -708,6 +708,7 @@ describe(JournalGraphRepository.name, () => {
           { id: 14, type: 'person', name: 'entity 14' },
           { id: 15, type: 'person', name: 'entity 15' },
           { id: 16, type: 'person', name: 'entity 16' },
+          { id: 17, type: 'thing', name: 'entity 17' },
         ])
         .execute();
       await defaultDatabase
@@ -719,6 +720,8 @@ describe(JournalGraphRepository.name, () => {
           mention(15, 'j.', page.p1),
           // only a pronoun is written for it
           mention(16, 'I', page.p1),
+          // a digit is not a letter
+          mention(17, '7', page.p1),
         ])
         .execute();
       try {
@@ -737,10 +740,11 @@ describe(JournalGraphRepository.name, () => {
         // a pronoun stays a pronoun; punctuation alone names nothing
         await expect(names('i')).resolves.toEqual([]);
         await expect(names('.')).resolves.toEqual([]);
+        await expect(names('7')).resolves.toEqual([]);
         // only on the caller's visible pages
         await expect(names('j', { userId: other })).resolves.toEqual([]);
       } finally {
-        await defaultDatabase.deleteFrom('journal_graph_entity').where('id', 'in', [14, 15, 16]).execute();
+        await defaultDatabase.deleteFrom('journal_graph_entity').where('id', 'in', [14, 15, 16, 17]).execute();
       }
     });
 
