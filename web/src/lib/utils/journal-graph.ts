@@ -2,6 +2,7 @@
 // (server: journal-graph endpoints, feature flag `journalGraph`). Requests and plain-word helpers shared by the
 // search's connected group, the "On this page" section of the viewer and the entity view.
 import {
+  AssetOrder,
   getJournalGraphEntity,
   isHttpError,
   JournalFilter,
@@ -167,6 +168,8 @@ export const loadEntityView = async (
 export type ConnectedOptions = {
   /** only the pages of this album (the album search) */
   albumId?: string;
+  /** page date order of the list (a new order starts a new search, so the group starts over) */
+  order?: AssetOrder;
   /** the entities the query names, with the first page */
   onEntities?: (entities: JournalGraphSearchEntityDto[]) => void;
 };
@@ -184,17 +187,18 @@ export const connectedFitsSearch = (terms: object, journal: JournalFilter | unde
   Object.entries(terms).every(([key, value]) => value === undefined || NOT_FILTERS.has(key));
 
 /**
- * One page of the connected group: the pages that involve an entity the query names, by date, oldest first. A page
- * an earlier group listed stays there (ExpandingSearch keeps each page in the first group that found it).
+ * One page of the connected group: the pages that involve an entity the query names, by date in the list's order. A
+ * page an earlier group listed stays there (ExpandingSearch keeps each page in the first group that found it).
  */
 export const connectedFetcher =
-  (query: string, { albumId, onEntities }: ConnectedOptions = {}) =>
+  (query: string, { albumId, order = AssetOrder.Asc, onEntities }: ConnectedOptions = {}) =>
   async (page: number): Promise<SearchPage> => {
     const { entities, assets } = await searchJournalGraph({
       journalGraphSearchDto: {
         query,
         page,
         withExif: true,
+        order,
         ...(albumId && { albumId }),
       },
     });

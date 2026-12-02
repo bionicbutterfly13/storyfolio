@@ -138,7 +138,7 @@ export const allTextFetchers = (
     // fork: journal graph - the pages that involve a person, place, event, group or thing the query names
     // only for a search narrowed by nothing but its text (connectedFitsSearch)
     ...(connected &&
-      connectedFitsSearch(searchDto, journal) && { connected: connectedFetcher(allText, { onEntities }) }),
+      connectedFitsSearch(searchDto, journal) && { connected: connectedFetcher(allText, { order, onEntities }) }),
     // fork: meaning search - only with the top-bar switch on
     ...(meaning && {
       related: (page: number) =>

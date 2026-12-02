@@ -180,11 +180,23 @@ describe('connected group requests', () => {
     expect(await fetchers.connected!(1)).toEqual({ items: [], nextPage: '2' });
     await fetchers.connected!(2);
     expect(graphCalls()).toEqual([
-      { query: 'ann', page: 1, withExif: true },
-      { query: 'ann', page: 2, withExif: true },
+      { query: 'ann', page: 1, withExif: true, order: 'asc' },
+      { query: 'ann', page: 2, withExif: true, order: 'asc' },
     ]);
     // the entities the query names come with the first page
     expect(onEntities).toHaveBeenCalledExactlyOnceWith([entity]);
+  });
+
+  // a newest-first list loads the newest connected pages first, not only sorts the ones loaded
+  it('asks for the pages in the order of the list', async () => {
+    await allTextFetchers({ allText: 'ann' }, { ...context, order: AssetOrder.Desc, connected: true }).connected!(1);
+    await albumSearchFetchers('album-1', 'ann', {
+      order: AssetOrder.Desc,
+      journal: JournalFilter.All,
+      meaning: false,
+      connected: true,
+    }).connected!(1);
+    expect(graphCalls().map(({ order }) => order)).toEqual(['desc', 'desc']);
   });
 
   it('has no connected group without a graph (default), and never in the other searches', async () => {
@@ -254,7 +266,7 @@ describe('connected group requests', () => {
       onEntities,
     });
     await fetchers.connected!(1);
-    expect(graphCalls()).toEqual([{ query: 'ann', page: 1, withExif: true, albumId: 'album-1' }]);
+    expect(graphCalls()).toEqual([{ query: 'ann', page: 1, withExif: true, order: 'asc', albumId: 'album-1' }]);
     expect(onEntities).toHaveBeenCalledOnce();
     expect(albumSearchFetchers('album-1', 'ann', { order: AssetOrder.Asc, journal, meaning: false }).connected).toBe(
       undefined,

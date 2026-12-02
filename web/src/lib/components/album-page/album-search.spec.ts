@@ -372,7 +372,7 @@ describe('album page search, expanded (default)', () => {
         'Connected through people, places and events',
       );
       expect(searchJournalGraph.mock.calls.map(([{ journalGraphSearchDto }]) => journalGraphSearchDto)).toEqual([
-        { query: 'ann', page: 1, withExif: true, albumId: value.id },
+        { query: 'ann', page: 1, withExif: true, order: 'asc', albumId: value.id },
       ]);
       // w1 stays in the whole-word group
       expect(sut.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toEqual([
@@ -386,6 +386,15 @@ describe('album page search, expanded (default)', () => {
       const chip = sut.getByTestId('entity-chip');
       expect(chip).toHaveTextContent('Ann Example');
       expect(chip).toHaveAttribute('href', '/journal-graph/7');
+    });
+
+    it('a newest-first album asks the graph for its newest pages first', async () => {
+      journalGraph.available = true;
+      serve();
+      searchJournalGraph.mockResolvedValue({ entities: [ann], assets: { items: [g1], nextPage: null }, total: 1 });
+      renderAlbum({ ...album(), order: AssetOrder.Desc }, '?q=ann');
+      await waitFor(() => expect(searchJournalGraph).toHaveBeenCalled(), { timeout: 30_000 });
+      expect(searchJournalGraph.mock.calls[0][0].journalGraphSearchDto.order).toBe('desc');
     });
 
     it('keeps the whole-word matches when the graph request fails, and offers to try again', async () => {
