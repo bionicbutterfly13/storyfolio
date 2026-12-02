@@ -1,22 +1,29 @@
 // fork: journal graph - the graph tables and their read-only queries on a real Postgres. All names are made up.
 import { schemaDiff, schemaFromCode, schemaFromDatabase } from '@immich/sql-tools';
 import { Kysely } from 'kysely';
+import { ClsServiceManager } from 'nestjs-cls';
+import { AuthDto } from 'src/dtos/auth.dto.js';
 import { AssetVisibility } from 'src/enum.js';
+import { CryptoRepository } from 'src/repositories/crypto.repository.js';
 import { JournalGraphRepository, JournalGraphScope } from 'src/repositories/journal-graph.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
+import { VaultRepository } from 'src/repositories/vault.repository.js';
 import { immich_uuid_v7 } from 'src/schema/functions.js';
 import { DB } from 'src/schema/index.js';
 import { BaseService } from 'src/services/base.service.js';
+import { setVaultAccessContext } from 'src/utils/vault-access.js';
 import { newMediumService } from 'test/medium.factory.js';
+import { factory } from 'test/small.factory.js';
 import { getKyselyDB } from 'test/utils.js';
 
 const DATABASE_NAME = 'immich_journal_graph';
 const ids = (items: Array<{ id: string }>) => items.map((item) => item.id);
-const mention = (entityId: number, name: string, assetId: string, unsure = false) => ({
+const mention = (entityId: number, name: string, assetId: string, unsure = false, kind: string | null = null) => ({
   entityId,
   assetId,
   name,
   unsure,
+  kind,
 });
 const nameAndCount = (entities: Array<{ name: string; pageCount: number }>) =>
   entities.map(({ name, pageCount }) => [name, pageCount]);
@@ -166,31 +173,44 @@ describe(JournalGraphRepository.name, () => {
     await defaultDatabase
       .insertInto('journal_graph_entity')
       .values([
-        { id: 1, type: 'person', name: 'Ann Example', aliases: ['Annie'], kind: 'friend', note: 'a made-up person' },
-        { id: 2, type: 'person', name: 'Joanne Sample' },
-        { id: 3, type: 'place', name: 'Sample Town', kind: 'town' },
-        { id: 4, type: 'event', name: 'Spring Fair' },
-        { id: 5, type: 'person', name: 'Bob Hidden' },
-        { id: 6, type: 'group', name: 'Test Club' },
-        { id: 7, type: 'thing', name: 'Red Kite (toy)' },
-        { id: 8, type: 'person', name: 'Zoë Placeholder' },
-        { id: 9, type: 'thing', name: 'Blue Notebook' },
+        // the loader keeps no page text on entity rows: the name is a placeholder, kind and note are empty
+        { id: 1, type: 'person', name: 'entity 1' },
+        { id: 2, type: 'person', name: 'entity 2' },
+        { id: 3, type: 'place', name: 'entity 3' },
+        { id: 4, type: 'event', name: 'entity 4' },
+        { id: 5, type: 'person', name: 'entity 5' },
+        { id: 6, type: 'group', name: 'entity 6' },
+        { id: 7, type: 'thing', name: 'entity 7' },
+        { id: 8, type: 'person', name: 'entity 8' },
+        { id: 9, type: 'thing', name: 'entity 9' },
+        { id: 10, type: 'person', name: 'entity 10' },
+        { id: 11, type: 'person', name: 'the author' },
       ])
       .execute();
     await defaultDatabase
       .insertInto('journal_graph_mention')
       .values([
-        mention(1, 'Ann', page.p1),
+        mention(1, 'Ann', page.p1, false, 'friend'),
         mention(2, 'Joanne', page.p1),
-        mention(3, 'the town', page.p1),
+        mention(3, 'the town', page.p1, false, 'town'),
         mention(1, 'Annie', page.p2, true),
         mention(4, 'the fair', page.p2),
         mention(2, 'Joanne', page.p3),
-        mention(7, 'kite', page.p3),
+        mention(7, 'Red Kite (toy)', page.p3),
+        // equal counts: the first by alphabet, case-insensitive
+        mention(3, 'Sample Town', page.p3, false, 'town'),
+        mention(4, 'the spring fair', page.p3),
+        // a pronoun is never a name
+        mention(2, 'she', page.p2),
+        // a one-letter name is never matched
+        mention(10, 'J', page.p5),
+        // only a pronoun is written for it, so the pronoun is its name
+        mention(11, 'he', page.p7),
         mention(1, 'Ann', page.p4),
-        mention(5, 'Bob', page.p4),
+        // the kind is read per page: this one is on a trashed page
+        mention(5, 'Bob', page.p4, false, 'fictional'),
         mention(1, 'Ann', page.p5),
-        mention(8, 'Zoë', page.p5),
+        mention(8, 'Zoë', page.p5, false, 'fictional'),
         mention(1, 'Ann', page.p6),
         mention(1, 'Ann', page.q1),
         mention(5, 'Bob', page.q1),
@@ -228,15 +248,15 @@ describe(JournalGraphRepository.name, () => {
   });
 
   describe('getAssetGraph', () => {
-    it('lists the entities and relations of a page, people first, with visible page counts', async () => {
+    it('lists the entities and relations of a page, people first, named from the visible pages', async () => {
       const { entities, relations } = await sut.getAssetGraph(page.p1, scope());
       expect(entities).toEqual([
         {
           id: 1,
           type: 'person',
-          name: 'Ann Example',
+          name: 'Ann',
           kind: 'friend',
-          note: 'a made-up person',
+          note: null,
           nameOnPage: 'Ann',
           unsure: false,
           pageCount: 4,
@@ -244,7 +264,7 @@ describe(JournalGraphRepository.name, () => {
         {
           id: 2,
           type: 'person',
-          name: 'Joanne Sample',
+          name: 'Joanne',
           kind: null,
           note: null,
           nameOnPage: 'Joanne',
@@ -264,7 +284,7 @@ describe(JournalGraphRepository.name, () => {
         {
           id: 9,
           type: 'thing',
-          name: 'Blue Notebook',
+          name: 'notebook',
           kind: null,
           note: null,
           nameOnPage: 'notebook',
@@ -282,7 +302,7 @@ describe(JournalGraphRepository.name, () => {
           unsure: false,
           srcId: 1,
           srcType: 'person',
-          srcName: 'Ann Example',
+          srcName: 'Ann',
           dstId: 3,
           dstType: 'place',
           dstName: 'Sample Town',
@@ -292,9 +312,10 @@ describe(JournalGraphRepository.name, () => {
 
     it('orders entities person, place, event, group, thing and keeps the unsure flags', async () => {
       const { entities, relations } = await sut.getAssetGraph(page.p2, scope());
-      expect(entities.map(({ name, unsure }) => [name, unsure])).toEqual([
-        ['Ann Example', true],
-        ['Spring Fair', false],
+      expect(entities.map(({ name, nameOnPage, unsure }) => [name, nameOnPage, unsure])).toEqual([
+        ['Ann', 'Annie', true],
+        ['Joanne', 'she', false],
+        ['the fair', 'the fair', false],
       ]);
       expect(relations.map(({ id, unsure }) => [id, unsure])).toEqual([
         [4, false],
@@ -305,18 +326,19 @@ describe(JournalGraphRepository.name, () => {
     // the caller has checked read access to the page (requireAccess); counts stay over the listed pages
     it('shows a page the caller may read through sharing, counting only the pages the lists show', async () => {
       const { entities, relations } = await sut.getAssetGraph(page.q1, scope());
+      // named from this page too, which the caller may read
       expect(nameAndCount(entities)).toEqual([
-        ['Ann Example', 4],
-        ['Bob Hidden', 0],
+        ['Ann', 4],
+        ['Bob', 0],
       ]);
       expect(relations.map(({ id }) => id)).toEqual([3]);
     });
 
     it('counts locked pages only with locked access', async () => {
       const { entities } = await sut.getAssetGraph(page.p6, scope());
-      expect(nameAndCount(entities)).toEqual([['Ann Example', 4]]);
+      expect(nameAndCount(entities)).toEqual([['Ann', 4]]);
       const locked = await sut.getAssetGraph(page.p6, scope({ withLocked: true }));
-      expect(nameAndCount(locked.entities)).toEqual([['Ann Example', 5]]);
+      expect(nameAndCount(locked.entities)).toEqual([['Ann', 5]]);
     });
   });
 
@@ -325,9 +347,9 @@ describe(JournalGraphRepository.name, () => {
       await expect(sut.getEntity(1, scope())).resolves.toEqual({
         id: 1,
         type: 'person',
-        name: 'Ann Example',
+        name: 'Ann',
         kind: 'friend',
-        note: 'a made-up person',
+        note: null,
         aliases: ['Annie'],
         pageCount: 4,
         firstDate: '2001-01-01',
@@ -341,9 +363,58 @@ describe(JournalGraphRepository.name, () => {
     it('does not find an entity whose pages are all invisible', async () => {
       await expect(sut.getEntity(5, scope())).resolves.toBeUndefined();
       await expect(sut.getEntity(5, scope({ userId: other }))).resolves.toEqual(
-        expect.objectContaining({ name: 'Bob Hidden', pageCount: 1, firstDate: '2001-01-15' }),
+        expect.objectContaining({ name: 'Bob', pageCount: 1, firstDate: '2001-01-15' }),
       );
       await expect(sut.getEntity(999, scope())).resolves.toBeUndefined();
+    });
+
+    it('names an entity only from the pages the caller may see', async () => {
+      // the other user sees one page that names Ann: none of the owner's names, aliases or the note
+      await expect(sut.getEntity(1, scope({ userId: other }))).resolves.toEqual(
+        expect.objectContaining({ name: 'Ann', aliases: [], note: null, pageCount: 1 }),
+      );
+      // a pronoun is never a name or an alias while another name is written
+      await expect(sut.getEntity(2, scope())).resolves.toEqual(
+        expect.objectContaining({ name: 'Joanne', aliases: [], note: null }),
+      );
+      await expect(sut.getEntity(11, scope())).resolves.toEqual(expect.objectContaining({ name: 'he', aliases: [] }));
+      await expect(sut.getEntity(3, scope())).resolves.toEqual(
+        expect.objectContaining({ name: 'Sample Town', aliases: ['the town'] }),
+      );
+      await expect(sut.getEntity(4, scope())).resolves.toEqual(
+        expect.objectContaining({ name: 'the fair', aliases: ['the spring fair'] }),
+      );
+    });
+
+    it('never shows the placeholder name of an entity with a visible written name', async () => {
+      const graphs = await Promise.all([page.p1, page.p2, page.p3].map((id) => sut.getAssetGraph(id, scope())));
+      const shown = [
+        ...graphs.flatMap(({ entities }) => entities),
+        ...(await sut.getConnections(1, scope())),
+        ...(await sut.findEntities('the', scope())),
+      ];
+      expect(shown.length).toBeGreaterThan(5);
+      for (const { name } of shown) {
+        expect(name).not.toMatch(/^entity \d+$/);
+      }
+      // an entity seen only through relation evidence keeps its row name
+      const connections = await sut.getConnections(3, scope());
+      expect(connections.map(({ id, name }) => [id, name])).toEqual(expect.arrayContaining([[6, 'entity 6']]));
+    });
+
+    it('takes the kind from the visible pages only', async () => {
+      await expect(sut.getEntity(8, scope())).resolves.toEqual(expect.objectContaining({ kind: 'fictional' }));
+      await expect(sut.getEntity(3, scope())).resolves.toEqual(expect.objectContaining({ kind: 'town' }));
+      await expect(sut.getEntity(2, scope())).resolves.toEqual(expect.objectContaining({ kind: null }));
+      // its only fictional mention is on a page the other user cannot see
+      await expect(sut.getEntity(5, scope({ userId: other }))).resolves.toEqual(
+        expect.objectContaining({ name: 'Bob', kind: null }),
+      );
+      const { entities } = await sut.getAssetGraph(page.q1, scope({ userId: other }));
+      expect(entities.map(({ name, kind }) => [name, kind])).toEqual([
+        ['Ann', null],
+        ['Bob', null],
+      ]);
     });
 
     it("counts a partner's pages, as the text search does, but never a partner's locked page", async () => {
@@ -381,7 +452,7 @@ describe(JournalGraphRepository.name, () => {
         {
           id: 2,
           type: 'person',
-          name: 'Joanne Sample',
+          name: 'Joanne',
           kind: null,
           pageCount: 2,
           firstDate: '2001-01-01',
@@ -399,7 +470,7 @@ describe(JournalGraphRepository.name, () => {
     it('shows a connection only through visible evidence', async () => {
       await expect(sut.getConnections(5, scope())).resolves.toEqual([]);
       const connections = await sut.getConnections(5, scope({ userId: other }));
-      expect(connections.map(({ name, pageCount }) => [name, pageCount])).toEqual([['Ann Example', 1]]);
+      expect(connections.map(({ name, pageCount }) => [name, pageCount])).toEqual([['Ann', 1]]);
     });
   });
 
@@ -447,24 +518,26 @@ describe(JournalGraphRepository.name, () => {
   });
 
   describe('findEntities', () => {
-    it('matches whole words of a name, not inside a longer word', async () => {
-      await expect(names('ann')).resolves.toEqual([['Ann Example', 4]]);
+    it('matches whole words of a name written on a visible page, not inside a longer word', async () => {
+      await expect(names('ann')).resolves.toEqual([['Ann', 4]]);
       await expect(names('jo')).resolves.toEqual([]);
-      await expect(names('Example')).resolves.toEqual([['Ann Example', 4]]);
+      // never the entity row
+      await expect(names('entity')).resolves.toEqual([]);
+      await expect(names('author')).resolves.toEqual([]);
     });
 
-    it('matches the full name and aliases, case- and accent-insensitively', async () => {
-      await expect(names('ANN example')).resolves.toEqual([['Ann Example', 4]]);
-      await expect(names('annie')).resolves.toEqual([['Ann Example', 4]]);
-      await expect(names('zoe')).resolves.toEqual([['Zoë Placeholder', 1]]);
+    it('matches every written name, case- and accent-insensitively', async () => {
+      await expect(names('ANN')).resolves.toEqual([['Ann', 4]]);
+      await expect(names('annie')).resolves.toEqual([['Ann', 4]]);
+      await expect(names('zoe')).resolves.toEqual([['Zoë', 1]]);
     });
 
     it('lists the most pages first, then by name', async () => {
-      await expect(names('sample')).resolves.toEqual([
-        ['Joanne Sample', 3],
+      await expect(names('the')).resolves.toEqual([
         ['Sample Town', 3],
+        ['the fair', 2],
       ]);
-      await expect(sut.findEntities('sample', scope(), 1)).resolves.toHaveLength(1);
+      await expect(sut.findEntities('the', scope(), 1)).resolves.toHaveLength(1);
     });
 
     it('takes regex characters literally', async () => {
@@ -474,15 +547,24 @@ describe(JournalGraphRepository.name, () => {
       await expect(names('[a-z]+')).resolves.toEqual([]);
     });
 
-    it('leaves out entities with no visible page', async () => {
-      await expect(names('bob')).resolves.toEqual([]);
-      await expect(names('bob', { userId: other })).resolves.toEqual([['Bob Hidden', 1]]);
+    it('never matches a one-letter query or a pronoun', async () => {
+      await expect(names('j')).resolves.toEqual([]);
+      await expect(names(' J ')).resolves.toEqual([]);
+      await expect(names('she')).resolves.toEqual([]);
+      await expect(names('he')).resolves.toEqual([]);
     });
 
-    it('counts only the pages in the album', async () => {
-      await expect(names('ann', { albumId })).resolves.toEqual([['Ann Example', 2]]);
-      await expect(names('joanne', { albumId })).resolves.toEqual([['Joanne Sample', 1]]);
-      await expect(names('town', { albumId })).resolves.toEqual([['Sample Town', 1]]);
+    it("matches only the names on the caller's visible pages", async () => {
+      await expect(names('bob')).resolves.toEqual([]);
+      await expect(names('bob', { userId: other })).resolves.toEqual([['Bob', 1]]);
+      await expect(names('annie', { userId: other })).resolves.toEqual([]);
+      await expect(names('ann', { userId: other })).resolves.toEqual([['Ann', 1]]);
+    });
+
+    it('counts and names from the pages in the album only', async () => {
+      await expect(names('ann', { albumId })).resolves.toEqual([['Ann', 2]]);
+      await expect(names('joanne', { albumId })).resolves.toEqual([]);
+      await expect(names('town', { albumId })).resolves.toEqual([]);
       await expect(names('kite', { albumId })).resolves.toEqual([]);
     });
   });
@@ -516,5 +598,98 @@ describe(JournalGraphRepository.name, () => {
         total: 0,
       });
     });
+  });
+});
+
+// the same hidden gallery (vault) fixture as the all-text search spec
+describe('journal graph in the hidden gallery (vault)', () => {
+  const crypto = new CryptoRepository();
+  const pin = '654321';
+
+  it('shows no name, relation or page that exists only on a page in a hidden album while it is locked', async () => {
+    const sut = new JournalGraphRepository(defaultDatabase);
+    const { ctx } = setup();
+    const { user } = await ctx.newUser();
+    await ctx.database
+      .updateTable('user')
+      .set({ password: await crypto.hashBcrypt('fixture-account-password', 4) })
+      .where('id', '=', user.id)
+      .execute();
+    const { result: session } = await ctx.newSession({ userId: user.id });
+    const auth = factory.auth({ user: { id: user.id }, session: { id: session.id } });
+    const vault = new VaultRepository(ctx.database, crypto);
+    expect(await vault.attempt(auth, { operation: 'setup', pin, password: 'fixture-account-password' })).toEqual({
+      kind: 'ok',
+    });
+    const inRequest = <T>(read: () => Promise<T>, as: AuthDto = auth) =>
+      ClsServiceManager.getClsService().run(async () => {
+        setVaultAccessContext(as);
+        return read();
+      });
+
+    const { asset: open } = await ctx.newAsset({ ownerId: user.id });
+    const { asset: secret } = await ctx.newAsset({ ownerId: user.id });
+    const { album } = await ctx.newAlbum({ ownerId: user.id, albumName: 'Private' }, [secret.id]);
+    expect(await vault.attempt(auth, { operation: 'unlock', pin })).toEqual({ kind: 'ok' });
+    expect(await vault.setHidden(auth, album.id, true)).toBe(true);
+    await vault.lock(auth);
+
+    await defaultDatabase
+      .insertInto('journal_graph_entity')
+      .values([
+        { id: 101, type: 'person', name: 'entity 101' },
+        { id: 102, type: 'person', name: 'entity 102' },
+      ])
+      .execute();
+    await defaultDatabase
+      .insertInto('journal_graph_mention')
+      .values([
+        mention(101, 'Open Name', open.id),
+        mention(101, 'Secret Alias', secret.id),
+        mention(102, 'Hidden One', secret.id),
+      ])
+      .execute();
+    await defaultDatabase
+      .insertInto('journal_graph_relation')
+      .values({ id: 101, srcId: 101, dstId: 102, type: 'met' })
+      .execute();
+    await defaultDatabase
+      .insertInto('journal_graph_evidence')
+      .values({ relationId: 101, assetId: secret.id })
+      .execute();
+
+    const scope = { userId: user.id, withLocked: false };
+    const read = () =>
+      inRequest(async () => ({
+        open: await sut.getEntity(101, scope),
+        hidden: await sut.getEntity(102, scope),
+        connections: await sut.getConnections(101, scope),
+        secretPage: await sut.getAssetGraph(secret.id, scope),
+        openPage: await sut.getAssetGraph(open.id, scope),
+        pages: await sut.getEntityPages(101, scope, { page: 1, size: 10 }).then(({ items }) => ids(items)),
+        bySecretName: await sut.findEntities('secret alias', scope),
+        byHiddenName: await sut.findEntities('hidden', scope),
+      }));
+
+    const locked = await read();
+    expect(locked.open).toEqual(expect.objectContaining({ name: 'Open Name', aliases: [], pageCount: 1 }));
+    expect(locked.hidden).toBeUndefined();
+    expect(locked.connections).toEqual([]);
+    expect(locked.secretPage).toEqual({ entities: [], relations: [] });
+    expect(locked.openPage.entities.map(({ name }) => name)).toEqual(['Open Name']);
+    expect(locked.pages).toEqual([open.id]);
+    expect(locked.bySecretName).toEqual([]);
+    expect(locked.byHiddenName).toEqual([]);
+
+    // unlocking the hidden gallery shows it again
+    expect(await vault.attempt(auth, { operation: 'unlock', pin })).toEqual({ kind: 'ok' });
+    const unlocked = await read();
+    expect(unlocked.open).toEqual(expect.objectContaining({ aliases: ['Secret Alias'], pageCount: 2 }));
+    expect(unlocked.hidden).toEqual(expect.objectContaining({ name: 'Hidden One' }));
+    expect(unlocked.connections.map(({ name }) => name)).toEqual(['Hidden One']);
+    expect(unlocked.secretPage.relations.map(({ srcName, dstName }) => [srcName, dstName])).toEqual([
+      ['Open Name', 'Hidden One'],
+    ]);
+    expect(unlocked.bySecretName.map(({ id }) => id)).toEqual([101]);
   });
 });

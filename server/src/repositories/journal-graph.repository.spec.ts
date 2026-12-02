@@ -1,7 +1,7 @@
 // fork: journal graph - the queries keep the vault boundary of the all-text search (compiled, no database)
 import { DummyDriver, Kysely, PostgresAdapter, PostgresIntrospector, PostgresQueryCompiler } from 'kysely';
 import { ClsServiceManager } from 'nestjs-cls';
-import { JournalGraphRepository } from 'src/repositories/journal-graph.repository.js';
+import { JournalGraphRepository, kindFromMentions, labelFromNames } from 'src/repositories/journal-graph.repository.js';
 import { DB } from 'src/schema/index.js';
 import { setVaultAccessContext } from 'src/utils/vault-access.js';
 import { AuthFactory } from 'test/factories/auth.factory.js';
@@ -63,6 +63,13 @@ describe(JournalGraphRepository.name, () => {
     }
   });
 
+  it('passes the page behind every mention and evidence row of a page through the vault filter', async () => {
+    await inVaultContext(() => sut.getAssetGraph(id, scope));
+    const [entities, relations] = queries;
+    expect(entities.sql).toContain('vp.id = "mention"."assetId"');
+    expect(relations.sql).toContain('vp.id = "evidence"."assetId"');
+  });
+
   it('aggregates the relation types of the connections once, not per connection', async () => {
     await sut.getConnections(1, scope);
     const [query] = queries;
@@ -76,5 +83,68 @@ describe(JournalGraphRepository.name, () => {
       expect(query.sql).toContain('"album_asset"');
       expect(query.sql).toContain(`"asset"."visibility" in ('archive', 'timeline')`);
     }
+  });
+});
+
+describe(labelFromNames.name, () => {
+  it('names an entity by its most frequent written name, the others as aliases, most frequent first', () => {
+    expect(
+      labelFromNames([
+        { name: 'Annie', count: 1 },
+        { name: 'Ann', count: 3 },
+        { name: 'A. Example', count: 2 },
+      ]),
+    ).toEqual({ name: 'Ann', aliases: ['A. Example', 'Annie'] });
+  });
+
+  it('breaks ties by alphabet, case-insensitive', () => {
+    expect(
+      labelFromNames([
+        { name: 'the town', count: 1 },
+        { name: 'Sample Town', count: 1 },
+        { name: 'sample', count: 1 },
+      ]),
+    ).toEqual({ name: 'sample', aliases: ['Sample Town', 'the town'] });
+  });
+
+  it('skips a pronoun unless nothing else is written', () => {
+    expect(
+      labelFromNames([
+        { name: 'she', count: 9 },
+        { name: 'Joanne', count: 1 },
+        { name: 'Her', count: 4 },
+      ]),
+    ).toEqual({ name: 'Joanne', aliases: [] });
+    expect(
+      labelFromNames([
+        { name: 'he', count: 2 },
+        { name: ' Him ', count: 1 },
+      ]),
+    ).toEqual({ name: 'he', aliases: [' Him '] });
+  });
+
+  it('keeps at most 30 aliases and names nothing without a written name', () => {
+    const names = Array.from({ length: 40 }, (_, index) => ({ name: `name ${index}`, count: 40 - index }));
+    expect(labelFromNames(names)?.aliases).toHaveLength(30);
+    expect(labelFromNames([])).toBeUndefined();
+  });
+});
+
+describe(kindFromMentions.name, () => {
+  it('takes the most frequent kind written, ties by alphabet, and none without one', () => {
+    expect(
+      kindFromMentions([
+        { kind: 'home', count: 1 },
+        { kind: 'town', count: 2 },
+        { kind: null, count: 5 },
+      ]),
+    ).toBe('town');
+    expect(
+      kindFromMentions([
+        { kind: 'town', count: 1 },
+        { kind: 'Fictional', count: 1 },
+      ]),
+    ).toBe('Fictional');
+    expect(kindFromMentions([{ kind: null, count: 3 }])).toBeNull();
   });
 });

@@ -19,6 +19,7 @@ export async function up(db: Kysely<any>): Promise<void> {
   "entityId" integer NOT NULL,
   "assetId" uuid NOT NULL,
   "name" text NOT NULL,
+  "kind" text,
   "unsure" boolean NOT NULL DEFAULT false,
   CONSTRAINT "journal_graph_mention_entityId_fkey" FOREIGN KEY ("entityId") REFERENCES "journal_graph_entity" ("id") ON UPDATE NO ACTION ON DELETE CASCADE,
   CONSTRAINT "journal_graph_mention_assetId_fkey" FOREIGN KEY ("assetId") REFERENCES "asset" ("id") ON UPDATE NO ACTION ON DELETE CASCADE,

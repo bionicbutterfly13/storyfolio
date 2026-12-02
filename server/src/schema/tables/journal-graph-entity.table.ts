@@ -14,6 +14,7 @@ export class JournalGraphEntityTable {
   @Column({ type: 'text' })
   name!: string;
 
+  // empty: an entity's kind for a viewer comes from the kinds read on the pages that viewer may see
   @Column({ type: 'text', nullable: true })
   kind!: string | null;
 

@@ -20,6 +20,10 @@ export class JournalGraphMentionTable {
   @Column({ type: 'text' })
   name!: string;
 
+  // the kind as read on this page ('town', 'home', 'fictional')
+  @Column({ type: 'text', nullable: true })
+  kind!: string | null;
+
   @Column({ type: 'boolean', default: false })
   unsure!: Generated<boolean>;
 }

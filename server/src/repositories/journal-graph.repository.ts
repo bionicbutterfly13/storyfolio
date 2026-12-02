@@ -1,5 +1,8 @@
 // fork: journal graph - read-only queries over the journal graph tables (entities, the pages that name them,
-// relations and their evidence pages). Every row is seen only through pages the viewer may see (visibleAssets).
+// relations and their evidence pages). Every row is seen only through pages the viewer may see (visibleAssets), and
+// every mention and evidence row passes the vault filter of its page (vaultAssetFilter), as the rest of the fork does.
+// The entity rows hold no page text (their name is a placeholder): what an entity is called is computed per viewer
+// from the names written on the pages that viewer may see (entityLabels).
 import { Injectable } from '@nestjs/common';
 import { type Expression, type Kysely, type OrderByDirection, sql } from 'kysely';
 import { InjectKysely } from 'nestjs-kysely';
@@ -10,10 +13,30 @@ import { DB } from 'src/schema/index.js';
 import { wholeWordPattern } from 'src/utils/all-text-search.js';
 import { searchAssetBuilderLegacy, withDefaultVisibility, withExif as withExifLeft } from 'src/utils/database.js';
 import { paginationHelper } from 'src/utils/pagination.js';
+import { vaultAssetFilter } from 'src/utils/vault-access.js';
 
 export const JOURNAL_GRAPH_ENTITY_TYPES = ['person', 'place', 'event', 'group', 'thing'] as const;
 export const JOURNAL_GRAPH_CONNECTION_LIMIT = 200;
 export const JOURNAL_GRAPH_SEARCH_ENTITY_LIMIT = 25;
+export const JOURNAL_GRAPH_ALIAS_LIMIT = 30;
+/** Written names that are only a pronoun: never a display name or alias while another name exists, never matched. */
+export const JOURNAL_GRAPH_PRONOUNS = [
+  'he',
+  'she',
+  'him',
+  'her',
+  'his',
+  'hers',
+  'they',
+  'them',
+  'their',
+  'we',
+  'us',
+  'it',
+  'i',
+  'me',
+  'you',
+];
 
 /**
  * Which pages the lists and counts show: the access rule of the all-text search (fork: all text). Without `albumId`,
@@ -26,9 +49,61 @@ export type JournalGraphScope = { userId: string; userIds?: string[]; withLocked
 
 export type JournalGraphPageOptions = { page: number; size: number; order?: OrderByDirection; withExif?: boolean };
 
-/** Entities first by type in this order, then by name. Unknown types go last. */
-const entityTypeOrder = (type: Expression<string>) =>
-  sql<number>`array_position(${sql.val([...JOURNAL_GRAPH_ENTITY_TYPES])}::text[], ${type})`;
+export type JournalGraphLabel = { name: string; aliases: string[]; kind: string | null };
+
+const isPronoun = (name: string) => JOURNAL_GRAPH_PRONOUNS.includes(name.trim().toLowerCase());
+
+/** By alphabet, case-insensitive (then by exact text, so the order is stable). */
+const compareText = (a: string, b: string) => {
+  const x = a.toLowerCase();
+  const y = b.toLowerCase();
+  if (x !== y) {
+    return x < y ? -1 : 1;
+  }
+  return a === b ? 0 : a < b ? -1 : 1;
+};
+
+const typeRank = (type: string) => {
+  const index = (JOURNAL_GRAPH_ENTITY_TYPES as readonly string[]).indexOf(type);
+  return index === -1 ? JOURNAL_GRAPH_ENTITY_TYPES.length : index;
+};
+
+type Named = { id: number; name: string };
+
+/** Entities by type (person, place, event, group, thing, then others), then by name. */
+const byTypeAndName = (a: Named & { type: string }, b: Named & { type: string }) =>
+  typeRank(a.type) - typeRank(b.type) || compareText(a.name, b.name) || a.id - b.id;
+
+/** Most pages first, then by name. */
+const byPagesAndName = (a: Named & { pageCount: number }, b: Named & { pageCount: number }) =>
+  b.pageCount - a.pageCount || compareText(a.name, b.name) || a.id - b.id;
+
+/**
+ * What an entity is called for a viewer, from the names written on the pages the viewer may see (with their counts):
+ * the most frequent one (ties by alphabet, case-insensitive), and the others as aliases, most frequent first (at most
+ * 30). A name that is only a pronoun counts only when no other name is written.
+ */
+export const labelFromNames = (
+  names: Array<{ name: string; count: number }>,
+): Omit<JournalGraphLabel, 'kind'> | undefined => {
+  const proper = names.filter(({ name }) => !isPronoun(name));
+  const ranked = (proper.length > 0 ? proper : names).toSorted(
+    (a, b) => b.count - a.count || compareText(a.name, b.name),
+  );
+  if (ranked.length === 0) {
+    return undefined;
+  }
+  const [first, ...rest] = ranked;
+  return { name: first.name, aliases: rest.slice(0, JOURNAL_GRAPH_ALIAS_LIMIT).map(({ name }) => name) };
+};
+
+/** An entity's kind for a viewer: the most frequent kind read on the visible pages (ties by alphabet), or none. */
+export const kindFromMentions = (kinds: Array<{ kind: string | null; count: number }>): string | null => {
+  const [first] = kinds
+    .filter((entry): entry is { kind: string; count: number } => entry.kind !== null)
+    .toSorted((a, b) => b.count - a.count || compareText(a.kind, b.kind));
+  return first?.kind ?? null;
+};
 
 /** A page's date: its local date, as the dated search results show it. */
 const pageDate = (localDateTime: Expression<unknown>) =>
@@ -65,11 +140,13 @@ export class JournalGraphRepository {
   private entityPageIds(entityIds: number[]) {
     return this.db
       .selectFrom('journal_graph_mention as mention')
+      .$call(vaultAssetFilter('mention.assetId'))
       .select('mention.assetId')
       .where('mention.entityId', 'in', entityIds)
       .union((eb) =>
         eb
           .selectFrom('journal_graph_evidence as evidence')
+          .$call(vaultAssetFilter('evidence.assetId'))
           .innerJoin('journal_graph_relation as relation', 'relation.id', 'evidence.relationId')
           .select('evidence.assetId')
           .where((eb) => eb.or([eb('relation.srcId', 'in', entityIds), eb('relation.dstId', 'in', entityIds)])),
@@ -80,6 +157,7 @@ export class JournalGraphRepository {
   private pairPageIds(entityId: number, otherId: number) {
     return this.db
       .selectFrom('journal_graph_mention as mention')
+      .$call(vaultAssetFilter('mention.assetId'))
       .innerJoin('journal_graph_mention as other', (join) =>
         join.onRef('other.assetId', '=', 'mention.assetId').on('other.entityId', '=', otherId),
       )
@@ -88,6 +166,7 @@ export class JournalGraphRepository {
       .union((eb) =>
         eb
           .selectFrom('journal_graph_evidence as evidence')
+          .$call(vaultAssetFilter('evidence.assetId'))
           .innerJoin('journal_graph_relation as relation', 'relation.id', 'evidence.relationId')
           .select('evidence.assetId')
           .where((eb) =>
@@ -99,6 +178,54 @@ export class JournalGraphRepository {
       );
   }
 
+  /**
+   * The one place that names entities, used by every endpoint: for all entities of the set at once, the names written
+   * on the pages the viewer may see (and on `pageAssetId`, a page the caller has checked read access to), counted in
+   * one query; labelFromNames picks the display name and the aliases, kindFromMentions the kind. An entity with no
+   * visible written name has no label: it keeps its row name (a placeholder) and has no kind.
+   */
+  @GenerateSql({ params: [[DummyValue.NUMBER], { userId: DummyValue.UUID, withLocked: false }] })
+  async entityLabels(entityIds: number[], scope: JournalGraphScope, pageAssetId?: string) {
+    const labels = new Map<number, JournalGraphLabel>();
+    if (entityIds.length === 0) {
+      return labels;
+    }
+    const rows = await this.db
+      .selectFrom('journal_graph_mention as mention')
+      .$call(vaultAssetFilter('mention.assetId'))
+      .leftJoin(this.visiblePages(scope), 'page.id', 'mention.assetId')
+      .select(['mention.entityId', 'mention.name', 'mention.kind', sql<number>`count(*)::int`.as('count')])
+      .where('mention.entityId', 'in', [...new Set(entityIds)])
+      .where((eb) =>
+        pageAssetId
+          ? eb.or([eb('page.id', 'is not', null), eb('mention.assetId', '=', pageAssetId)])
+          : eb('page.id', 'is not', null),
+      )
+      .groupBy(['mention.entityId', 'mention.name', 'mention.kind'])
+      .execute();
+
+    const names = new Map<number, Map<string, number>>();
+    const kinds = new Map<number, Map<string | null, number>>();
+    const add = <K>(totals: Map<number, Map<K, number>>, entityId: number, key: K, count: number) => {
+      const entity = totals.get(entityId) ?? new Map<K, number>();
+      entity.set(key, (entity.get(key) ?? 0) + count);
+      totals.set(entityId, entity);
+    };
+    for (const { entityId, name, kind, count } of rows) {
+      add(names, entityId, name, count);
+      add(kinds, entityId, kind, count);
+    }
+    for (const [entityId, entityNames] of names) {
+      const label = labelFromNames([...entityNames].map(([name, count]) => ({ name, count })));
+      if (!label) {
+        continue;
+      }
+      const kind = kindFromMentions([...(kinds.get(entityId) ?? [])].map(([kind, count]) => ({ kind, count })));
+      labels.set(entityId, { ...label, kind });
+    }
+    return labels;
+  }
+
   @GenerateSql()
   async hasEntities(): Promise<boolean> {
     const row = await this.db.selectFrom('journal_graph_entity').select('id').limit(1).executeTakeFirst();
@@ -107,8 +234,8 @@ export class JournalGraphRepository {
 
   /**
    * The entities named on one page and the relations it is evidence for. The caller has checked read access to the
-   * page (requireAccess: own, partner, shared album), so the page itself is not filtered; the page counts are over the
-   * pages the lists show (scope).
+   * page (requireAccess: own, partner, shared album), so the page itself is not filtered (beyond the vault); the page
+   * counts are over the pages the lists show (scope), and the names over those pages and this one.
    */
   @GenerateSql({ params: [DummyValue.UUID, { userId: DummyValue.UUID, withLocked: false }] })
   async getAssetGraph(assetId: string, scope: JournalGraphScope) {
@@ -116,6 +243,7 @@ export class JournalGraphRepository {
       .with('page_entity', (db) =>
         db
           .selectFrom('journal_graph_mention as mention')
+          .$call(vaultAssetFilter('mention.assetId'))
           .select(['mention.entityId', 'mention.name as nameOnPage', 'mention.unsure'])
           .where('mention.assetId', '=', assetId),
       )
@@ -142,6 +270,7 @@ export class JournalGraphRepository {
       .with('page_count', (db) =>
         db
           .selectFrom('entity_page')
+          // visibleAssets carries the vault filter of the page behind each of these mention and evidence rows
           .innerJoin(this.visiblePages(scope), 'page.id', 'entity_page.assetId')
           .select(['entity_page.entityId', (eb) => eb.fn.countAll<number>().as('pageCount')])
           .groupBy('entity_page.entityId'),
@@ -153,18 +282,14 @@ export class JournalGraphRepository {
         'entity.id',
         'entity.type',
         'entity.name',
-        'entity.kind',
-        'entity.note',
         'page_entity.nameOnPage',
         'page_entity.unsure',
         sql<number>`coalesce(page_count."pageCount", 0)::int`.as('pageCount'),
-      ])
-      .orderBy(entityTypeOrder(sql.ref('entity.type')))
-      .orderBy('entity.name')
-      .orderBy('entity.id');
+      ]);
 
     const relationsQuery = this.db
       .selectFrom('journal_graph_evidence as evidence')
+      .$call(vaultAssetFilter('evidence.assetId'))
       .innerJoin('journal_graph_relation as relation', 'relation.id', 'evidence.relationId')
       .innerJoin('journal_graph_entity as src', 'src.id', 'relation.srcId')
       .innerJoin('journal_graph_entity as dst', 'dst.id', 'relation.dstId')
@@ -182,14 +307,34 @@ export class JournalGraphRepository {
         'dst.type as dstType',
         'dst.name as dstName',
       ])
-      .where('evidence.assetId', '=', assetId)
-      .orderBy(entityTypeOrder(sql.ref('src.type')))
-      .orderBy('src.name')
-      .orderBy('relation.type')
-      .orderBy('dst.name')
-      .orderBy('relation.id');
+      .where('evidence.assetId', '=', assetId);
 
-    const [entities, relations] = await Promise.all([entitiesQuery.execute(), relationsQuery.execute()]);
+    const [entityRows, relationRows] = await Promise.all([entitiesQuery.execute(), relationsQuery.execute()]);
+    const labels = await this.entityLabels(
+      [...entityRows.map(({ id }) => id), ...relationRows.flatMap(({ srcId, dstId }) => [srcId, dstId])],
+      scope,
+      assetId,
+    );
+    const nameOf = (id: number, fallback: string) => labels.get(id)?.name ?? fallback;
+
+    const entities = entityRows
+      .map((row) => ({
+        ...row,
+        name: nameOf(row.id, row.name),
+        kind: labels.get(row.id)?.kind ?? null,
+        note: null,
+      }))
+      .toSorted(byTypeAndName);
+    const relations = relationRows
+      .map((row) => ({ ...row, srcName: nameOf(row.srcId, row.srcName), dstName: nameOf(row.dstId, row.dstName) }))
+      .toSorted(
+        (a, b) =>
+          typeRank(a.srcType) - typeRank(b.srcType) ||
+          compareText(a.srcName, b.srcName) ||
+          compareText(a.type, b.type) ||
+          compareText(a.dstName, b.dstName) ||
+          a.id - b.id,
+      );
     return { entities, relations };
   }
 
@@ -211,30 +356,31 @@ export class JournalGraphRepository {
             .as('stats'),
         (join) => join.onTrue(),
       )
-      .select([
-        'entity.id',
-        'entity.type',
-        'entity.name',
-        'entity.kind',
-        'entity.note',
-        'entity.aliases',
-        'stats.pageCount',
-        'stats.firstDate',
-        'stats.lastDate',
-      ])
+      .select(['entity.id', 'entity.type', 'entity.name', 'stats.pageCount', 'stats.firstDate', 'stats.lastDate'])
       .where('entity.id', '=', id)
       .executeTakeFirst();
-    return row && row.pageCount > 0 ? row : undefined;
+    if (!row || row.pageCount === 0) {
+      return;
+    }
+    const labels = await this.entityLabels([id], scope);
+    const label = labels.get(id);
+    return {
+      ...row,
+      name: label?.name ?? row.name,
+      kind: label?.kind ?? null,
+      aliases: label?.aliases ?? [],
+      note: null,
+    };
   }
 
   /**
    * The entities linked to this one by a relation with visible evidence, with the relation types (and whether this
    * entity is the source), and the visible pages that are evidence for relations between the two or name both.
-   * Most pages first, then by name.
+   * Most pages first, then by name (as the viewer sees it, so the list is named before it is cut to `limit`).
    */
   @GenerateSql({ params: [DummyValue.NUMBER, { userId: DummyValue.UUID, withLocked: false }] })
-  getConnections(id: number, scope: JournalGraphScope, limit = JOURNAL_GRAPH_CONNECTION_LIMIT) {
-    return this.db
+  async getConnections(id: number, scope: JournalGraphScope, limit = JOURNAL_GRAPH_CONNECTION_LIMIT) {
+    const rows = await this.db
       .with('relation_page', (db) =>
         db
           .selectFrom('journal_graph_relation as relation')
@@ -305,17 +451,21 @@ export class JournalGraphRepository {
         'entity.id',
         'entity.type',
         'entity.name',
-        'entity.kind',
         'connection.pageCount',
         'connection.firstDate',
         'connection.lastDate',
         'connection_type.types',
       ])
-      .orderBy('connection.pageCount', 'desc')
-      .orderBy('entity.name')
-      .orderBy('entity.id')
-      .limit(limit)
       .execute();
+
+    const labels = await this.entityLabels(
+      rows.map(({ id }) => id),
+      scope,
+    );
+    return rows
+      .map((row) => ({ ...row, name: labels.get(row.id)?.name ?? row.name, kind: labels.get(row.id)?.kind ?? null }))
+      .toSorted(byPagesAndName)
+      .slice(0, limit);
   }
 
   /**
@@ -331,15 +481,15 @@ export class JournalGraphRepository {
   }
 
   /**
-   * The entities a query names, among those with a visible page: the query equals the name or an alias, or occurs in
-   * one as whole words (the word rules of the all-text search, wholeWordPattern), case- and accent-insensitively.
-   * Most pages first, then by name.
+   * The entities a query names: the query equals a name written on a page the viewer may see, or occurs in one as
+   * whole words (the word rules of the all-text search, wholeWordPattern), case- and accent-insensitively. Never the
+   * entity row, never a one-letter query, never a written name that is only a pronoun. Most pages first, then by name.
    */
   @GenerateSql({ params: [DummyValue.STRING, { userId: DummyValue.UUID, withLocked: false }] })
   async findEntities(query: string, scope: JournalGraphScope, limit = JOURNAL_GRAPH_SEARCH_ENTITY_LIMIT) {
     const { rows } = await sql<{ query: string }>`select f_unaccent(${query}) as query`.execute(this.db);
     const unaccented = rows[0].query.trim();
-    if (!unaccented) {
+    if ([...unaccented].length < 2) {
       return [];
     }
     // a query of punctuation only ("(", ".*") names an entity only by equal to its name, never as a part of it
@@ -349,7 +499,7 @@ export class JournalGraphRepository {
         ? sql<boolean>`(lower(f_unaccent(${name})) = lower(${unaccented}) or f_unaccent(${name}) ~* ${wholeWordPattern(unaccented)})`
         : sql<boolean>`lower(f_unaccent(${name})) = lower(${unaccented})`;
 
-    return this.db
+    const matched = await this.db
       .selectFrom('journal_graph_entity as entity')
       .innerJoinLateral(
         (eb) =>
@@ -357,11 +507,13 @@ export class JournalGraphRepository {
             .selectFrom(
               eb
                 .selectFrom('journal_graph_mention as mention')
+                .$call(vaultAssetFilter('mention.assetId'))
                 .select('mention.assetId')
                 .whereRef('mention.entityId', '=', 'entity.id')
                 .union((eb) =>
                   eb
                     .selectFrom('journal_graph_evidence as evidence')
+                    .$call(vaultAssetFilter('evidence.assetId'))
                     .innerJoin('journal_graph_relation as relation', 'relation.id', 'evidence.relationId')
                     .select('evidence.assetId')
                     .where(sql<boolean>`(relation."srcId" = entity.id or relation."dstId" = entity.id)`),
@@ -373,19 +525,33 @@ export class JournalGraphRepository {
             .as('stats'),
         (join) => join.onTrue(),
       )
-      .select(['entity.id', 'entity.type', 'entity.name', 'entity.kind', 'entity.note', 'stats.pageCount'])
-      .where((eb) =>
-        eb.or([
-          names(sql.ref('entity.name')),
-          sql<boolean>`exists (select from unnest(${sql.ref('entity.aliases')}) as alias(name) where ${names(sql.ref('alias.name'))})`,
-        ]),
+      .select(['entity.id', 'entity.type', 'entity.name', 'stats.pageCount'])
+      .where(
+        'entity.id',
+        'in',
+        this.db
+          .selectFrom('journal_graph_mention as mention')
+          .$call(vaultAssetFilter('mention.assetId'))
+          .innerJoin(this.visiblePages(scope), 'page.id', 'mention.assetId')
+          .select('mention.entityId')
+          .where(names(sql.ref('mention.name')))
+          .where(sql<boolean>`lower(btrim(mention.name)) <> all(${sql.val(JOURNAL_GRAPH_PRONOUNS)}::text[])`),
       )
-      .where('stats.pageCount', '>', 0)
-      .orderBy('stats.pageCount', 'desc')
-      .orderBy('entity.name')
-      .orderBy('entity.id')
-      .limit(limit)
       .execute();
+
+    const labels = await this.entityLabels(
+      matched.map(({ id }) => id),
+      scope,
+    );
+    return matched
+      .map((row) => ({
+        ...row,
+        name: labels.get(row.id)?.name ?? row.name,
+        kind: labels.get(row.id)?.kind ?? null,
+        note: null,
+      }))
+      .toSorted(byPagesAndName)
+      .slice(0, limit);
   }
 
   /** The visible pages that name any of the entities or are evidence for one of their relations, by page date. */
