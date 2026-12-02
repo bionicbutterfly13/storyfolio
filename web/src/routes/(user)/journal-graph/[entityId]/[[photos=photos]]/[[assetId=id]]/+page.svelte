@@ -19,6 +19,7 @@
     capList,
     connectionTypeTexts,
     CONNECTIONS_SHOWN,
+    entityLabel,
     entityPageSummary,
     isEntityType,
   } from '$lib/utils/journal-graph';
@@ -68,7 +69,7 @@
 <UserPageLayout title={data.meta.title}>
   {#if entity}
     <section class="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 pt-2 pb-4" data-testid="entity-header">
-      <h1 class="text-2xl font-semibold text-black dark:text-white">{entity.name}</h1>
+      <h1 class="text-2xl font-semibold text-black dark:text-white">{entityLabel(entity, $t)}</h1>
       <Text color="muted" data-testid="entity-type-kind">
         {typeLabel(entity.type)}{entity.kind ? ` · ${entity.kind}` : ''}
       </Text>
@@ -106,10 +107,10 @@
             <li class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5" data-testid="entity-connection">
               <a
                 class="font-medium text-primary hover:underline"
-                href={Route.journalGraphEntity({ id: connection.entity.id })}>{connection.entity.name}</a
+                href={Route.journalGraphEntity({ id: connection.entity.id })}>{entityLabel(connection.entity, $t)}</a
               >
               <span class="text-xs text-gray-500 dark:text-gray-400">{typeLabel(connection.entity.type)}</span>
-              <span>{connectionTypeTexts(connection).join(', ')}</span>
+              <span>{connectionTypeTexts(connection, entityLabel(connection.entity, $t)).join(', ')}</span>
               <span class="text-xs text-gray-500 dark:text-gray-400"
                 >{$t('journal_graph_shared_pages', { values: { count: connection.pageCount } })}</span
               >
@@ -135,7 +136,9 @@
 
       {#if withEntity}
         <p class="mt-4 flex flex-wrap items-baseline gap-x-3 text-base font-medium" data-testid="entity-with">
-          {$t('journal_graph_pages_with_both', { values: { first: entity.name, second: withEntity.name } })}
+          {$t('journal_graph_pages_with_both', {
+            values: { first: entityLabel(entity, $t), second: entityLabel(withEntity, $t) },
+          })}
           <a class="text-sm font-normal text-primary hover:underline" href={Route.journalGraphEntity({ id: entity.id })}
             >{$t('journal_graph_clear_with')}</a
           >

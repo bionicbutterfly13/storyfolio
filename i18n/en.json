@@ -1365,6 +1365,7 @@
   "journal_graph_types_person": "People",
   "journal_graph_types_place": "Places",
   "journal_graph_types_thing": "Things",
+  "journal_graph_unnamed": "Unnamed {type, select, person {person} place {place} event {event} group {group} thing {thing} other {entity}}",
   "keep": "Keep",
   "keep_albums": "Keep albums",
   "keep_albums_count": "Keeping {count} {count, plural, one {album} other {albums}}",

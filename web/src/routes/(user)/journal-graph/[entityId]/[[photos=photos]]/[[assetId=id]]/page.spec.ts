@@ -115,6 +115,17 @@ describe('entity view', () => {
     expect(within(second).getByRole('link', { name: 'Springfield' })).toHaveAttribute('href', '/journal-graph/3');
   });
 
+  it('calls a placeholder name "Unnamed" with its type, in the header and the connections', () => {
+    mount({
+      entity: ann({ name: 'entity 1', connections: [connection(4, 'entity 4')], aliases: [] }),
+    });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Unnamed person');
+    const row = screen.getByTestId('entity-connection');
+    expect(within(row).getByRole('link', { name: 'Unnamed person' })).toHaveAttribute('href', '/journal-graph/4');
+    expect(row).toHaveTextContent('knows → Unnamed person');
+    expect(row).not.toHaveTextContent('entity 4');
+  });
+
   it('lists 20 connections, then "Show all"', async () => {
     const many = Array.from({ length: 23 }, (_, index) => connection(index + 10, `Person ${index + 10}`));
     mount({ entity: ann({ connections: many }) });

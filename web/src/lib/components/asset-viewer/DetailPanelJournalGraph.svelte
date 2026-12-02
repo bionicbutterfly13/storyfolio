@@ -8,7 +8,7 @@
   import { JournalGraphPageManager } from '$lib/managers/journal-graph-page-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
-  import { relationLabel, relationWhen } from '$lib/utils/journal-graph';
+  import { entityLabel, relationLabel, relationWhen } from '$lib/utils/journal-graph';
   import type { AssetResponseDto, JournalGraphEntityRefDto } from '@immich/sdk';
   import { Text } from '@immich/ui';
   import { onMount, untrack } from 'svelte';
@@ -34,7 +34,7 @@
 
 {#snippet entityLink(entity: JournalGraphEntityRefDto)}
   <a class="font-medium text-primary hover:underline" href={Route.journalGraphEntity({ id: entity.id })}
-    >{entity.name}</a
+    >{entityLabel(entity, $t)}</a
   >
 {/snippet}
 
@@ -51,6 +51,8 @@
             <EntityChip
               id={entity.id}
               name={entity.name}
+              type={entity.type}
+              showType={false}
               nameOnPage={entity.nameOnPage}
               unsure={entity.unsure}
               kind={entity.kind}

@@ -1,7 +1,7 @@
 import { journalGraphManager } from '$lib/managers/journal-graph-manager.svelte';
 import { authenticate } from '$lib/utils/auth';
 import { getFormatter } from '$lib/utils/i18n';
-import { loadEntityView } from '$lib/utils/journal-graph';
+import { entityLabel, loadEntityView } from '$lib/utils/journal-graph';
 import type { PageLoad } from './$types';
 
 // fork: journal graph - the entity view. Its load reads only the entity id and `?with=`, so opening a page in the
@@ -21,7 +21,7 @@ export const load = (async ({ params, url }) => {
     entity,
     withEntity,
     meta: {
-      title: entity?.name ?? $t('journal_graph_entity_not_found'),
+      title: entity ? entityLabel(entity, $t) : $t('journal_graph_entity_not_found'),
     },
   };
 }) satisfies PageLoad;

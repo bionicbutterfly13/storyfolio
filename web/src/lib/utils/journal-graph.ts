@@ -13,6 +13,7 @@ import {
   searchJournalGraph,
 } from '@immich/sdk';
 import { DateTime } from 'luxon';
+import type { MessageFormatter } from 'svelte-i18n';
 import type { SearchPage } from '$lib/utils/expanding-search';
 import { handleError } from '$lib/utils/handle-error';
 
@@ -30,6 +31,13 @@ export const RELATIONS_SHOWN = 12;
 export const ALIASES_SHOWN = 6;
 /** How many connections the entity view lists before "Show all". */
 export const CONNECTIONS_SHOWN = 20;
+
+/** An entity the viewer reaches only through a relation may carry the placeholder name "entity <number>". */
+export const isPlaceholderName = (name: string) => /^entity \d+$/i.test(name.trim());
+
+/** The name to show: a placeholder name is "Unnamed person" (place, event, group, thing). */
+export const entityLabel = ({ name, type }: { name: string; type: string }, translate: MessageFormatter) =>
+  isPlaceholderName(name) ? translate('journal_graph_unnamed', { values: { type } }) : name;
 
 /** The first `limit` items unless all are wanted, and how many are left out. */
 export const capList = <T>(items: readonly T[], limit: number, showAll = false) => {
@@ -83,9 +91,12 @@ export const relationWhen = (
  * The link types of a connection in plain words, seen from the entity of the view: "knows → Bob Sample" when it is
  * the source, "Bob Sample → knows" when the other one is.
  */
-export const connectionTypeTexts = ({ entity, types }: Pick<JournalGraphConnectionDto, 'entity' | 'types'>) =>
+export const connectionTypeTexts = (
+  { entity, types }: Pick<JournalGraphConnectionDto, 'entity' | 'types'>,
+  name = entity.name,
+) =>
   types.map(({ type, outgoing }) =>
-    outgoing ? `${relationLabel(type)} → ${entity.name}` : `${entity.name} → ${relationLabel(type)}`,
+    outgoing ? `${relationLabel(type)} → ${name}` : `${name} → ${relationLabel(type)}`,
   );
 
 /** The page count of an entity with its first and last page dates written out (one date when they are the same). */

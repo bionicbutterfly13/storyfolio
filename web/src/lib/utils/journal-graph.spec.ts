@@ -1,9 +1,11 @@
 // fork: journal graph - plain-word helpers of the graph (made-up names only)
 import { getJournalGraphEntity, type JournalGraphEntityResponseDto, type JournalGraphPageEntityDto } from '@immich/sdk';
+import type { MessageFormatter } from 'svelte-i18n';
 import { handleError } from '$lib/utils/handle-error';
 import {
   capList,
   connectionTypeTexts,
+  entityLabel,
   entityPageSummary,
   formatPartialDate,
   groupEntitiesByType,
@@ -126,6 +128,18 @@ describe('entityPageSummary', () => {
       first: undefined,
       last: undefined,
     });
+  });
+});
+
+// an entity the viewer reaches only through a relation may carry the placeholder name "entity <number>"
+describe('entityLabel', () => {
+  const t = ((id: string, options?: { values?: Record<string, unknown> }) =>
+    `${id}:${String(options?.values?.type)}`) as unknown as MessageFormatter;
+  it('calls a placeholder name unnamed, with its type, and keeps a real name', () => {
+    expect(entityLabel({ name: 'entity 42', type: 'person' }, t)).toBe('journal_graph_unnamed:person');
+    expect(entityLabel({ name: 'Entity 7', type: 'place' }, t)).toBe('journal_graph_unnamed:place');
+    expect(entityLabel({ name: 'Ann Example', type: 'person' }, t)).toBe('Ann Example');
+    expect(entityLabel({ name: 'entity of the lake', type: 'thing' }, t)).toBe('entity of the lake');
   });
 });
 

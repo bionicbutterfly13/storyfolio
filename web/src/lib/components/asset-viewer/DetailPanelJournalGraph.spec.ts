@@ -118,6 +118,24 @@ describe('DetailPanelJournalGraph', () => {
     ).toEqual(['/journal-graph/1', '/journal-graph/3']);
   });
 
+  it('calls an entity with a placeholder name unnamed, with its type, still linking to its view', async () => {
+    const stranger = { id: 9, name: 'entity 9', type: 'person' };
+    vi.mocked(getJournalGraphAsset).mockResolvedValue({
+      entities: [{ ...ann, nameOnPage: 'Ann', kind: null, note: null, pageCount: 1, unsure: false }],
+      relations: [
+        { id: 1, type: 'knows', src: ann, dst: stranger, start: null, end: null, whenText: null, unsure: false },
+      ],
+    });
+    renderPanel();
+    const [line] = await screen.findAllByTestId('journal-graph-relation');
+    expect(line).toHaveTextContent('Ann Example — knows → journal_graph_unnamed');
+    expect(within(line).getByRole('link', { name: 'journal_graph_unnamed' })).toHaveAttribute(
+      'href',
+      '/journal-graph/9',
+    );
+    expect(line).not.toHaveTextContent('entity 9');
+  });
+
   it('lists 12 relations, then "Show all"', async () => {
     vi.mocked(getJournalGraphAsset).mockResolvedValue(pageGraph(15));
     renderPanel();
