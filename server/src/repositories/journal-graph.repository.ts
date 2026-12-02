@@ -7,7 +7,7 @@ import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
 import { DB } from 'src/schema/index.js';
 import { wholeWordPattern } from 'src/utils/all-text-search.js';
-import { searchAssetBuilderLegacy, withDefaultVisibility } from 'src/utils/database.js';
+import { searchAssetBuilderLegacy, withDefaultVisibility, withExif as withExifLeft } from 'src/utils/database.js';
 import { paginationHelper } from 'src/utils/pagination.js';
 
 export const JOURNAL_GRAPH_ENTITY_TYPES = ['person', 'place', 'event', 'group', 'thing'] as const;
@@ -39,12 +39,11 @@ export class JournalGraphRepository {
    * The pages the viewer may see, with the asset filter of the all-text search (searchAssetBuilderLegacy: owner,
    * vault, visibility; never trashed). Joined to graph rows, never evaluated for the whole library on its own.
    */
-  private visibleAssets(scope: JournalGraphScope, withExif = false) {
+  private visibleAssets(scope: JournalGraphScope) {
     return searchAssetBuilderLegacy(this.db, {
       userIds: [scope.userId],
       viewingUserId: scope.userId,
       withDeleted: false,
-      withExif,
       albumIds: scope.albumId ? [scope.albumId] : undefined,
       visibility: scope.albumId || scope.withLocked ? undefined : 'not-locked',
     })
@@ -261,6 +260,25 @@ export class JournalGraphRepository {
               .where('other.entityId', 'in', db.selectFrom('relation_page').select('relation_page.otherId')),
           ),
       )
+      .with('connection_type', (db) =>
+        db
+          .selectFrom(
+            db
+              .selectFrom('relation_page')
+              .select(['relation_page.otherId', 'relation_page.type', 'relation_page.outgoing'])
+              .distinct()
+              .as('relation_type'),
+          )
+          .select([
+            sql<number>`relation_type."otherId"`.as('otherId'),
+            sql<
+              Array<{ type: string; outgoing: boolean }>
+            >`jsonb_agg(jsonb_build_object('type', relation_type.type, 'outgoing', relation_type.outgoing))`.as(
+              'types',
+            ),
+          ])
+          .groupBy(sql`relation_type."otherId"`),
+      )
       .with('connection', (db) =>
         db
           .selectFrom('connection_page')
@@ -274,6 +292,7 @@ export class JournalGraphRepository {
       )
       .selectFrom('connection')
       .innerJoin('journal_graph_entity as entity', 'entity.id', 'connection.otherId')
+      .innerJoin('connection_type', 'connection_type.otherId', 'connection.otherId')
       .select([
         'entity.id',
         'entity.type',
@@ -282,10 +301,7 @@ export class JournalGraphRepository {
         'connection.pageCount',
         'connection.firstDate',
         'connection.lastDate',
-        sql<Array<{ type: string; outgoing: boolean }>>`(
-          select jsonb_agg(distinct jsonb_build_object('type', relation_page.type, 'outgoing', relation_page.outgoing))
-          from relation_page where relation_page."otherId" = entity.id
-        )`.as('types'),
+        'connection_type.types',
       ])
       .orderBy('connection.pageCount', 'desc')
       .orderBy('entity.name')
@@ -384,8 +400,10 @@ export class JournalGraphRepository {
       qb.where('asset.id', 'in', pageIds) as Q;
 
     const [items, count] = await Promise.all([
-      this.visibleAssets(scope, withExif)
+      // a left join: a page without an exif row is still listed (and counted in the total)
+      this.visibleAssets(scope)
         .$call(filtered)
+        .$if(!!withExif, withExifLeft)
         .select(columns.searchAsset)
         .orderBy('asset.localDateTime', order)
         .orderBy('asset.id', order)

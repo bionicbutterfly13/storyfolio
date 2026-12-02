@@ -125,16 +125,24 @@ describe(JournalGraphRepository.name, () => {
     const newPage = async (
       name: string,
       date: string,
-      dto: { ownerId?: string; visibility?: AssetVisibility; deletedAt?: Date; description?: string } = {},
+      dto: {
+        ownerId?: string;
+        visibility?: AssetVisibility;
+        deletedAt?: Date;
+        description?: string;
+        withoutExif?: boolean;
+      } = {},
     ) => {
-      const { description, ...rest } = dto;
+      const { description, withoutExif, ...rest } = dto;
       const { asset } = await ctx.newAsset({
         ownerId: owner,
         localDateTime: new Date(`${date}T10:00:00.000Z`),
         fileCreatedAt: new Date(`${date}T10:00:00.000Z`),
         ...rest,
       });
-      await ctx.newExif({ assetId: asset.id, description: description ?? '' });
+      if (!withoutExif) {
+        await ctx.newExif({ assetId: asset.id, description: description ?? '' });
+      }
       page[name] = asset.id;
     };
     // created out of date order, so ordering is by page date and not by insertion
@@ -145,6 +153,7 @@ describe(JournalGraphRepository.name, () => {
     await newPage('p5', '2001-05-01', { visibility: AssetVisibility.Archive });
     await newPage('p6', '2001-06-01', { visibility: AssetVisibility.Locked });
     await newPage('q1', '2001-01-15', { ownerId: other });
+    await newPage('p7', '2001-07-01', { withoutExif: true });
     ({
       album: { id: albumId },
     } = await ctx.newAlbum({ ownerId: owner, albumName: 'Example album' }, [page.p2, page.p5]));
@@ -160,6 +169,7 @@ describe(JournalGraphRepository.name, () => {
         { id: 6, type: 'group', name: 'Test Club' },
         { id: 7, type: 'thing', name: 'Red Kite (toy)' },
         { id: 8, type: 'person', name: 'Zoë Placeholder' },
+        { id: 9, type: 'thing', name: 'Blue Notebook' },
       ])
       .execute();
     await defaultDatabase
@@ -179,6 +189,8 @@ describe(JournalGraphRepository.name, () => {
         mention(1, 'Ann', page.p6),
         mention(1, 'Ann', page.q1),
         mention(5, 'Bob', page.q1),
+        mention(9, 'notebook', page.p1),
+        mention(9, 'notebook', page.p7),
       ])
       .execute();
     await defaultDatabase
@@ -242,6 +254,16 @@ describe(JournalGraphRepository.name, () => {
           nameOnPage: 'the town',
           unsure: false,
           pageCount: 3,
+        },
+        {
+          id: 9,
+          type: 'thing',
+          name: 'Blue Notebook',
+          kind: null,
+          note: null,
+          nameOnPage: 'notebook',
+          unsure: false,
+          pageCount: 2,
         },
       ]);
       expect(relations).toEqual([
@@ -376,6 +398,13 @@ describe(JournalGraphRepository.name, () => {
       expect(items[0]).toEqual(
         expect.objectContaining({ exifInfo: expect.objectContaining({ description: 'Met Ann at the station.' }) }),
       );
+    });
+
+    it('keeps pages without exif data, so the items agree with the total', async () => {
+      const result = await sut.getEntityPages(9, scope(), { page: 1, size: 100, withExif: true });
+      expect(ids(result.items)).toEqual([page.p1, page.p7]);
+      expect(result.total).toBe(2);
+      expect(result.items[1]).toEqual(expect.objectContaining({ exifInfo: null }));
     });
 
     it('with another entity, lists the pages that name both or are evidence between them', async () => {

@@ -58,6 +58,13 @@ describe(JournalGraphRepository.name, () => {
     }
   });
 
+  it('aggregates the relation types of the connections once, not per connection', async () => {
+    await sut.getConnections(1, scope);
+    const [query] = queries;
+    expect(query.sql).toMatch(/jsonb_agg\(.*\) as "types".* group by "relation_page"\."otherId"/s);
+    expect(query.sql).not.toContain('where relation_page."otherId" = entity.id');
+  });
+
   it('restricts to an album the way the album grid shows it', async () => {
     await inVaultContext(() => sut.searchPages([1], { ...scope, albumId: id }, { page: 1, size: 10 }));
     for (const query of queries) {
