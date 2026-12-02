@@ -43,7 +43,6 @@
   // fork: journal graph
   let graphSearch = $derived(journalGraphManager.available);
   let connectedEntities = $state<JournalGraphSearchEntityDto[]>([]);
-  let connectedFailed = $state(false);
   // the search of the current query; a newer one replaces it, and a reply for the old one is dropped
   let search: ExpandingSearch | undefined;
   const viewport: Viewport = $state({ width: 0, height: 0 });
@@ -74,12 +73,7 @@
       loaded = false;
       canLoadMoreRelated = false;
       connectedEntities = [];
-      connectedFailed = false;
-    } else if (
-      !search ||
-      isLoading ||
-      (request ? search.stage !== 'related' && search.failed === undefined : !search.canAutoLoad)
-    ) {
+    } else if (!search || isLoading || (request ? search.stage !== 'related' : !search.canAutoLoad)) {
       return;
     }
     const current = search;
@@ -91,7 +85,6 @@
       }
       assets = current.items;
       canLoadMoreRelated = current.stage === 'related' && !current.canAutoLoad;
-      connectedFailed = current.failed === 'connected';
       loaded = true;
     } catch (error) {
       if (current === search) {
@@ -134,7 +127,6 @@
       onEndReached={() => void load(false)}
       onMoreRelated={canLoadMoreRelated ? () => void load(false, { request: true }) : undefined}
       {connectedEntities}
-      onRetryConnected={connectedFailed ? () => void load(false, { request: true }) : undefined}
     />
   {:else if loaded && !isLoading}
     <div

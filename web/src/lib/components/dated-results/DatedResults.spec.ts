@@ -346,19 +346,10 @@ describe('DatedResults', () => {
         expect(rowOf('g1').querySelector('mark[data-passage]')).toBeNull();
       });
 
-      it('offers to try again when the graph request failed', async () => {
-        const onRetryConnected = vi.fn();
-        renderGroups({ onRetryConnected });
-        expect(screen.getByTestId('connected-failed')).toHaveTextContent('journal_graph_connected_failed');
-        await fireEvent.click(screen.getByTestId('connected-retry'));
-        expect(onRetryConnected).toHaveBeenCalledOnce();
-      });
-
       it('shows nothing of it without connected pages or entities', () => {
         renderGroups();
         expect(screen.queryByTestId('query-entities')).toBeNull();
         expect(screen.queryByTestId('connected-divider')).toBeNull();
-        expect(screen.queryByTestId('connected-failed')).toBeNull();
       });
     });
   });

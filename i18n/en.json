@@ -1342,7 +1342,6 @@
   "journal_graph": "Journal graph",
   "journal_graph_also_written_as": "Also written as: {names}",
   "journal_graph_clear_with": "Show all pages",
-  "journal_graph_connected_failed": "The pages connected through people, places and events could not be loaded.",
   "journal_graph_connections": "Connections",
   "journal_graph_entity_not_found": "Not found",
   "journal_graph_entity_not_found_description": "This person, place, event, group or thing is not in the journal graph.",

@@ -186,36 +186,41 @@ describe('connected group', () => {
     expect(connected.mock.calls.map(([page]) => page)).toEqual([1, 2]);
   });
 
-  it('keeps the word matches when the graph fails in their load; a scroll never retries, a request does', async () => {
+  // a failed graph request never blocks the groups after it: the group is left out of this search
+  it.each([
+    ['no text hits', [] as string[]],
+    ['text hits', ['w1']],
+  ])('goes on to the related pages when the graph fails, with %s', async (_, wordIds) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     const connected = vi.fn((_: number) => Promise.reject<SearchPage>(new Error('graph down')));
     const related = pages({ items: [asset('r1', '1994-01-03')], nextPage: null });
     const search = new ExpandingSearch({
-      word: pages({ items: [asset('w1', '1994-01-01')], nextPage: null }),
+      word: pages({ items: wordIds.map((id) => asset(id, '1994-01-01')), nextPage: null }),
       connected,
       related,
     });
-    expect(await search.next()).toBe(1);
-    expect(search.items.map(({ id }) => id)).toEqual(['w1']);
-    expect(search.stage).toBe('connected');
-    expect(search.failed).toBe('connected');
-    expect(search.canAutoLoad).toBe(false);
-    expect(related).not.toHaveBeenCalled();
-    // the explicit retry shows the failure
-    await expect(search.next()).rejects.toThrow('graph down');
-    // a retry that works goes on as usual
-    connected.mockImplementationOnce(() => Promise.resolve({ items: [asset('c1', '1994-01-02')], nextPage: null }));
     await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual([...wordIds, 'r1']);
     expect(search.failed).toBeUndefined();
-    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'c1', 'r1']);
+    expect(connected).toHaveBeenCalledOnce();
+    expect(related).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledOnce();
+    log.mockRestore();
   });
 
-  it('reports a failed graph request when there is nothing else to show', async () => {
-    const search = new ExpandingSearch({
-      word: pages({ items: [], nextPage: null }),
-      connected: vi.fn(() => Promise.reject<SearchPage>(new Error('graph down'))),
-    });
-    await expect(search.next()).rejects.toThrow('graph down');
-    expect(search.failed).toBeUndefined();
+  it('leaves out the rest of the connected group when a later page fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const connected = vi
+      .fn((_: number) => Promise.reject<SearchPage>(new Error('graph down')))
+      .mockResolvedValueOnce({ items: [asset('c1', '1994-01-02')], nextPage: '2' });
+    const related = pages({ items: [asset('r1', '1994-01-03')], nextPage: null });
+    const search = new ExpandingSearch({ word: pages({ items: [], nextPage: null }), connected, related });
+    await search.next();
+    expect(search.stage).toBe('connected');
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['c1', 'r1']);
+    expect(connected).toHaveBeenCalledTimes(2);
+    log.mockRestore();
   });
 
   it('without a connected fetcher nothing changes: whole words, then related pages', async () => {

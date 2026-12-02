@@ -42,8 +42,6 @@
     onPassageWanted?: (asset: AssetResponseDto) => void;
     /** fork: journal graph - the entities the query names, as chips under the heading of the connected group */
     connectedEntities?: JournalGraphSearchEntityDto[];
-    /** fork: journal graph - the graph request failed while other results stayed: a "Retry" button */
-    onRetryConnected?: () => void;
   }
 
   let {
@@ -61,7 +59,6 @@
     passageOf,
     onPassageWanted,
     connectedEntities = [],
-    onRetryConnected,
   }: Props = $props();
 
   // fork: search expand - one block per result group (a single unlabelled block without sectionOf)
@@ -358,16 +355,6 @@
       </div>
     {/if}
   {/each}
-  {#if onRetryConnected}
-    <!-- fork: journal graph - the graph request failed; the pages above stay, a retry asks again -->
-    {@render divider('connected-divider')}
-    <div class="mb-6 flex flex-col items-center gap-2" data-testid="connected-failed">
-      <p class="text-sm text-gray-500 dark:text-gray-400">{$t('journal_graph_connected_failed')}</p>
-      <Button size="small" variant="ghost" color="secondary" data-testid="connected-retry" onclick={onRetryConnected}>
-        {$t('retry')}
-      </Button>
-    </div>
-  {/if}
   {#if onMoreRelated && sections.every((block) => block.section !== 'related')}
     <!-- fork: meaning search - the first batch only repeated pages already listed above: more on request -->
     {@render meaningDivider()}

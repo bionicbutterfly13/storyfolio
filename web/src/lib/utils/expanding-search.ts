@@ -14,12 +14,6 @@ export type ResultSection = 'word' | 'forms' | 'partial' | 'connected' | 'relate
 export const RESULT_SECTIONS: readonly ResultSection[] = ['word', 'forms', 'partial', 'connected', 'related'];
 
 /**
- * fork: journal graph - groups another service answers (the journal graph, text embeddings): when one fails in a load
- * that already found pages, those pages stay and the group waits for an explicit request.
- */
-const SOFT_FAILING_SECTIONS: ReadonlySet<ResultSection> = new Set(['connected', 'related']);
-
-/**
  * How many related-by-meaning pages one load adds (the first batch loads on its own, later ones on request): 5 at a
  * time (20 before).
  */
@@ -65,7 +59,7 @@ export class ExpandingSearch {
   #page = 1;
   #items: AssetResponseDto[] = [];
   #relatedBatches = 0;
-  /** fork: journal graph - the current group failed in a load that kept earlier pages (SOFT_FAILING_SECTIONS) */
+  /** the related group failed in a load that kept earlier pages; only a request tries it again */
   #failed = false;
   readonly #sections = new Map<string, ResultSection>();
 
@@ -95,7 +89,7 @@ export class ExpandingSearch {
     return !this.done && !this.#failed && (this.stage !== 'related' || this.#relatedBatches === 0);
   }
 
-  /** fork: journal graph - the group whose load failed while earlier pages stayed; only a request tries it again. */
+  /** The group whose load failed while earlier pages stayed (the related group); only a request tries it again. */
   get failed(): ResultSection | undefined {
     return this.#failed ? this.stage : undefined;
   }
@@ -143,11 +137,18 @@ export class ExpandingSearch {
       try {
         fetched = await this.#fetchers[section]!(this.#page);
       } catch (error) {
+        // fork: journal graph - a failed graph request never blocks the groups after it: the connected group is left
+        // out of this search (the console says why) and the load goes on to the related pages
+        if (section === 'connected') {
+          console.error('Journal graph search failed; its group is left out of this search', error);
+          this.#stage++;
+          this.#page = 1;
+          continue;
+        }
         // fork: meaning search - the first related batch shares a load with the word matches: when it fails (text
         // embedding off or down) the matches already found still show, and no scroll tries again; an explicit
         // request does, and shows the failure. With nothing else to show the failure is reported at once.
-        // fork: journal graph - the same for the first connected page (the graph request)
-        if (SOFT_FAILING_SECTIONS.has(section) && request > 0 && this.#items.length > 0) {
+        if (section === 'related' && request > 0 && this.#items.length > 0) {
           this.#failed = true;
           break;
         }

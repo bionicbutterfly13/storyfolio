@@ -182,7 +182,6 @@
     expandingSearch = undefined; // fork: search expand
     canLoadMoreRelated = false;
     connectedEntities = []; // fork: journal graph
-    connectedFailed = false;
     // fork: search groups, meaning highlight - the viewer opened from these results reads their groups and passages
     // (passages belong to the meaning search: with its switch off, or without text embedding on the server, none
     // is asked)
@@ -206,7 +205,6 @@
     journalGraphManager.available && connectedFitsSearch(terms, journalFilterManager.requestFilter),
   );
   let connectedEntities = $state<JournalGraphSearchEntityDto[]>([]);
-  let connectedFailed = $state(false);
   let expandedAllText = $derived(
     isExpandedAllText(terms, {
       expanded: searchExpandManager.expanded,
@@ -239,11 +237,7 @@
         { descending: searchOrderManager.order === AssetOrder.Desc },
       );
       expandingSearch = search;
-    } else if (
-      request
-        ? expandingSearch.stage !== 'related' && expandingSearch.failed === undefined
-        : !expandingSearch.canAutoLoad
-    ) {
+    } else if (request ? expandingSearch.stage !== 'related' : !expandingSearch.canAutoLoad) {
       nextPage = 0;
       return;
     }
@@ -255,7 +249,6 @@
         searchResultAssets = current.items;
         nextPage = current.canAutoLoad ? 1 : 0;
         canLoadMoreRelated = current.stage === 'related' && !current.canAutoLoad;
-        connectedFailed = current.failed === 'connected'; // fork: journal graph
       },
       $t('loading_search_results_failed'),
     );
@@ -513,7 +506,6 @@
           onEndReached={() => void loadNextPage()}
           onMoreRelated={expandedAllText && canLoadMoreRelated ? () => void loadExpanded({ request: true }) : undefined}
           {connectedEntities}
-          onRetryConnected={expandedAllText && connectedFailed ? () => void loadExpanded({ request: true }) : undefined}
           passageOf={expandedAllText
             ? (asset) => searchHighlightManager.passageFor(asset.id, asset.exifInfo?.description)
             : undefined}

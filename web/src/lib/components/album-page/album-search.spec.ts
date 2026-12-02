@@ -397,17 +397,21 @@ describe('album page search, expanded (default)', () => {
       expect(searchJournalGraph.mock.calls[0][0].journalGraphSearchDto.order).toBe('desc');
     });
 
-    it('keeps the whole-word matches when the graph request fails, and offers to try again', async () => {
+    // a failed graph request never blocks the groups after it
+    it('keeps the whole-word matches and goes on to the related pages when the graph request fails', async () => {
       journalGraph.available = true;
       serve();
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
       searchJournalGraph.mockRejectedValueOnce(new Error('graph down'));
       const sut = renderAlbum(album(), '?q=ann');
-      await waitFor(() => expect(sut.getByTestId('connected-failed')).toBeInTheDocument(), { timeout: 30_000 });
-      expect(sut.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toEqual(['w2', 'w1']);
-      searchJournalGraph.mockResolvedValueOnce({ entities: [ann], assets: { items: [g1], nextPage: null }, total: 1 });
-      await fireEvent.click(sut.getByTestId('connected-retry'));
-      await waitFor(() => expect(sut.queryByTestId('connected-failed')).toBeNull());
-      expect(sut.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toContain('g1');
+      await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(2), { timeout: 30_000 });
+      expect(sut.getAllByTestId('result-section-header').map((header) => header.dataset.section)).toEqual([
+        'word',
+        'related',
+      ]);
+      expect(sut.queryByTestId('connected-failed')).toBeNull();
+      expect(log).toHaveBeenCalledOnce();
+      log.mockRestore();
     });
 
     it('asks the graph nothing when the user has no graph', async () => {
