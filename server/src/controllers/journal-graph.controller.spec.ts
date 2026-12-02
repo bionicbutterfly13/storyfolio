@@ -28,6 +28,14 @@ describe(JournalGraphController.name, () => {
       }),
     );
 
+  describe('GET /journal-graph/status', () => {
+    it('is an authenticated asset read route', async () => {
+      await request(ctx.getHttpServer()).get('/journal-graph/status');
+      expectAuthenticated();
+      expect(service.getStatus).toHaveBeenCalledWith(undefined);
+    });
+  });
+
   describe('GET /journal-graph/assets/:id', () => {
     it('is an authenticated asset read route', async () => {
       await request(ctx.getHttpServer()).get(`/journal-graph/assets/${assetId}`);

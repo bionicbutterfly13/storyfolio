@@ -226,10 +226,27 @@ export class JournalGraphRepository {
     return labels;
   }
 
-  @GenerateSql()
-  async hasEntities(): Promise<boolean> {
-    const row = await this.db.selectFrom('journal_graph_entity').select('id').limit(1).executeTakeFirst();
-    return !!row;
+  /** Whether any page the viewer may see names an entity or is evidence for a relation. */
+  @GenerateSql({ params: [{ userId: DummyValue.UUID, withLocked: false }] })
+  async hasVisibleGraph(scope: JournalGraphScope): Promise<boolean> {
+    const mention = await this.db
+      .selectFrom('journal_graph_mention as mention')
+      .$call(vaultAssetFilter('mention.assetId'))
+      .innerJoin(this.visiblePages(scope), 'page.id', 'mention.assetId')
+      .select('mention.entityId')
+      .limit(1)
+      .executeTakeFirst();
+    if (mention) {
+      return true;
+    }
+    const evidence = await this.db
+      .selectFrom('journal_graph_evidence as evidence')
+      .$call(vaultAssetFilter('evidence.assetId'))
+      .innerJoin(this.visiblePages(scope), 'page.id', 'evidence.assetId')
+      .select('evidence.relationId')
+      .limit(1)
+      .executeTakeFirst();
+    return !!evidence;
   }
 
   /**

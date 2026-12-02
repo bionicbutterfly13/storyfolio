@@ -11,6 +11,7 @@ import {
   JournalGraphPagesResponseDto,
   JournalGraphSearchDto,
   JournalGraphSearchResponseDto,
+  JournalGraphStatusResponseDto,
 } from 'src/dtos/journal-graph.dto.js';
 import { ApiTag, Permission } from 'src/enum.js';
 import { Auth, Authenticated } from 'src/middleware/auth.guard.js';
@@ -23,6 +24,19 @@ export class JournalGraphController {
   constructor(private service: JournalGraphService) {}
 
   // Method names are the OpenAPI operationIds.
+  @Get('status')
+  @Authenticated({ permission: Permission.AssetRead })
+  @Endpoint({
+    summary: 'Journal graph status',
+    description:
+      "Whether any of the caller's pages holds part of the journal graph. Signed-in only, so the public server " +
+      'features never tell whether a graph exists.',
+    history: new HistoryBuilder().added('v3.3.5').alpha('v3.3.5'),
+  })
+  getJournalGraphStatus(@Auth() auth: AuthDto): Promise<JournalGraphStatusResponseDto> {
+    return this.service.getStatus(auth);
+  }
+
   @Get('assets/:id')
   @Authenticated({ permission: Permission.AssetRead })
   @Endpoint({

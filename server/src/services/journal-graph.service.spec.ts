@@ -23,6 +23,16 @@ describe(JournalGraphService.name, () => {
     mocks.partner.getAll.mockResolvedValue([]);
   });
 
+  describe('getStatus', () => {
+    it("is available when the caller's visible pages hold any of the graph", async () => {
+      mocks.journalGraph.hasVisibleGraph.mockResolvedValue(true);
+      await expect(sut.getStatus(auth)).resolves.toEqual({ available: true });
+      expect(mocks.journalGraph.hasVisibleGraph).toHaveBeenCalledWith(scope);
+      mocks.journalGraph.hasVisibleGraph.mockResolvedValue(false);
+      await expect(sut.getStatus(auth)).resolves.toEqual({ available: false });
+    });
+  });
+
   describe('getAsset', () => {
     it('requires read access to the page', async () => {
       const id = newUuid();

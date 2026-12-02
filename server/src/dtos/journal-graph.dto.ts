@@ -21,6 +21,15 @@ export const JournalGraphEntityIdParamSchema = z
   .meta({ id: 'JournalGraphEntityIdParamDto' });
 export class JournalGraphEntityIdParamDto extends createZodDto(JournalGraphEntityIdParamSchema) {}
 
+export const JournalGraphStatusResponseSchema = z
+  .object({
+    available: z
+      .boolean()
+      .describe("Whether any of the caller's pages holds part of the journal graph (the web shows the graph then)"),
+  })
+  .meta({ id: 'JournalGraphStatusResponseDto' });
+export class JournalGraphStatusResponseDto extends createZodDto(JournalGraphStatusResponseSchema) {}
+
 const pageField = z.int().min(1).optional().describe('Page number, from 1');
 const sizeField = z
   .int()

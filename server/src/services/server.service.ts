@@ -94,7 +94,6 @@ export class ServerService extends BaseService {
     return {
       smartSearch: isSmartSearchEnabled(machineLearning),
       textEmbedding: isTextEmbeddingEnabled(machineLearning), // fork: page text
-      journalGraph: await this.journalGraphRepository.hasEntities(), // fork: journal graph - one indexed row read
       facialRecognition: isFacialRecognitionEnabled(machineLearning),
       duplicateDetection: isDuplicateDetectionEnabled(machineLearning),
       map: map.enabled,

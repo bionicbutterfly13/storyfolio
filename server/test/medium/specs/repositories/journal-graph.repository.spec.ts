@@ -101,7 +101,9 @@ describe('journal graph tables', () => {
     await defaultDatabase.deleteFrom('journal_graph_entity').where('id', '=', 2).execute();
     await expect(defaultDatabase.selectFrom('journal_graph_relation').selectAll().execute()).resolves.toEqual([]);
     await defaultDatabase.deleteFrom('journal_graph_entity').execute();
-    await expect(new JournalGraphRepository(defaultDatabase).hasEntities()).resolves.toBe(false);
+    await expect(
+      new JournalGraphRepository(defaultDatabase).hasVisibleGraph({ userId: user.id, withLocked: false }),
+    ).resolves.toBe(false);
   });
 });
 
@@ -243,8 +245,12 @@ describe(JournalGraphRepository.name, () => {
       .execute();
   });
 
-  it('knows when there are entities', async () => {
-    await expect(sut.hasEntities()).resolves.toBe(true);
+  it("knows whether the caller's visible pages hold any of the graph", async () => {
+    await expect(sut.hasVisibleGraph(scope())).resolves.toBe(true);
+    await expect(sut.hasVisibleGraph(scope({ userId: other }))).resolves.toBe(true);
+    const { ctx } = setup();
+    const { user: stranger } = await ctx.newUser();
+    await expect(sut.hasVisibleGraph(scope({ userId: stranger.id }))).resolves.toBe(false);
   });
 
   describe('getAssetGraph', () => {

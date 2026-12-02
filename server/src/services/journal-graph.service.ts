@@ -9,6 +9,7 @@ import {
   JournalGraphPagesResponseDto,
   JournalGraphSearchDto,
   JournalGraphSearchResponseDto,
+  JournalGraphStatusResponseDto,
 } from 'src/dtos/journal-graph.dto.js';
 import { AssetOrder, Permission } from 'src/enum.js';
 import { JournalGraphScope } from 'src/repositories/journal-graph.repository.js';
@@ -20,6 +21,11 @@ const byTypeThenDirection = (a: { type: string; outgoing: boolean }, b: { type: 
 
 @Injectable()
 export class JournalGraphService extends BaseService {
+  // Signed in only: the public server features never tell whether a journal graph exists.
+  async getStatus(auth: AuthDto): Promise<JournalGraphStatusResponseDto> {
+    return { available: await this.journalGraphRepository.hasVisibleGraph(await this.scope(auth)) };
+  }
+
   async getAsset(auth: AuthDto, id: string): Promise<JournalGraphAssetResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
     const { entities, relations } = await this.journalGraphRepository.getAssetGraph(id, await this.scope(auth));
