@@ -16,12 +16,12 @@ import { assetFactory } from '@test-data/factories/asset-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import AlbumPage from '../../../routes/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]/+page.svelte';
 
-const { searchAllText, searchDescriptionSemantic, searchJournalGraph, location, featureFlags } = vi.hoisted(() => ({
+const { searchAllText, searchDescriptionSemantic, searchJournalGraph, location, journalGraph } = vi.hoisted(() => ({
   searchAllText: vi.fn(),
   searchDescriptionSemantic: vi.fn(),
   searchJournalGraph: vi.fn(), // fork: journal graph
   location: { href: 'http://localhost/albums/x' },
-  featureFlags: { map: false, smartSearch: false, search: true, journalGraph: false },
+  journalGraph: { available: false }, // fork: journal graph - GET journal-graph/status
 }));
 
 vi.mock('@immich/sdk', async () => {
@@ -54,7 +54,15 @@ vi.mock('$app/state', async () => {
   };
 });
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
-  featureFlagsManager: { value: featureFlags },
+  featureFlagsManager: { value: { map: false, smartSearch: false, search: true } },
+}));
+vi.mock('$lib/managers/journal-graph-manager.svelte', () => ({
+  journalGraphManager: {
+    get available() {
+      return journalGraph.available;
+    },
+    ensure: () => Promise.resolve(journalGraph.available),
+  },
 }));
 vi.mock(
   '$lib/components/timeline/Timeline.svelte',
@@ -345,11 +353,11 @@ describe('album page search, expanded (default)', () => {
     const ann = { id: 7, name: 'Ann Example', type: 'person', kind: null, note: null, pageCount: 2 };
 
     afterEach(() => {
-      featureFlags.journalGraph = false;
+      journalGraph.available = false;
     });
 
     it('lists them between the whole words and the related pages, scoped to the album, with the named entities', async () => {
-      featureFlags.journalGraph = true;
+      journalGraph.available = true;
       serve();
       searchJournalGraph.mockResolvedValue({ entities: [ann], assets: { items: [w1, g1], nextPage: null }, total: 2 });
       const value = album();
@@ -364,7 +372,7 @@ describe('album page search, expanded (default)', () => {
         'Connected through people, places and events',
       );
       expect(searchJournalGraph.mock.calls.map(([{ journalGraphSearchDto }]) => journalGraphSearchDto)).toEqual([
-        { query: 'ann', page: 1, withExif: true, excludeWholeWordMatches: true, albumId: value.id },
+        { query: 'ann', page: 1, withExif: true, albumId: value.id },
       ]);
       // w1 stays in the whole-word group
       expect(sut.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toEqual([
@@ -381,7 +389,7 @@ describe('album page search, expanded (default)', () => {
     });
 
     it('keeps the whole-word matches when the graph request fails, and offers to try again', async () => {
-      featureFlags.journalGraph = true;
+      journalGraph.available = true;
       serve();
       searchJournalGraph.mockRejectedValueOnce(new Error('graph down'));
       const sut = renderAlbum(album(), '?q=ann');
@@ -393,7 +401,7 @@ describe('album page search, expanded (default)', () => {
       expect(sut.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toContain('g1');
     });
 
-    it('asks the graph nothing without the server feature', async () => {
+    it('asks the graph nothing when the user has no graph', async () => {
       serve();
       const sut = renderAlbum(album(), '?q=ann');
       await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(2), { timeout: 30_000 });

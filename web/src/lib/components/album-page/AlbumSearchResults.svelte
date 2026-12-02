@@ -5,15 +5,15 @@
   // fork: search expand, meaning search - with the meaning search on (default; the switch above the list) the list
   // has two labelled groups: whole-word matches in date order, then the pages closest in meaning under a red line.
   // The viewer arrows follow the list as shown.
-  // fork: journal graph - with the server's journalGraph feature the album's pages connected through the people,
-  // places and events the query names come between them.
+  // fork: journal graph - when the user has a graph (GET journal-graph/status) the album's pages connected through
+  // the people, places and events the query names come between them.
   import DatedResults from '$lib/components/dated-results/DatedResults.svelte';
   import MeaningSearchToggle from '$lib/components/dated-results/MeaningSearchToggle.svelte';
   import GalleryViewer from '$lib/components/shared-components/gallery-viewer/GalleryViewer.svelte';
   import { assetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
-  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import { journalGraphManager } from '$lib/managers/journal-graph-manager.svelte';
   import { meaningSearchManager } from '$lib/managers/meaning-search-manager.svelte';
   import type { Viewport } from '$lib/managers/timeline-manager/types';
   import { albumSearchFetchers } from '$lib/utils/album-search';
@@ -41,7 +41,7 @@
   let loaded = $state(false);
   let canLoadMoreRelated = $state(false);
   // fork: journal graph
-  let graphSearch = $derived(featureFlagsManager.value.journalGraph);
+  let graphSearch = $derived(journalGraphManager.available);
   let connectedEntities = $state<JournalGraphSearchEntityDto[]>([]);
   let connectedFailed = $state(false);
   // the search of the current query; a newer one replaces it, and a reply for the old one is dropped
@@ -54,12 +54,13 @@
    */
   const load = async (reset: boolean, { request = false } = {}) => {
     if (reset) {
+      const connected = await journalGraphManager.ensure(); // fork: journal graph - asked once
       const fresh: ExpandingSearch = new ExpandingSearch(
         albumSearchFetchers(albumId, query, {
           order,
           journal: journalFilterManager.requestFilter,
           meaning: meaningSearchManager.enabled,
-          connected: graphSearch,
+          connected,
           onEntities: (entities) => {
             if (search === fresh) {
               connectedEntities = entities;

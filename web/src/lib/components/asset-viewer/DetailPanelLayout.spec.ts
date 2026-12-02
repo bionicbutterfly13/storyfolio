@@ -24,7 +24,16 @@ import { assetFactory } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
-const featureFlags = vi.hoisted(() => ({ map: false, trash: true, journalGraph: false }));
+const featureFlags = vi.hoisted(() => ({ map: false, trash: true }));
+const journalGraph = vi.hoisted(() => ({ available: false }));
+vi.mock('$lib/managers/journal-graph-manager.svelte', () => ({
+  journalGraphManager: {
+    get available() {
+      return journalGraph.available;
+    },
+    ensure: () => Promise.resolve(journalGraph.available),
+  },
+}));
 
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
   featureFlagsManager: { init: vi.fn(), loadFeatureFlags: vi.fn(), value: featureFlags } as never,
@@ -104,7 +113,7 @@ describe('DetailPanel layout (fork)', () => {
     localStorage.clear();
     detailPanelLayoutManager.layout = DetailPanelLayout.Tags;
     featureFlags.map = false;
-    featureFlags.journalGraph = false;
+    journalGraph.available = false;
     vi.mocked(getAllAlbums).mockResolvedValue([]);
     vi.mocked(getAllTags).mockResolvedValue([]);
   });
@@ -126,14 +135,14 @@ describe('DetailPanel layout (fork)', () => {
     expect(screen.queryByText(/Lyon/)).not.toBeInTheDocument();
   });
 
-  // fork: journal graph - "On this page" sits right below the description, only with the server feature
+  // fork: journal graph - "On this page" sits right below the description, only when the user has a graph
   it('shows what the page names right below the description with the journal graph on, and asks nothing without it', async () => {
     setup();
     expect(getJournalGraphAsset).not.toHaveBeenCalled();
     expect(screen.queryByTestId('journal-graph-panel')).toBeNull();
     cleanup();
 
-    featureFlags.journalGraph = true;
+    journalGraph.available = true;
     vi.mocked(getJournalGraphAsset).mockResolvedValue({
       entities: [
         {

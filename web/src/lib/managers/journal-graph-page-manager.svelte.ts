@@ -24,7 +24,7 @@ export class JournalGraphPageManager {
     return capList(this.#graph?.relations ?? [], RELATIONS_SHOWN, this.showAllRelations);
   }
 
-  /** The graph of a page, asked once per page; `enabled` false (no journalGraph feature) asks and shows nothing. */
+  /** The graph of a page, asked once per page; `enabled` false (the user has no graph) asks and shows nothing. */
   async load(assetId: string, enabled: boolean) {
     if (!enabled) {
       this.#reset(undefined);

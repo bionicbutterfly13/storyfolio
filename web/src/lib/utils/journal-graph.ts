@@ -85,8 +85,8 @@ export const graphFitsJournalFilter = (journal: JournalFilter | undefined) =>
   journal !== JournalFilter.Exclude && journal !== JournalFilter.ExcludeNoMessages;
 
 /**
- * One page of the connected group: the pages that involve an entity the query names, by date. The pages the
- * whole-word search finds for the same query are left out by the server (they are listed in the first group).
+ * One page of the connected group: the pages that involve an entity the query names, by date, oldest first. A page
+ * an earlier group listed stays there (ExpandingSearch keeps each page in the first group that found it).
  */
 export const connectedFetcher =
   (query: string, { albumId, onEntities }: ConnectedOptions = {}) =>
@@ -96,7 +96,6 @@ export const connectedFetcher =
         query,
         page,
         withExif: true,
-        excludeWholeWordMatches: true,
         ...(albumId && { albumId }),
       },
     });

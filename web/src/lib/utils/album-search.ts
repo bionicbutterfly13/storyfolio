@@ -78,7 +78,7 @@ export const searchAlbumRelated = (albumId: string, query: string, { page, journ
 /**
  * fork: search expand - the album search as groups: whole words, then the pages closest in meaning.
  * `meaning` false (fork: meaning search - the top-bar switch) is the earlier search: whole words only.
- * fork: journal graph - with `connected` (the server feature journalGraph) the album's pages that involve an entity
+ * fork: journal graph - with `connected` (the user has a graph) the album's pages that involve an entity
  * the query names come between them.
  */
 export const albumSearchFetchers = (

@@ -158,7 +158,7 @@ describe('runSearch journal filter', () => {
 });
 
 // fork: journal graph - the connected group: pages that involve a person, place, event, group or thing the query
-// names, from POST journal-graph/search; only in the all-text search, only with the server's journalGraph feature
+// names, from POST journal-graph/search; only in the all-text search, only when the user has a graph
 describe('connected group requests', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -166,7 +166,7 @@ describe('connected group requests', () => {
   const graphCalls = () =>
     vi.mocked(searchJournalGraph).mock.calls.map(([{ journalGraphSearchDto }]) => journalGraphSearchDto);
 
-  it('asks the graph for the query, with the page text, leaving out the whole-word matches', async () => {
+  it('asks the graph for the query, with the page text', async () => {
     vi.mocked(searchJournalGraph).mockResolvedValueOnce({
       entities: [entity],
       assets: { items: [], nextPage: '2' },
@@ -180,14 +180,14 @@ describe('connected group requests', () => {
     expect(await fetchers.connected!(1)).toEqual({ items: [], nextPage: '2' });
     await fetchers.connected!(2);
     expect(graphCalls()).toEqual([
-      { query: 'ann', page: 1, withExif: true, excludeWholeWordMatches: true },
-      { query: 'ann', page: 2, withExif: true, excludeWholeWordMatches: true },
+      { query: 'ann', page: 1, withExif: true },
+      { query: 'ann', page: 2, withExif: true },
     ]);
     // the entities the query names come with the first page
     expect(onEntities).toHaveBeenCalledExactlyOnceWith([entity]);
   });
 
-  it('has no connected group without the server feature (default), and never in the other searches', async () => {
+  it('has no connected group without a graph (default), and never in the other searches', async () => {
     expect(allTextFetchers({ allText: 'ann' }, context).connected).toBeUndefined();
     expect(allTextFetchers({ allText: 'ann' }, { ...context, connected: false }).connected).toBeUndefined();
     for (const terms of [{ allText: 'ann' }, { description: 'ann' }, { query: 'ann' }, { pageText: 'ann' }]) {
@@ -227,9 +227,7 @@ describe('connected group requests', () => {
       onEntities,
     });
     await fetchers.connected!(1);
-    expect(graphCalls()).toEqual([
-      { query: 'ann', page: 1, withExif: true, excludeWholeWordMatches: true, albumId: 'album-1' },
-    ]);
+    expect(graphCalls()).toEqual([{ query: 'ann', page: 1, withExif: true, albumId: 'album-1' }]);
     expect(onEntities).toHaveBeenCalledOnce();
     expect(albumSearchFetchers('album-1', 'ann', { order: AssetOrder.Asc, journal, meaning: false }).connected).toBe(
       undefined,

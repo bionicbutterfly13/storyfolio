@@ -165,7 +165,7 @@
     {/if}
 
     <DetailPanelDescription {asset} {isOwner} />
-    <!-- fork: journal graph - "On this page", only with the server feature journalGraph -->
+    <!-- fork: journal graph - "On this page", only when the user has a graph -->
     <DetailPanelJournalGraph {asset} />
     <!-- fork: "Tags" layout puts the tag panel right below the description -->
     {#if showTagPanel}

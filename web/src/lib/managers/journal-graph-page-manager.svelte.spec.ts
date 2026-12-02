@@ -48,7 +48,7 @@ describe(JournalGraphPageManager.name, () => {
     expect(sut.hasEntities).toBe(true);
   });
 
-  it('asks nothing and shows nothing without the server feature', async () => {
+  it('asks nothing and shows nothing when the user has no graph', async () => {
     vi.mocked(getJournalGraphAsset).mockResolvedValue(graph('Ann Example'));
     await sut.load('asset-1', true);
     await sut.load('asset-1', false);

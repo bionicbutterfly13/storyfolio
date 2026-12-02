@@ -1,17 +1,17 @@
 <script lang="ts">
   // fork: journal graph - "On this page": the people, places, events, groups and things the page names (chips to
-  // their entity views) and the relations it is evidence for, in plain words. Only with the server feature
-  // journalGraph and a signed-in user; nothing shows for a page that names nothing.
+  // their entity views) and the relations it is evidence for, in plain words. Only when the signed-in user has a
+  // graph (GET journal-graph/status, asked once); nothing shows for a page that names nothing.
   import EntityChip from '$lib/components/journal-graph/EntityChip.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
-  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import { journalGraphManager } from '$lib/managers/journal-graph-manager.svelte';
   import { JournalGraphPageManager } from '$lib/managers/journal-graph-page-manager.svelte';
   import { Route } from '$lib/route';
   import { locale } from '$lib/stores/preferences.store';
   import { relationLabel, relationWhen } from '$lib/utils/journal-graph';
   import type { AssetResponseDto, JournalGraphEntityRefDto } from '@immich/sdk';
   import { Text } from '@immich/ui';
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { t } from 'svelte-i18n';
 
   interface Props {
@@ -21,7 +21,9 @@
   let { asset }: Props = $props();
 
   const graph = new JournalGraphPageManager();
-  const enabled = $derived(!!featureFlagsManager.value.journalGraph && !authManager.isSharedLink);
+  const enabled = $derived(journalGraphManager.available && !authManager.isSharedLink);
+
+  onMount(() => void journalGraphManager.ensure());
 
   $effect(() => {
     const id = asset.id;

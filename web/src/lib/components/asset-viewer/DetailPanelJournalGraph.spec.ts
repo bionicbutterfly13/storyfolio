@@ -6,9 +6,14 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/sve
 import { assetFactory } from '@test-data/factories/asset-factory';
 import DetailPanelJournalGraph from './DetailPanelJournalGraph.svelte';
 
-const featureFlags = vi.hoisted(() => ({ journalGraph: true }));
-vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
-  featureFlagsManager: { init: vi.fn(), loadFeatureFlags: vi.fn(), value: featureFlags } as never,
+const journalGraph = vi.hoisted(() => ({ available: true }));
+vi.mock('$lib/managers/journal-graph-manager.svelte', () => ({
+  journalGraphManager: {
+    get available() {
+      return journalGraph.available;
+    },
+    ensure: () => Promise.resolve(journalGraph.available),
+  },
 }));
 vi.mock('@immich/sdk', async () => {
   const sdk = await vi.importActual<typeof import('@immich/sdk')>('@immich/sdk');
@@ -65,7 +70,7 @@ const renderPanel = (asset = assetFactory.build({ id: 'asset-1' })) => render(De
 describe('DetailPanelJournalGraph', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    featureFlags.journalGraph = true;
+    journalGraph.available = true;
   });
 
   it('groups what the page names under People, Places, Things, each a chip to its entity view', async () => {
@@ -139,8 +144,8 @@ describe('DetailPanelJournalGraph', () => {
     expect(getJournalGraphAsset).toHaveBeenNthCalledWith(2, { id: 'asset-2' });
   });
 
-  it('asks nothing and shows nothing without the server feature', async () => {
-    featureFlags.journalGraph = false;
+  it('asks nothing and shows nothing when the user has no graph', async () => {
+    journalGraph.available = false;
     renderPanel();
     await Promise.resolve();
     expect(getJournalGraphAsset).not.toHaveBeenCalled();

@@ -20,6 +20,7 @@
   import { QueryParameter } from '$lib/constants';
   import { assetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
   import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
+  import { journalGraphManager } from '$lib/managers/journal-graph-manager.svelte'; // fork: journal graph
   import { searchManager } from '$lib/managers/search-manager.svelte';
   import type { Viewport } from '$lib/managers/timeline-manager/types';
   import { Route } from '$lib/route';
@@ -170,6 +171,10 @@
   };
 
   async function onSearchQueryUpdate() {
+    // fork: journal graph - whether the user has a graph decides the groups of an all-text search (asked once)
+    if (terms.allText !== undefined) {
+      await journalGraphManager.ensure();
+    }
     nextPage = 1;
     searchResultAssets = [];
     searchResultAlbums = [];
@@ -190,11 +195,12 @@
 
   // fork: search expand - an all-text search lists whole-word matches, then the words that contain a term, then
   // the pages closest in meaning (labelled groups). Each later group has its own top-bar switch (fork: meaning
-  // search); with both off it is the plain whole-word search. fork: journal graph - with the server's journalGraph
-  // feature the pages connected through the people, places and events the query names come before the related ones
+  // search); with both off it is the plain whole-word search. fork: journal graph - when the user has a graph (GET
+  // journal-graph/status) the pages connected through the people, places and events the query names come before the
+  // related ones
   let expandingSearch: ExpandingSearch | undefined;
   let canLoadMoreRelated = $state(false);
-  let graphSearch = $derived(featureFlagsManager.value.journalGraph);
+  let graphSearch = $derived(journalGraphManager.available);
   let connectedEntities = $state<JournalGraphSearchEntityDto[]>([]);
   let connectedFailed = $state(false);
   let expandedAllText = $derived(

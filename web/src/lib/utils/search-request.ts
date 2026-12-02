@@ -31,7 +31,7 @@ export type SearchContext = {
   expanded?: boolean;
   /** fork: meaning search - the related-by-meaning group of an all-text search (default on) */
   meaning?: boolean;
-  /** fork: journal graph - the connected group of an all-text search (the server feature journalGraph; default off) */
+  /** fork: journal graph - the connected group of an all-text search (the user has a graph; default off) */
   connected?: boolean;
   /** fork: journal graph - receives the entities the query names */
   onEntities?: ConnectedOptions['onEntities'];
