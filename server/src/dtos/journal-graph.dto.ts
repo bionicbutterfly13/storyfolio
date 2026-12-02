@@ -16,7 +16,7 @@ const PartialDateSchema = z.string().nullable().describe('Partial ISO date: YYYY
 
 export const JournalGraphEntityIdParamSchema = z
   .object({
-    id: z.coerce.number().pipe(EntityIdSchema).describe('Entity ID'),
+    id: z.coerce.number().int().min(-MAX_INT).max(MAX_INT).describe('Entity ID'),
   })
   .meta({ id: 'JournalGraphEntityIdParamDto' });
 export class JournalGraphEntityIdParamDto extends createZodDto(JournalGraphEntityIdParamSchema) {}
