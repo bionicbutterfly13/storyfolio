@@ -139,16 +139,18 @@ def pronoun_only_refs(batch):
 def note_maybe_refs(batch):
     """`batch`: the records of one reader's batch, in order. A note saying an entity is "possibly the same as ref
     X" becomes `maybe_refs` on the one of the two that first appears later (at its first appearance), naming the
-    other: the two stay apart and are linked as possibly the same. Refs the batch does not hold are ignored."""
-    first = {}
+    other: the two stay apart and are linked as possibly the same. Refs the batch does not hold, and refs of
+    another type, are ignored."""
+    first, types = {}, {}
     for n, r in enumerate(batch):
         for k, e in enumerate(r['entities']):
             first.setdefault(e['ref'], (n, k))
+            types.setdefault(e['ref'], e['type'])
     pairs = set()
     for r in batch:
         for e in r['entities']:
             for other in MAYBE_NOTE.findall(e.get('note') or ''):
-                if other in first and other != e['ref']:
+                if other in first and other != e['ref'] and types[other] == types[e['ref']]:
                     pairs.add(tuple(sorted((e['ref'], other), key=lambda ref: first[ref])))
     out = copy.deepcopy(batch)
     for earlier, later in sorted(pairs, key=lambda p: (first[p[1]], first[p[0]])):

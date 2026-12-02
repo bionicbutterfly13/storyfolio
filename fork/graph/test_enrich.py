@@ -158,6 +158,11 @@ class NoteMaybeRefs(unittest.TestCase):
                                            self.ent('cy', 'the same age as ann')])])
         self.assertTrue(all('maybe_refs' not in e for e in out[0]['entities']))
 
+    def test_a_ref_of_another_type_is_not_linked(self):
+        place = {'ref': 'town', 'type': 'place', 'name': 'Town'}
+        out = enrich.note_maybe_refs([rec([place, self.ent('ann', 'possibly the same as ref town')])])
+        self.assertNotIn('maybe_refs', out[0]['entities'][1])
+
     def test_a_quoted_ref_with_trailing_punctuation(self):
         out = enrich.note_maybe_refs([rec([self.ent('ann-lee'), self.ent('al', 'Possibly the same as ref "ann-lee").')])])
         self.assertEqual(out[0]['entities'][1]['maybe_refs'], ['ann-lee'])
