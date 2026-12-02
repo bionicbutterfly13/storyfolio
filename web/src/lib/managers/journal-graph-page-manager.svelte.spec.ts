@@ -45,7 +45,7 @@ describe(JournalGraphPageManager.name, () => {
     await sut.load('asset-1', true);
     expect(getJournalGraphAsset).toHaveBeenCalledExactlyOnceWith({ id: 'asset-1' });
     expect(sut.groups.map(({ type }) => type)).toEqual(['person']);
-    expect(sut.hasEntities).toBe(true);
+    expect(sut.hasContent).toBe(true);
   });
 
   it('asks nothing and shows nothing when the user has no graph', async () => {
@@ -53,7 +53,7 @@ describe(JournalGraphPageManager.name, () => {
     await sut.load('asset-1', true);
     await sut.load('asset-1', false);
     expect(getJournalGraphAsset).toHaveBeenCalledOnce();
-    expect(sut.hasEntities).toBe(false);
+    expect(sut.hasContent).toBe(false);
     expect(sut.groups).toEqual([]);
   });
 
@@ -73,14 +73,22 @@ describe(JournalGraphPageManager.name, () => {
   it('shows nothing for a page that names nothing', async () => {
     vi.mocked(getJournalGraphAsset).mockResolvedValue({ entities: [], relations: [] });
     await sut.load('asset-1', true);
-    expect(sut.hasEntities).toBe(false);
+    expect(sut.hasContent).toBe(false);
+  });
+
+  it('shows a page that names no entity but is evidence for a relation', async () => {
+    const { relations } = graph('Ann Example', 1);
+    vi.mocked(getJournalGraphAsset).mockResolvedValue({ entities: [], relations });
+    await sut.load('asset-1', true);
+    expect(sut.hasContent).toBe(true);
+    expect(sut.groups).toEqual([]);
   });
 
   it('shows nothing when the request fails, and only logs it', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.mocked(getJournalGraphAsset).mockRejectedValue(new Error('graph down'));
     await sut.load('asset-1', true);
-    expect(sut.hasEntities).toBe(false);
+    expect(sut.hasContent).toBe(false);
     expect(log).toHaveBeenCalledOnce();
     log.mockRestore();
   });

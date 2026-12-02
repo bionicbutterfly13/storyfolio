@@ -136,6 +136,17 @@ describe('DetailPanelJournalGraph', () => {
     expect(line).not.toHaveTextContent('entity 9');
   });
 
+  it('shows a page that is evidence for relations even when it names no entity itself', async () => {
+    vi.mocked(getJournalGraphAsset).mockResolvedValue({
+      entities: [],
+      relations: [{ id: 1, type: 'knows', src: ann, dst: bob, start: null, end: null, whenText: null, unsure: false }],
+    });
+    renderPanel();
+    const panel = await screen.findByTestId('journal-graph-panel');
+    expect(within(panel).queryAllByTestId('journal-graph-group')).toHaveLength(0);
+    expect(within(panel).getByTestId('journal-graph-relation')).toHaveTextContent('Ann Example — knows → Bob Sample');
+  });
+
   it('lists 12 relations, then "Show all"', async () => {
     vi.mocked(getJournalGraphAsset).mockResolvedValue(pageGraph(15));
     renderPanel();

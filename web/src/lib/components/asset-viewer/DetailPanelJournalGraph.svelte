@@ -1,7 +1,7 @@
 <script lang="ts">
   // fork: journal graph - "On this page": the people, places, events, groups and things the page names (chips to
   // their entity views) and the relations it is evidence for, in plain words. Only when the signed-in user has a
-  // graph (GET journal-graph/status, asked once); nothing shows for a page that names nothing.
+  // graph (GET journal-graph/status, asked once); nothing shows for a page that names nothing and holds no relation.
   import EntityChip from '$lib/components/journal-graph/EntityChip.svelte';
   import { authManager } from '$lib/managers/auth-manager.svelte';
   import { journalGraphManager } from '$lib/managers/journal-graph-manager.svelte';
@@ -38,7 +38,7 @@
   >
 {/snippet}
 
-{#if graph.hasEntities}
+{#if graph.hasContent}
   <section class="px-4 pt-4 text-sm" data-testid="journal-graph-panel">
     <div class="flex h-10 w-full items-center">
       <Text size="small" color="muted">{$t('journal_graph_on_this_page')}</Text>

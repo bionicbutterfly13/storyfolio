@@ -11,8 +11,9 @@ export class JournalGraphPageManager {
   /** all relations instead of the first RELATIONS_SHOWN */
   showAllRelations = $state(false);
 
-  get hasEntities() {
-    return (this.#graph?.entities.length ?? 0) > 0;
+  /** The page names an entity or is evidence for a relation: the section shows. */
+  get hasContent() {
+    return (this.#graph?.entities.length ?? 0) > 0 || (this.#graph?.relations.length ?? 0) > 0;
   }
 
   /** The page's entities under People, Places, Events, Groups, Things. */
