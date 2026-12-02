@@ -7658,6 +7658,245 @@
         "x-immich-state": "Deprecated"
       }
     },
+    "/journal-graph/assets/{id}": {
+      "get": {
+        "description": "The entities (people, places, events, groups, things) a page names, with the name as written there, and the relations it is evidence for. Page counts are over the caller's own pages only.",
+        "operationId": "getJournalGraphAsset",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalGraphAssetResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Journal graph of a page",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.5",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.5",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/journal-graph/entities/{id}": {
+      "get": {
+        "description": "An entity with its page count, first and last page date, and the entities linked to it by a relation (at most 200, most pages first). Only the caller's own pages count; an entity none of them names is not found.",
+        "operationId": "getJournalGraphEntity",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Entity ID",
+            "schema": {
+              "minimum": -2147483647,
+              "maximum": 2147483647,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalGraphEntityResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Journal graph entity",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.5",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.5",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/journal-graph/entities/{id}/pages": {
+      "post": {
+        "description": "The pages that name the entity or are evidence for one of its relations, by page date. With withEntityId, only the pages that name both or are evidence for a relation between them.",
+        "operationId": "getJournalGraphEntityPages",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Entity ID",
+            "schema": {
+              "minimum": -2147483647,
+              "maximum": 2147483647,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JournalGraphEntityPagesDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalGraphPagesResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Pages of a journal graph entity",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.5",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.5",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
+    "/journal-graph/search": {
+      "post": {
+        "description": "The entities a query names (its name or an alias, or whole words of one; at most 25, most pages first) and the pages that name them or are evidence for their relations, by page date, oldest first.",
+        "operationId": "searchJournalGraph",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JournalGraphSearchDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalGraphSearchResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Search the journal graph",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.5",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.5",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/libraries": {
       "get": {
         "description": "Retrieve a list of external libraries.",
@@ -25523,6 +25762,473 @@
         ],
         "type": "string"
       },
+      "JournalGraphAssetResponseDto": {
+        "properties": {
+          "entities": {
+            "description": "Entities named on the page: person, place, event, group, thing, then by name",
+            "items": {
+              "$ref": "#/components/schemas/JournalGraphPageEntityDto"
+            },
+            "type": "array"
+          },
+          "relations": {
+            "description": "Relations the page is evidence for",
+            "items": {
+              "$ref": "#/components/schemas/JournalGraphPageRelationDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "entities",
+          "relations"
+        ],
+        "type": "object"
+      },
+      "JournalGraphAssetsDto": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AssetResponseDto"
+            },
+            "type": "array"
+          },
+          "nextPage": {
+            "description": "Next page number, or null on the last page",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextPage"
+        ],
+        "type": "object"
+      },
+      "JournalGraphConnectionDto": {
+        "properties": {
+          "entity": {
+            "$ref": "#/components/schemas/JournalGraphConnectionEntityDto"
+          },
+          "firstDate": {
+            "description": "Local date (YYYY-MM-DD) of a page",
+            "nullable": true,
+            "type": "string"
+          },
+          "lastDate": {
+            "description": "Local date (YYYY-MM-DD) of a page",
+            "nullable": true,
+            "type": "string"
+          },
+          "pageCount": {
+            "description": "Pages that are evidence for a relation between the two or name both",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "types": {
+            "description": "Distinct relation types between the two",
+            "items": {
+              "$ref": "#/components/schemas/JournalGraphConnectionTypeDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "entity",
+          "firstDate",
+          "lastDate",
+          "pageCount",
+          "types"
+        ],
+        "type": "object"
+      },
+      "JournalGraphConnectionEntityDto": {
+        "properties": {
+          "id": {
+            "maximum": 2147483647,
+            "minimum": -2147483647,
+            "type": "integer"
+          },
+          "kind": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "description": "Entity type: person, place, event, group or thing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
+      "JournalGraphConnectionTypeDto": {
+        "properties": {
+          "outgoing": {
+            "description": "Whether this entity is the source of the relation",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "Relation type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "outgoing",
+          "type"
+        ],
+        "type": "object"
+      },
+      "JournalGraphEntityPagesDto": {
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/AssetOrder",
+            "description": "Page date order (default asc, oldest first)"
+          },
+          "page": {
+            "description": "Page number, from 1",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "size": {
+            "default": 100,
+            "description": "Number of pages to return (at most 250)",
+            "maximum": 250,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "withEntityId": {
+            "description": "Only pages that name both entities or are evidence for a relation between them",
+            "maximum": 2147483647,
+            "minimum": -2147483647,
+            "type": "integer"
+          },
+          "withExif": {
+            "description": "Include EXIF data (the page text) in response",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "JournalGraphEntityRefDto": {
+        "properties": {
+          "id": {
+            "maximum": 2147483647,
+            "minimum": -2147483647,
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "description": "Entity type: person, place, event, group or thing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "type"
+        ],
+        "type": "object"
+      },
+      "JournalGraphEntityResponseDto": {
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "connections": {
+            "description": "Entities linked by a relation, most pages first, then by name (at most 200)",
+            "items": {
+              "$ref": "#/components/schemas/JournalGraphConnectionDto"
+            },
+            "type": "array"
+          },
+          "firstDate": {
+            "description": "Local date (YYYY-MM-DD) of a page",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "maximum": 2147483647,
+            "minimum": -2147483647,
+            "type": "integer"
+          },
+          "kind": {
+            "nullable": true,
+            "type": "string"
+          },
+          "lastDate": {
+            "description": "Local date (YYYY-MM-DD) of a page",
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "nullable": true,
+            "type": "string"
+          },
+          "pageCount": {
+            "description": "Pages that name the entity or are evidence for one of its relations",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "Entity type: person, place, event, group or thing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "aliases",
+          "connections",
+          "firstDate",
+          "id",
+          "kind",
+          "lastDate",
+          "name",
+          "note",
+          "pageCount",
+          "type"
+        ],
+        "type": "object"
+      },
+      "JournalGraphPageEntityDto": {
+        "properties": {
+          "id": {
+            "maximum": 2147483647,
+            "minimum": -2147483647,
+            "type": "integer"
+          },
+          "kind": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nameOnPage": {
+            "description": "The name as written on this page",
+            "type": "string"
+          },
+          "note": {
+            "nullable": true,
+            "type": "string"
+          },
+          "pageCount": {
+            "description": "Pages that name the entity or are evidence for one of its relations",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "Entity type: person, place, event, group or thing",
+            "type": "string"
+          },
+          "unsure": {
+            "description": "Whether it is unsure that this page names the entity",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "nameOnPage",
+          "note",
+          "pageCount",
+          "type",
+          "unsure"
+        ],
+        "type": "object"
+      },
+      "JournalGraphPageRelationDto": {
+        "properties": {
+          "dst": {
+            "$ref": "#/components/schemas/JournalGraphEntityRefDto"
+          },
+          "end": {
+            "description": "Partial ISO date: YYYY, YYYY-MM or YYYY-MM-DD",
+            "nullable": true,
+            "type": "string"
+          },
+          "id": {
+            "maximum": 2147483647,
+            "minimum": -2147483647,
+            "type": "integer"
+          },
+          "src": {
+            "$ref": "#/components/schemas/JournalGraphEntityRefDto"
+          },
+          "start": {
+            "description": "Partial ISO date: YYYY, YYYY-MM or YYYY-MM-DD",
+            "nullable": true,
+            "type": "string"
+          },
+          "type": {
+            "description": "Relation type",
+            "type": "string"
+          },
+          "unsure": {
+            "description": "Whether it is unsure that this page is evidence for the relation",
+            "type": "boolean"
+          },
+          "whenText": {
+            "description": "When, as this page gives it",
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "dst",
+          "end",
+          "id",
+          "src",
+          "start",
+          "type",
+          "unsure",
+          "whenText"
+        ],
+        "type": "object"
+      },
+      "JournalGraphPagesResponseDto": {
+        "properties": {
+          "assets": {
+            "$ref": "#/components/schemas/JournalGraphAssetsDto"
+          },
+          "total": {
+            "description": "Number of pages in all",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assets",
+          "total"
+        ],
+        "type": "object"
+      },
+      "JournalGraphSearchDto": {
+        "properties": {
+          "albumId": {
+            "description": "Only pages in this album (timeline and archived, as the album shows)",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
+            "type": "string"
+          },
+          "excludeWholeWordMatches": {
+            "description": "Leave out the pages the all-text search finds for the same query with whole words (page text only with albumId, as the album search)",
+            "type": "boolean"
+          },
+          "page": {
+            "description": "Page number, from 1",
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "query": {
+            "description": "Name to look for: equal to an entity name or alias, or whole words of one (ann matches Ann Lee, not Joanne), case- and accent-insensitive",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "size": {
+            "default": 100,
+            "description": "Number of pages to return (at most 250)",
+            "maximum": 250,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "withExif": {
+            "description": "Include EXIF data (the page text) in response",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "JournalGraphSearchEntityDto": {
+        "properties": {
+          "id": {
+            "maximum": 2147483647,
+            "minimum": -2147483647,
+            "type": "integer"
+          },
+          "kind": {
+            "nullable": true,
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "nullable": true,
+            "type": "string"
+          },
+          "pageCount": {
+            "description": "Pages that name the entity or are evidence for one of its relations",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "description": "Entity type: person, place, event, group or thing",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "note",
+          "pageCount",
+          "type"
+        ],
+        "type": "object"
+      },
+      "JournalGraphSearchResponseDto": {
+        "properties": {
+          "assets": {
+            "$ref": "#/components/schemas/JournalGraphAssetsDto"
+          },
+          "entities": {
+            "description": "Entities the query names, most pages first (at most 25)",
+            "items": {
+              "$ref": "#/components/schemas/JournalGraphSearchEntityDto"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "Number of pages in all",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "assets",
+          "entities",
+          "total"
+        ],
+        "type": "object"
+      },
       "LibraryResponseDto": {
         "properties": {
           "assetCount": {
@@ -30545,6 +31251,10 @@
             "description": "Whether face import is enabled",
             "type": "boolean"
           },
+          "journalGraph": {
+            "description": "Whether the journal graph holds any entity",
+            "type": "boolean"
+          },
           "map": {
             "description": "Whether map feature is enabled",
             "type": "boolean"
@@ -30600,6 +31310,7 @@
           "email",
           "facialRecognition",
           "importFaces",
+          "journalGraph",
           "map",
           "oauth",
           "oauthAutoLaunch",

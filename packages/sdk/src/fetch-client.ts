@@ -1896,6 +1896,141 @@ export type QueueCommandDto = {
     /** Force the command execution (if applicable) */
     force?: boolean;
 };
+export type JournalGraphPageEntityDto = {
+    id: number;
+    kind: string | null;
+    name: string;
+    /** The name as written on this page */
+    nameOnPage: string;
+    note: string | null;
+    /** Pages that name the entity or are evidence for one of its relations */
+    pageCount: number;
+    /** Entity type: person, place, event, group or thing */
+    "type": string;
+    /** Whether it is unsure that this page names the entity */
+    unsure: boolean;
+};
+export type JournalGraphEntityRefDto = {
+    id: number;
+    name: string;
+    /** Entity type: person, place, event, group or thing */
+    "type": string;
+};
+export type JournalGraphPageRelationDto = {
+    dst: JournalGraphEntityRefDto;
+    /** Partial ISO date: YYYY, YYYY-MM or YYYY-MM-DD */
+    end: string | null;
+    id: number;
+    src: JournalGraphEntityRefDto;
+    /** Partial ISO date: YYYY, YYYY-MM or YYYY-MM-DD */
+    start: string | null;
+    /** Relation type */
+    "type": string;
+    /** Whether it is unsure that this page is evidence for the relation */
+    unsure: boolean;
+    /** When, as this page gives it */
+    whenText: string | null;
+};
+export type JournalGraphAssetResponseDto = {
+    /** Entities named on the page: person, place, event, group, thing, then by name */
+    entities: JournalGraphPageEntityDto[];
+    /** Relations the page is evidence for */
+    relations: JournalGraphPageRelationDto[];
+};
+export type JournalGraphConnectionEntityDto = {
+    id: number;
+    kind: string | null;
+    name: string;
+    /** Entity type: person, place, event, group or thing */
+    "type": string;
+};
+export type JournalGraphConnectionTypeDto = {
+    /** Whether this entity is the source of the relation */
+    outgoing: boolean;
+    /** Relation type */
+    "type": string;
+};
+export type JournalGraphConnectionDto = {
+    entity: JournalGraphConnectionEntityDto;
+    /** Local date (YYYY-MM-DD) of a page */
+    firstDate: string | null;
+    /** Local date (YYYY-MM-DD) of a page */
+    lastDate: string | null;
+    /** Pages that are evidence for a relation between the two or name both */
+    pageCount: number;
+    /** Distinct relation types between the two */
+    types: JournalGraphConnectionTypeDto[];
+};
+export type JournalGraphEntityResponseDto = {
+    aliases: string[];
+    /** Entities linked by a relation, most pages first, then by name (at most 200) */
+    connections: JournalGraphConnectionDto[];
+    /** Local date (YYYY-MM-DD) of a page */
+    firstDate: string | null;
+    id: number;
+    kind: string | null;
+    /** Local date (YYYY-MM-DD) of a page */
+    lastDate: string | null;
+    name: string;
+    note: string | null;
+    /** Pages that name the entity or are evidence for one of its relations */
+    pageCount: number;
+    /** Entity type: person, place, event, group or thing */
+    "type": string;
+};
+export type JournalGraphEntityPagesDto = {
+    /** Page date order (default asc, oldest first) */
+    order?: AssetOrder;
+    /** Page number, from 1 */
+    page?: number;
+    /** Number of pages to return (at most 250) */
+    size?: number;
+    /** Only pages that name both entities or are evidence for a relation between them */
+    withEntityId?: number;
+    /** Include EXIF data (the page text) in response */
+    withExif?: boolean;
+};
+export type JournalGraphAssetsDto = {
+    items: AssetResponseDto[];
+    /** Next page number, or null on the last page */
+    nextPage: string | null;
+};
+export type JournalGraphPagesResponseDto = {
+    assets: JournalGraphAssetsDto;
+    /** Number of pages in all */
+    total: number;
+};
+export type JournalGraphSearchDto = {
+    /** Only pages in this album (timeline and archived, as the album shows) */
+    albumId?: string;
+    /** Leave out the pages the all-text search finds for the same query with whole words (page text only with albumId, as the album search) */
+    excludeWholeWordMatches?: boolean;
+    /** Page number, from 1 */
+    page?: number;
+    /** Name to look for: equal to an entity name or alias, or whole words of one (ann matches Ann Lee, not Joanne), case- and accent-insensitive */
+    query: string;
+    /** Number of pages to return (at most 250) */
+    size?: number;
+    /** Include EXIF data (the page text) in response */
+    withExif?: boolean;
+};
+export type JournalGraphSearchEntityDto = {
+    id: number;
+    kind: string | null;
+    name: string;
+    note: string | null;
+    /** Pages that name the entity or are evidence for one of its relations */
+    pageCount: number;
+    /** Entity type: person, place, event, group or thing */
+    "type": string;
+};
+export type JournalGraphSearchResponseDto = {
+    assets: JournalGraphAssetsDto;
+    /** Entities the query names, most pages first (at most 25) */
+    entities: JournalGraphSearchEntityDto[];
+    /** Number of pages in all */
+    total: number;
+};
 export type LibraryResponseDto = {
     /** Number of assets */
     assetCount: number;
@@ -3137,6 +3272,8 @@ export type ServerFeaturesDto = {
     facialRecognition: boolean;
     /** Whether face import is enabled */
     importFaces: boolean;
+    /** Whether the journal graph holds any entity */
+    journalGraph: boolean;
     /** Whether map feature is enabled */
     map: boolean;
     /** Whether OAuth is enabled */
@@ -5979,6 +6116,63 @@ export function runQueueCommandLegacy({ name, queueCommandDto }: {
         ...opts,
         method: "PUT",
         body: queueCommandDto
+    })));
+}
+/**
+ * Journal graph of a page
+ */
+export function getJournalGraphAsset({ id }: {
+    id: string;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: JournalGraphAssetResponseDto;
+    }>(`/journal-graph/assets/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
+ * Journal graph entity
+ */
+export function getJournalGraphEntity({ id }: {
+    id: number;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: JournalGraphEntityResponseDto;
+    }>(`/journal-graph/entities/${encodeURIComponent(id)}`, {
+        ...opts
+    }));
+}
+/**
+ * Pages of a journal graph entity
+ */
+export function getJournalGraphEntityPages({ id, journalGraphEntityPagesDto }: {
+    id: number;
+    journalGraphEntityPagesDto: JournalGraphEntityPagesDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: JournalGraphPagesResponseDto;
+    }>(`/journal-graph/entities/${encodeURIComponent(id)}/pages`, oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: journalGraphEntityPagesDto
+    })));
+}
+/**
+ * Search the journal graph
+ */
+export function searchJournalGraph({ journalGraphSearchDto }: {
+    journalGraphSearchDto: JournalGraphSearchDto;
+}, opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: JournalGraphSearchResponseDto;
+    }>("/journal-graph/search", oazapfts.json({
+        ...opts,
+        method: "POST",
+        body: journalGraphSearchDto
     })));
 }
 /**
