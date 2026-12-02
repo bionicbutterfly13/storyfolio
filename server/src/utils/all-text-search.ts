@@ -1,5 +1,5 @@
 // fork: all text
-import { type Expression, type SqlBool, expressionBuilder, sql } from 'kysely';
+import { type Expression, type Kysely, type SqlBool, expressionBuilder, sql } from 'kysely';
 import { DB } from 'src/schema/index.js';
 import { stripControlCharacters } from 'src/utils/page-text-markers.js'; // fork: search text
 import { vaultPersonFilter } from 'src/utils/vault-access.js';
@@ -373,4 +373,34 @@ export const allTextTermPredicate = (
         .where(matches('all_text_album.albumName')),
     ),
   ]);
+};
+
+/**
+ * The terms of a parsed query unaccented (f_unaccent), in their groups. Matching unaccents the terms first so LIKE and
+ * regex escaping apply to the text actually compared (f_unaccent can turn a plain character into a wildcard, e.g. '…'
+ * into '...').
+ */
+export const unaccentAllTextQuery = async (db: Kysely<DB>, query: AllTextQuery): Promise<AllTextQuery> => {
+  const flat = query.flat();
+  if (flat.length === 0) {
+    return [];
+  }
+  const { rows } = await sql<{ terms: string[] }>`
+    select array(select f_unaccent(t) from unnest(${flat}::text[]) with ordinality as u(t, n) order by n) as terms
+  `.execute(db);
+  const unaccented = rows[0].terms;
+  let index = 0;
+  return query.map((group) => group.map(() => unaccented[index++]));
+};
+
+/**
+ * An asset matches an all-text query (terms already unaccented, see unaccentAllTextQuery) when every group matches,
+ * and a group matches when any of its terms does (allTextTermPredicate).
+ */
+export const allTextQueryPredicate = (
+  groups: AllTextQuery,
+  options: Parameters<typeof allTextTermPredicate>[1],
+): Expression<SqlBool> => {
+  const eb = expressionBuilder<DB, 'asset'>();
+  return eb.and(groups.map((group) => eb.or(group.map((term) => allTextTermPredicate(term, options)))));
 };

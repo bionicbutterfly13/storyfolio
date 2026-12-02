@@ -13,8 +13,8 @@ import { getMyPartnerIds } from 'src/utils/asset.util.js';
 import { ENTRY_DATE_MIN_CONFIDENCE, parseDateQuery } from 'src/utils/entry-dates.js'; // fork: entry dates
 import { journalFilterFor } from 'src/utils/journal-filter.js'; // fork: journal filter
 
-// Unset only in tests; the server sets it at bootstrap.
-const getMediaLocation = () => {
+// Unset only in tests; the server sets it at bootstrap. fork: journal graph - exported for its search.
+export const getMediaLocation = () => {
   try {
     return StorageCore.getMediaLocation();
   } catch {

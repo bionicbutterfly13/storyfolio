@@ -6,7 +6,12 @@ import { JournalGraphEntityTable } from 'src/schema/tables/journal-graph-entity.
 @Table('journal_graph_mention')
 export class JournalGraphMentionTable {
   // the primary key (entityId, assetId) already serves lookups by entity
-  @ForeignKeyColumn(() => JournalGraphEntityTable, { type: 'integer', onDelete: 'CASCADE', primary: true, index: false })
+  @ForeignKeyColumn(() => JournalGraphEntityTable, {
+    type: 'integer',
+    onDelete: 'CASCADE',
+    primary: true,
+    index: false,
+  })
   entityId!: number;
 
   @ForeignKeyColumn(() => AssetTable, { onDelete: 'CASCADE', primary: true })
