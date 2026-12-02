@@ -111,6 +111,7 @@ describe(JournalGraphRepository.name, () => {
   let sut: JournalGraphRepository;
   let owner: string;
   let other: string;
+  let third: string;
   let albumId: string;
   let otherAlbumId: string;
   // p1..p3 timeline, p4 trashed, p5 archived, p6 locked: the owner's pages; q1 is another user's page
@@ -128,6 +129,9 @@ describe(JournalGraphRepository.name, () => {
     const { ctx } = setup();
     ({
       user: { id: owner },
+    } = await ctx.newUser());
+    ({
+      user: { id: third },
     } = await ctx.newUser());
     ({
       user: { id: other },
@@ -165,6 +169,8 @@ describe(JournalGraphRepository.name, () => {
     await newPage('q1', '2001-01-15', { ownerId: other });
     await newPage('p7', '2001-07-01', { withoutExif: true });
     await newPage('q2', '2001-08-01', { ownerId: other, visibility: AssetVisibility.Locked });
+    // a timeline partner's archived page: partners share only their timeline
+    await newPage('r1', '2001-09-01', { ownerId: third, visibility: AssetVisibility.Archive });
     ({
       album: { id: albumId },
     } = await ctx.newAlbum({ ownerId: owner, albumName: 'Example album' }, [page.p2, page.p5]));
@@ -181,12 +187,16 @@ describe(JournalGraphRepository.name, () => {
         { id: 3, type: 'place', name: 'entity 3' },
         { id: 4, type: 'event', name: 'entity 4' },
         { id: 5, type: 'person', name: 'entity 5' },
-        { id: 6, type: 'group', name: 'entity 6' },
+        // row text is never shown: an entity seen only through evidence is called by its id
+        { id: 6, type: 'group', name: 'Row Text Not Shown' },
         { id: 7, type: 'thing', name: 'entity 7' },
         { id: 8, type: 'person', name: 'entity 8' },
         { id: 9, type: 'thing', name: 'entity 9' },
         { id: 10, type: 'person', name: 'entity 10' },
+        // the one fixed name the server keeps from a row: the journal's author, reached only through relations
         { id: 11, type: 'person', name: 'the author' },
+        { id: 12, type: 'person', name: 'entity 12' },
+        { id: 13, type: 'person', name: 'entity 13' },
       ])
       .execute();
     await defaultDatabase
@@ -207,7 +217,9 @@ describe(JournalGraphRepository.name, () => {
         // a one-letter name is never matched
         mention(10, 'J', page.p5),
         // only a pronoun is written for it, so the pronoun is its name
-        mention(11, 'he', page.p7),
+        mention(13, 'he', page.p7),
+        mention(1, 'Annette', page.r1),
+        mention(12, 'Archived Secret', page.r1),
         mention(1, 'Ann', page.p4),
         // the kind is read per page: this one is on a trashed page
         mention(5, 'Bob', page.p4, false, 'fictional'),
@@ -229,6 +241,8 @@ describe(JournalGraphRepository.name, () => {
         { id: 3, srcId: 1, dstId: 5, type: 'knows' },
         { id: 4, srcId: 1, dstId: 3, type: 'visited' },
         { id: 5, srcId: 3, dstId: 6, type: 'home_of' },
+        { id: 6, srcId: 11, dstId: 3, type: 'wrote_about' },
+        { id: 7, srcId: 1, dstId: 12, type: 'met' },
       ])
       .execute();
     await defaultDatabase
@@ -241,6 +255,8 @@ describe(JournalGraphRepository.name, () => {
         { relationId: 3, assetId: page.p4 },
         { relationId: 4, assetId: page.p2 },
         { relationId: 5, assetId: page.p3 },
+        { relationId: 6, assetId: page.p3 },
+        { relationId: 7, assetId: page.r1 },
       ])
       .execute();
   });
@@ -340,11 +356,23 @@ describe(JournalGraphRepository.name, () => {
       expect(relations.map(({ id }) => id)).toEqual([3]);
     });
 
-    it('counts locked pages only with locked access', async () => {
-      const { entities } = await sut.getAssetGraph(page.p6, scope());
-      expect(nameAndCount(entities)).toEqual([['Ann', 4]]);
+    it('shows a locked page only to its owner with locked access', async () => {
+      await expect(sut.getAssetGraph(page.p6, scope())).resolves.toEqual({ entities: [], relations: [] });
       const locked = await sut.getAssetGraph(page.p6, scope({ withLocked: true }));
       expect(nameAndCount(locked.entities)).toEqual([['Ann', 5]]);
+      // another user's locked page, even with locked access of one's own
+      await expect(sut.getAssetGraph(page.q2, scope({ userIds: [owner, other], withLocked: true }))).resolves.toEqual({
+        entities: [],
+        relations: [],
+      });
+    });
+
+    it('never shows a trashed page, whatever access let the caller ask', async () => {
+      await expect(sut.getAssetGraph(page.p4, scope())).resolves.toEqual({ entities: [], relations: [] });
+      await expect(sut.getAssetGraph(page.p4, scope({ withLocked: true }))).resolves.toEqual({
+        entities: [],
+        relations: [],
+      });
     });
   });
 
@@ -383,7 +411,7 @@ describe(JournalGraphRepository.name, () => {
       await expect(sut.getEntity(2, scope())).resolves.toEqual(
         expect.objectContaining({ name: 'Joanne', aliases: [], note: null }),
       );
-      await expect(sut.getEntity(11, scope())).resolves.toEqual(expect.objectContaining({ name: 'he', aliases: [] }));
+      await expect(sut.getEntity(13, scope())).resolves.toEqual(expect.objectContaining({ name: 'he', aliases: [] }));
       await expect(sut.getEntity(3, scope())).resolves.toEqual(
         expect.objectContaining({ name: 'Sample Town', aliases: ['the town'] }),
       );
@@ -403,9 +431,23 @@ describe(JournalGraphRepository.name, () => {
       for (const { name } of shown) {
         expect(name).not.toMatch(/^entity \d+$/);
       }
-      // an entity seen only through relation evidence keeps its row name
+      // an entity seen only through relation evidence is called by its id, never by its row text; the author is
+      // the one fixed name
       const connections = await sut.getConnections(3, scope());
-      expect(connections.map(({ id, name }) => [id, name])).toEqual(expect.arrayContaining([[6, 'entity 6']]));
+      expect(connections.map(({ id, name }) => [id, name])).toEqual(
+        expect.arrayContaining([
+          [6, 'entity 6'],
+          [11, 'the author'],
+        ]),
+      );
+      const { relations } = await sut.getAssetGraph(page.p3, scope());
+      expect(relations.map(({ srcName, dstName }) => [srcName, dstName])).toEqual(
+        expect.arrayContaining([
+          ['Sample Town', 'entity 6'],
+          ['the author', 'Sample Town'],
+        ]),
+      );
+      await expect(sut.getEntity(6, scope())).resolves.toEqual(expect.objectContaining({ name: 'entity 6' }));
     });
 
     it('takes the kind from the visible pages only', async () => {
@@ -429,6 +471,25 @@ describe(JournalGraphRepository.name, () => {
         expect.objectContaining({ pageCount: 1, firstDate: '2001-01-15' }),
       );
       await expect(sut.getEntity(1, partners)).resolves.toEqual(expect.objectContaining({ pageCount: 6 }));
+    });
+
+    it("never shows a partner's archived page: partners share their timeline only", async () => {
+      const partners = scope({ userIds: [owner, third] });
+      await expect(sut.getEntity(12, partners)).resolves.toBeUndefined();
+      await expect(sut.getEntity(1, partners)).resolves.toEqual(
+        expect.objectContaining({ aliases: ['Annie'], pageCount: 4 }),
+      );
+      const connections = await sut.getConnections(1, partners);
+      expect(connections.map(({ id }) => id)).not.toContain(12);
+      await expect(names('annette', { userIds: [owner, third] })).resolves.toEqual([]);
+      await expect(names('archived secret', { userIds: [owner, third] })).resolves.toEqual([]);
+      const pages = await sut.getEntityPages(1, partners, { page: 1, size: 100, withExif: true });
+      expect(ids(pages.items)).not.toContain(page.r1);
+      expect(pages.total).toBe(4);
+      // the owner of the archived page sees it
+      await expect(sut.getEntity(12, scope({ userId: third }))).resolves.toEqual(
+        expect.objectContaining({ name: 'Archived Secret' }),
+      );
     });
 
     it('counts every page of the album, whoever owns it', async () => {
@@ -697,5 +758,82 @@ describe('journal graph in the hidden gallery (vault)', () => {
       ['Open Name', 'Hidden One'],
     ]);
     expect(unlocked.bySecretName.map(({ id }) => id)).toEqual([101]);
+  });
+});
+
+describe('journal graph entity with many connections', () => {
+  it('caps the connections at 200 in the database, most pages first, then by name', async () => {
+    const sut = new JournalGraphRepository(defaultDatabase);
+    const { ctx } = setup();
+    const { user } = await ctx.newUser();
+    const pages: string[] = [];
+    for (let index = 0; index < 10; index++) {
+      const { asset } = await ctx.newAsset({ ownerId: user.id });
+      pages.push(asset.id);
+    }
+    const author = 2000;
+    const count = 300;
+    await defaultDatabase
+      .insertInto('journal_graph_entity')
+      .values([
+        { id: author, type: 'person', name: 'the author' },
+        ...Array.from({ length: count }, (_, index) => ({ id: author + 1 + index, type: 'person', name: 'x' })),
+      ])
+      .execute();
+    await defaultDatabase
+      .insertInto('journal_graph_relation')
+      .values(
+        Array.from({ length: count }, (_, index) => ({
+          id: author + index,
+          srcId: author,
+          dstId: author + 1 + index,
+          type: 'knows',
+        })),
+      )
+      .execute();
+    // entity k is evidenced on 1, 2 or 3 pages (k % 3 + 1): 100 of each
+    await defaultDatabase
+      .insertInto('journal_graph_evidence')
+      .values(
+        Array.from({ length: count }, (_, index) =>
+          Array.from({ length: (index % 3) + 1 }, (_, step) => ({
+            relationId: author + index,
+            assetId: pages[(index + step) % pages.length],
+          })),
+        ).flat(),
+      )
+      .execute();
+    // every connection named on a page, so names, not ids, order each page count
+    await defaultDatabase
+      .insertInto('journal_graph_mention')
+      .values(
+        Array.from({ length: count }, (_, index) => ({
+          entityId: author + 1 + index,
+          assetId: pages[index % pages.length],
+          name: `Name ${String(count - index).padStart(3, '0')}`,
+        })),
+      )
+      .execute();
+
+    const scope = { userId: user.id, withLocked: false };
+    const started = Date.now();
+    const connections = await sut.getConnections(author, scope);
+    const elapsed = Date.now() - started;
+
+    expect(connections).toHaveLength(200);
+    expect(connections.slice(0, 100).every(({ pageCount }) => pageCount === 3)).toBe(true);
+    expect(connections.slice(100).every(({ pageCount }) => pageCount === 2)).toBe(true);
+    for (const part of [connections.slice(0, 100), connections.slice(100)]) {
+      const shown = part.map(({ name }) => name);
+      expect(shown).toEqual(shown.toSorted());
+    }
+    expect(elapsed).toBeLessThan(5000);
+    // the author is reached only through relations: its fixed name, and labels for any number of entities
+    await expect(sut.getEntity(author, scope)).resolves.toEqual(expect.objectContaining({ name: 'the author' }));
+    const labels = await sut.entityLabels(
+      Array.from({ length: 70_000 }, (_, index) => author + 1 + index),
+      scope,
+    );
+    expect(labels.size).toBe(count);
   });
 });

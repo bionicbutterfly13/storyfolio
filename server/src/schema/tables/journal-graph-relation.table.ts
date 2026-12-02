@@ -17,6 +17,8 @@ export class JournalGraphRelationTable {
   @Column({ type: 'text' })
   type!: string;
 
+  // In the loader's store start and end are part of a relation's identity: every evidence page of a relation stated
+  // those dates, so showing them with one visible evidence page reveals nothing from another page.
   @Column({ type: 'text', nullable: true })
   start!: string | null;
 

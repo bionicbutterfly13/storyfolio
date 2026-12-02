@@ -105,6 +105,16 @@ export const kindFromMentions = (kinds: Array<{ kind: string | null; count: numb
   return first?.kind ?? null;
 };
 
+/** The one name the server keeps from an entity row: a fixed sentinel, not page text (the journal's author). */
+export const JOURNAL_GRAPH_AUTHOR = 'the author';
+
+/**
+ * What an entity is called when the viewer sees no name written for it (it is reached only through relation
+ * evidence): never the row's text, which is not trusted, but its id; the author keeps its fixed name.
+ */
+export const placeholderName = (id: number, rowName: string) =>
+  rowName === JOURNAL_GRAPH_AUTHOR ? JOURNAL_GRAPH_AUTHOR : `entity ${id}`;
+
 /** A page's date: its local date, as the dated search results show it. */
 const pageDate = (localDateTime: Expression<unknown>) =>
   sql<string | null>`to_char((${localDateTime} at time zone 'UTC')::date, 'YYYY-MM-DD')`;
@@ -118,18 +128,29 @@ export class JournalGraphRepository {
    * vault, visibility; never trashed). Joined to graph rows, never evaluated for the whole library on its own.
    */
   private visibleAssets(scope: JournalGraphScope) {
-    return searchAssetBuilderLegacy(this.db, {
-      userIds: scope.albumId ? undefined : (scope.userIds ?? [scope.userId]),
-      viewingUserId: scope.userId,
-      withDeleted: false,
-      albumIds: scope.albumId ? [scope.albumId] : undefined,
-      visibility: scope.albumId || scope.withLocked ? undefined : 'not-locked',
-    })
-      .where('asset.deletedAt', 'is', null)
-      .where((eb) =>
-        eb.or([eb('asset.visibility', '!=', AssetVisibility.Locked), eb('asset.ownerId', '=', scope.userId)]),
-      )
-      .$if(!!scope.albumId, withDefaultVisibility);
+    return (
+      searchAssetBuilderLegacy(this.db, {
+        userIds: scope.albumId ? undefined : (scope.userIds ?? [scope.userId]),
+        viewingUserId: scope.userId,
+        withDeleted: false,
+        albumIds: scope.albumId ? [scope.albumId] : undefined,
+        visibility: scope.albumId || scope.withLocked ? undefined : 'not-locked',
+      })
+        .where('asset.deletedAt', 'is', null)
+        .where((eb) =>
+          eb.or([eb('asset.visibility', '!=', AssetVisibility.Locked), eb('asset.ownerId', '=', scope.userId)]),
+        )
+        // a partner shares their timeline only: as the partner access check, timeline (and hidden) pages, never archived
+        .$if(!scope.albumId, (qb) =>
+          qb.where((eb) =>
+            eb.or([
+              eb('asset.ownerId', '=', scope.userId),
+              eb('asset.visibility', 'in', [sql.lit(AssetVisibility.Timeline), sql.lit(AssetVisibility.Hidden)]),
+            ]),
+          ),
+        )
+        .$if(!!scope.albumId, withDefaultVisibility)
+    );
   }
 
   private visiblePages(scope: JournalGraphScope) {
@@ -142,14 +163,16 @@ export class JournalGraphRepository {
       .selectFrom('journal_graph_mention as mention')
       .$call(vaultAssetFilter('mention.assetId'))
       .select('mention.assetId')
-      .where('mention.entityId', 'in', entityIds)
+      .where(sql<boolean>`mention."entityId" = any(${sql.val(entityIds)}::int[])`)
       .union((eb) =>
         eb
           .selectFrom('journal_graph_evidence as evidence')
           .$call(vaultAssetFilter('evidence.assetId'))
           .innerJoin('journal_graph_relation as relation', 'relation.id', 'evidence.relationId')
           .select('evidence.assetId')
-          .where((eb) => eb.or([eb('relation.srcId', 'in', entityIds), eb('relation.dstId', 'in', entityIds)])),
+          .where(
+            sql<boolean>`(relation."srcId" = any(${sql.val(entityIds)}::int[]) or relation."dstId" = any(${sql.val(entityIds)}::int[]))`,
+          ),
       );
   }
 
@@ -179,10 +202,24 @@ export class JournalGraphRepository {
   }
 
   /**
+   * The rule the lists apply to a page, applied again to the one page the asset endpoint shows: read access (asset
+   * read, which also admits trashed pages and locked pages in albums) is not enough. Never trashed; a locked page only
+   * the caller's own, with an elevated session.
+   */
+  private shownPage(assetId: string, scope: JournalGraphScope) {
+    return sql<boolean>`exists (
+      select 1 from asset shown
+      where shown.id = ${assetId}::uuid
+        and shown."deletedAt" is null
+        and (shown.visibility <> ${AssetVisibility.Locked} or (${scope.withLocked} and shown."ownerId" = ${scope.userId}::uuid))
+    )`;
+  }
+
+  /**
    * The one place that names entities, used by every endpoint: for all entities of the set at once, the names written
    * on the pages the viewer may see (and on `pageAssetId`, a page the caller has checked read access to), counted in
    * one query; labelFromNames picks the display name and the aliases, kindFromMentions the kind. An entity with no
-   * visible written name has no label: it keeps its row name (a placeholder) and has no kind.
+   * visible written name has no label: it is called by placeholderName and has no kind.
    */
   @GenerateSql({ params: [[DummyValue.NUMBER], { userId: DummyValue.UUID, withLocked: false }] })
   async entityLabels(entityIds: number[], scope: JournalGraphScope, pageAssetId?: string) {
@@ -195,7 +232,8 @@ export class JournalGraphRepository {
       .$call(vaultAssetFilter('mention.assetId'))
       .leftJoin(this.visiblePages(scope), 'page.id', 'mention.assetId')
       .select(['mention.entityId', 'mention.name', 'mention.kind', sql<number>`count(*)::int`.as('count')])
-      .where('mention.entityId', 'in', [...new Set(entityIds)])
+      // one array parameter, whatever the number of entities
+      .where(sql<boolean>`"mention"."entityId" = any(${sql.val([...new Set(entityIds)])}::int[])`)
       .where((eb) =>
         pageAssetId
           ? eb.or([eb('page.id', 'is not', null), eb('mention.assetId', '=', pageAssetId)])
@@ -262,7 +300,8 @@ export class JournalGraphRepository {
           .selectFrom('journal_graph_mention as mention')
           .$call(vaultAssetFilter('mention.assetId'))
           .select(['mention.entityId', 'mention.name as nameOnPage', 'mention.unsure'])
-          .where('mention.assetId', '=', assetId),
+          .where('mention.assetId', '=', assetId)
+          .where(this.shownPage(assetId, scope)),
       )
       .with('entity_page', (db) =>
         db
@@ -310,9 +349,12 @@ export class JournalGraphRepository {
       .innerJoin('journal_graph_relation as relation', 'relation.id', 'evidence.relationId')
       .innerJoin('journal_graph_entity as src', 'src.id', 'relation.srcId')
       .innerJoin('journal_graph_entity as dst', 'dst.id', 'relation.dstId')
+      .where(this.shownPage(assetId, scope))
       .select([
         'relation.id',
         'relation.type',
+        // In the loader's store start and end are part of a relation's identity: every evidence page of a relation
+        // stated those dates, so showing them with one visible evidence page reveals nothing from another page.
         'relation.start',
         'relation.end',
         'evidence.whenText',
@@ -332,7 +374,7 @@ export class JournalGraphRepository {
       scope,
       assetId,
     );
-    const nameOf = (id: number, fallback: string) => labels.get(id)?.name ?? fallback;
+    const nameOf = (id: number, rowName: string) => labels.get(id)?.name ?? placeholderName(id, rowName);
 
     const entities = entityRows
       .map((row) => ({
@@ -383,7 +425,7 @@ export class JournalGraphRepository {
     const label = labels.get(id);
     return {
       ...row,
-      name: label?.name ?? row.name,
+      name: label?.name ?? placeholderName(row.id, row.name),
       kind: label?.kind ?? null,
       aliases: label?.aliases ?? [],
       note: null,
@@ -473,6 +515,10 @@ export class JournalGraphRepository {
         'connection.lastDate',
         'connection_type.types',
       ])
+      // cut in the database: most pages first; at the cut, equal counts go by entity id (names are per viewer)
+      .orderBy('connection.pageCount', 'desc')
+      .orderBy('entity.id', 'asc')
+      .limit(limit)
       .execute();
 
     const labels = await this.entityLabels(
@@ -480,9 +526,12 @@ export class JournalGraphRepository {
       scope,
     );
     return rows
-      .map((row) => ({ ...row, name: labels.get(row.id)?.name ?? row.name, kind: labels.get(row.id)?.kind ?? null }))
-      .toSorted(byPagesAndName)
-      .slice(0, limit);
+      .map((row) => ({
+        ...row,
+        name: labels.get(row.id)?.name ?? placeholderName(row.id, row.name),
+        kind: labels.get(row.id)?.kind ?? null,
+      }))
+      .toSorted(byPagesAndName);
   }
 
   /**
@@ -554,6 +603,10 @@ export class JournalGraphRepository {
           .where(names(sql.ref('mention.name')))
           .where(sql<boolean>`lower(btrim(mention.name)) <> all(${sql.val(JOURNAL_GRAPH_PRONOUNS)}::text[])`),
       )
+      // cut in the database: most pages first; at the cut, equal counts go by entity id (names are per viewer)
+      .orderBy('stats.pageCount', 'desc')
+      .orderBy('entity.id', 'asc')
+      .limit(limit)
       .execute();
 
     const labels = await this.entityLabels(
@@ -563,12 +616,11 @@ export class JournalGraphRepository {
     return matched
       .map((row) => ({
         ...row,
-        name: labels.get(row.id)?.name ?? row.name,
+        name: labels.get(row.id)?.name ?? placeholderName(row.id, row.name),
         kind: labels.get(row.id)?.kind ?? null,
         note: null,
       }))
-      .toSorted(byPagesAndName)
-      .slice(0, limit);
+      .toSorted(byPagesAndName);
   }
 
   /** The visible pages that name any of the entities or are evidence for one of their relations, by page date. */

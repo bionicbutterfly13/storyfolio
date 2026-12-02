@@ -70,6 +70,15 @@ describe(JournalGraphRepository.name, () => {
     expect(relations.sql).toContain('vp.id = "evidence"."assetId"');
   });
 
+  it('limits connections and search hits in the database, and passes entity ids as one array', async () => {
+    await sut.getConnections(1, scope);
+    expect(queries[0].sql).toMatch(/order by "connection"\."pageCount" desc, "entity"\."id" asc limit \$\d+$/);
+    queries = [];
+    await sut.entityLabels([1, 2, 3], scope);
+    expect(queries[0].sql).toContain('"mention"."entityId" = any($');
+    expect(queries[0].parameters).toContainEqual([1, 2, 3]);
+  });
+
   it('aggregates the relation types of the connections once, not per connection', async () => {
     await sut.getConnections(1, scope);
     const [query] = queries;
