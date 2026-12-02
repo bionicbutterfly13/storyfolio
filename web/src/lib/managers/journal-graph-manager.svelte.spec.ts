@@ -4,6 +4,7 @@ import { getJournalGraphStatus } from '@immich/sdk';
 import { authManager } from '$lib/managers/auth-manager.svelte';
 import { eventManager } from '$lib/managers/event-manager.svelte';
 import { JournalGraphManager } from '$lib/managers/journal-graph-manager.svelte';
+import { vaultStatus } from '$lib/services/vault.service';
 
 vi.mock('@immich/sdk', async () => {
   const sdk = await vi.importActual<typeof import('@immich/sdk')>('@immich/sdk');
@@ -20,7 +21,11 @@ describe(JournalGraphManager.name, () => {
     sut = new JournalGraphManager();
   });
 
-  afterEach(() => authenticated.mockRestore());
+  afterEach(() => {
+    sut.dispose();
+    authenticated.mockRestore();
+    vaultStatus.set(null);
+  });
 
   it('asks the server once, however many parts of the page want to know', async () => {
     vi.mocked(getJournalGraphStatus).mockResolvedValue({ available: true });
@@ -52,6 +57,26 @@ describe(JournalGraphManager.name, () => {
   it('asks nothing for a visitor who is not signed in (a shared link)', async () => {
     authenticated.mockReturnValue(false);
     expect(await sut.ensure()).toBe(false);
+    expect(getJournalGraphStatus).not.toHaveBeenCalled();
+  });
+
+  // pages in the hidden galleries count only while they are unlocked: the answer changes with the vault
+  it('asks again when the hidden galleries are unlocked and when they are locked', async () => {
+    vi.mocked(getJournalGraphStatus)
+      .mockResolvedValueOnce({ available: false })
+      .mockResolvedValueOnce({ available: true })
+      .mockResolvedValueOnce({ available: false });
+    expect(await sut.ensure()).toBe(false);
+    vaultStatus.set({ configured: true, unlocked: true, expiresAt: null });
+    await vi.waitFor(() => expect(sut.available).toBe(true));
+    vaultStatus.set({ configured: true, unlocked: true, expiresAt: '2030-01-01T00:00:00.000Z' }); // no change
+    vaultStatus.set(null); // locked
+    await vi.waitFor(() => expect(sut.available).toBe(false));
+    expect(getJournalGraphStatus).toHaveBeenCalledTimes(3);
+  });
+
+  it('asks nothing on a vault change before anything wanted to know', () => {
+    vaultStatus.set({ configured: true, unlocked: true, expiresAt: null });
     expect(getJournalGraphStatus).not.toHaveBeenCalled();
   });
 
