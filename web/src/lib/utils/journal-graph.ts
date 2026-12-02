@@ -149,7 +149,8 @@ export const loadEntityView = async (
   if (!enabled || id === undefined) {
     return {};
   }
-  const wantsOther = !!withId;
+  // an empty or malformed `?with=` is a missing pair too, never the first entity's whole list
+  const wantsOther = withId !== null;
   const otherId = parseEntityId(withId);
   const [entity, withEntity] = await Promise.all([
     fetchEntity(id, errorMessage),
@@ -177,13 +178,18 @@ export type ConnectedOptions = {
 /** Search fields that are not filters: the text, the result page and the request for the page text. */
 const NOT_FILTERS: ReadonlySet<string> = new Set(['allText', 'withExif', 'page', 'size']);
 
+/** The longest query the graph search takes (the text search takes up to 1,000 characters). */
+export const GRAPH_QUERY_MAX_LENGTH = 200;
+
 /**
  * The graph request takes no filter but the album: its group runs only for a search narrowed by nothing but its text
  * (and the album, in the album search). With any other filter (favorites, archive, dates, people, camera, place, media
- * type, the journal filter and the messages toggle) the group is absent, so no page outside the filter shows.
+ * type, the journal filter and the messages toggle) the group is absent, so no page outside the filter shows. A query
+ * longer than the graph takes (GRAPH_QUERY_MAX_LENGTH, trimmed) has no group either.
  */
-export const connectedFitsSearch = (terms: object, journal: JournalFilter | undefined) =>
+export const connectedFitsSearch = (terms: Record<string, unknown>, journal: JournalFilter | undefined) =>
   (journal === undefined || journal === JournalFilter.All) &&
+  (typeof terms.allText === 'string' ? terms.allText.trim().length : 0) <= GRAPH_QUERY_MAX_LENGTH &&
   Object.entries(terms).every(([key, value]) => value === undefined || NOT_FILTERS.has(key));
 
 /**

@@ -195,6 +195,7 @@ describe('loadEntityView', () => {
     ['does not exist', '2', () => Promise.reject({ name: 'HttpError', status: 404, data: {} })],
     ['cannot be loaded', '2', () => Promise.reject(new Error('server down'))],
     ['is no number', 'abc', () => Promise.resolve(bob)],
+    ['is empty', '', () => Promise.resolve(bob)],
   ])('marks the pair as not found when the "with" entity %s', async (_, withId, other) => {
     vi.mocked(getJournalGraphEntity).mockImplementation(({ id }) => (id === 1 ? Promise.resolve(ann) : other()));
     expect(await loadEntityView({ entityId: '1', withId, enabled: true }, 'failed')).toEqual({

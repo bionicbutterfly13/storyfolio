@@ -103,7 +103,9 @@ export const albumSearchFetchers = (
     word: (page) => pageOf(searchAlbumPageText(albumId, query, { page, order, journal })),
     // fork: exact words - no word-forms group
     ...(connected &&
-      connectedFitsSearch({}, journal) && { connected: connectedFetcher(query, { albumId, order, onEntities }) }),
+      connectedFitsSearch({ allText: query }, journal) && {
+        connected: connectedFetcher(query, { albumId, order, onEntities }),
+      }),
     ...(meaning && {
       related: (page: number) => pageOf(searchAlbumRelated(albumId, query, { page, journal })),
     }),

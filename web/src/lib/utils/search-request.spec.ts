@@ -239,6 +239,18 @@ describe('connected group requests', () => {
     }
   });
 
+  // the graph takes queries of at most 200 characters (the text search up to 1,000)
+  it('has no connected group for a query longer than 200 characters', () => {
+    const long = 'a'.repeat(201);
+    expect(allTextFetchers({ allText: long }, { ...context, connected: true }).connected).toBeUndefined();
+    expect(
+      allTextFetchers({ allText: ` ${'a'.repeat(200)} ` }, { ...context, connected: true }).connected,
+    ).toBeDefined();
+    const album = { order: AssetOrder.Asc, journal: JournalFilter.All, meaning: false, connected: true };
+    expect(albumSearchFetchers('album-1', long, album).connected).toBeUndefined();
+    expect(connectedFitsSearch({ allText: long }, undefined)).toBe(false);
+  });
+
   it('counts only the text, the page and the page text request as no filter', () => {
     expect(connectedFitsSearch({ allText: 'ann', withExif: true, page: 2 }, JournalFilter.All)).toBe(true);
     expect(connectedFitsSearch({ allText: 'ann', city: undefined }, undefined)).toBe(true);
