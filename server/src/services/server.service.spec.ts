@@ -132,10 +132,15 @@ describe(ServerService.name, () => {
   });
 
   describe('getFeatures', () => {
+    beforeEach(() => {
+      mocks.journalGraph.hasEntities.mockResolvedValue(false); // fork: journal graph
+    });
+
     it('should respond the server features', async () => {
       await expect(sut.getFeatures()).resolves.toEqual({
         smartSearch: true,
         textEmbedding: false, // fork: page text
+        journalGraph: false, // fork: journal graph
         duplicateDetection: true,
         facialRecognition: true,
         importFaces: false,
@@ -153,6 +158,12 @@ describe(ServerService.name, () => {
         realtimeTranscoding: false,
       });
       expect(mocks.systemMetadata.get).toHaveBeenCalled();
+    });
+
+    // fork: journal graph
+    it('reports the journal graph once it holds an entity', async () => {
+      mocks.journalGraph.hasEntities.mockResolvedValue(true);
+      await expect(sut.getFeatures()).resolves.toEqual(expect.objectContaining({ journalGraph: true }));
     });
   });
 
