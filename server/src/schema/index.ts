@@ -59,14 +59,14 @@ import { ClusterGroupTable } from 'src/schema/tables/cluster-group.table.js';
 import { DescriptionSearchTextTable } from 'src/schema/tables/description-search-text.table.js'; // fork: search text
 import { DescriptionSearchTable } from 'src/schema/tables/description-search.table.js';
 import { AssetEntryDateTable } from 'src/schema/tables/asset-entry-date.table.js'; // fork: entry dates
+import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
+import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
+import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
 // fork: journal graph
 import { JournalGraphEntityTable } from 'src/schema/tables/journal-graph-entity.table.js';
 import { JournalGraphEvidenceTable } from 'src/schema/tables/journal-graph-evidence.table.js';
 import { JournalGraphMentionTable } from 'src/schema/tables/journal-graph-mention.table.js';
 import { JournalGraphRelationTable } from 'src/schema/tables/journal-graph-relation.table.js';
-import { FaceSearchTable } from 'src/schema/tables/face-search.table.js';
-import { GeodataPlacesTable } from 'src/schema/tables/geodata-places.table.js';
-import { IntegrityReportTable } from 'src/schema/tables/integrity-report.table.js';
 import { LibraryTable } from 'src/schema/tables/library.table.js';
 import { MemoryAssetAuditTable } from 'src/schema/tables/memory-asset-audit.table.js';
 import { MemoryAssetTable } from 'src/schema/tables/memory-asset.table.js';
