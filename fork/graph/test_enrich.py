@@ -105,5 +105,27 @@ class Fictional(unittest.TestCase):
         self.assertEqual(r['entities'][0]['kind'], 'fictional')
 
 
+class PronounNames(unittest.TestCase):
+    def batch(self):
+        return [rec([{'ref': 'a', 'type': 'person', 'name': 'Ann'}, {'ref': 'b', 'type': 'person', 'name': 'he'}]),
+                rec([{'ref': 'a', 'type': 'person', 'name': 'She'}, {'ref': 'b', 'type': 'person', 'name': 'him'}]),
+                rec([{'ref': 'a', 'type': 'person', 'name': 'Ann E.'}, {'ref': 'a2', 'type': 'person', 'name': 'her'}]),
+                rec([{'ref': 'a', 'type': 'person', 'name': 'Ann'}])]
+
+    def test_a_pronoun_takes_the_name_the_same_ref_has_most_often_in_the_batch(self):
+        out = enrich.resolve_pronoun_names(self.batch())
+        self.assertEqual([e['name'] for e in out[1]['entities']], ['Ann', 'him'])
+
+    def test_a_ref_known_only_by_pronouns_keeps_them_and_is_counted(self):
+        out = enrich.resolve_pronoun_names(self.batch())
+        self.assertEqual(out[0]['entities'][1]['name'], 'he')
+        self.assertEqual(enrich.pronoun_only_refs(self.batch()), ['a2', 'b'])
+
+    def test_the_input_is_not_changed(self):
+        b = self.batch()
+        enrich.resolve_pronoun_names(b)
+        self.assertEqual(b[1]['entities'][0]['name'], 'She')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -7,6 +7,7 @@ Standard library only; no files. The record is not changed in place.
   (one page, one written name: the same place); otherwise it adds a place entity.
 - A relation the reader already recorded between the same two entities with the same type is not added again.
 """
+import collections
 import copy
 import re
 
@@ -20,6 +21,7 @@ PLACE_RELATIONS = {'lives': 'lives-in', 'moved-in': 'moved-to', 'moved-out': 'mo
 LEVEL_KIND = {'city': 'town', 'area': 'area', 'home': 'home', 'room': 'room'}
 UNNAMED = 'unnamed'
 REF = 'pm-%d'
+PRONOUNS = frozenset('he she him her his hers they them their we us it i me you someone somebody'.split())
 FICTIONAL = 'fictional'
 FICTION_NOTE = re.compile(r"\b(fictional|made[- ]up|invented)\b|\bcharacter (in|of|from)\b", re.I)
 FICTION_LINKS = ('character-in', 'appears-in', 'character-of')
@@ -100,3 +102,34 @@ def mark_fictional(record):
         if e['type'] == 'person' and (e['ref'] in linked or FICTION_NOTE.search(e.get('note') or '')):
             e['kind'] = FICTIONAL
     return out
+
+
+def _is_pronoun(name):
+    return compare.norm_name(name) in PRONOUNS
+
+
+def _real_names(batch):
+    names = collections.defaultdict(collections.Counter)
+    for r in batch:
+        for e in r['entities']:
+            if not _is_pronoun(e['name']):
+                names[e['ref']][e['name']] += 1
+    return names
+
+
+def resolve_pronoun_names(batch):
+    """`batch`: the records of one reader's batch, where a ref is one entity. A mention whose written name is only
+    a pronoun takes the name that ref carries most often elsewhere in the batch (ties: the first seen)."""
+    names = _real_names(batch)
+    out = copy.deepcopy(batch)
+    for r in out:
+        for e in r['entities']:
+            if _is_pronoun(e['name']) and names.get(e['ref']):
+                e['name'] = names[e['ref']].most_common(1)[0][0]
+    return out
+
+
+def pronoun_only_refs(batch):
+    """The refs of a batch that no page ever names (pronouns only), sorted."""
+    names = _real_names(batch)
+    return sorted({e['ref'] for r in batch for e in r['entities']} - set(names))
