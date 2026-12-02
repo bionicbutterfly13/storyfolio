@@ -41,6 +41,7 @@ import { EmailRepository } from 'src/repositories/email.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
+import { JournalGraphRepository } from 'src/repositories/journal-graph.repository.js'; // fork: journal graph
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
@@ -260,6 +261,7 @@ export type ServiceOverrides = {
   database: DatabaseRepository;
   descriptionSearch: DescriptionSearchRepository; // fork: page text
   textEmbedding: TextEmbeddingRepository; // fork: page text
+  journalGraph: JournalGraphRepository; // fork: journal graph
   downloadRepository: DownloadRepository;
   duplicateRepository: DuplicateRepository;
   email: EmailRepository;
@@ -348,6 +350,7 @@ export const getMocks = () => {
     database: databaseMock,
     descriptionSearch: newDescriptionSearchRepositoryMock(), // fork: page text
     textEmbedding: newTextEmbeddingRepositoryMock(), // fork: page text
+    journalGraph: automock(JournalGraphRepository), // fork: journal graph
     downloadRepository: automock(DownloadRepository, { strict: false }),
     duplicateRepository: automock(DuplicateRepository),
     email: automock(EmailRepository, { args: [loggerMock] }),
@@ -427,6 +430,7 @@ export const newTestService = <T extends BaseService>(
     overrides.database || (mocks.database as As<DatabaseRepository>),
     overrides.descriptionSearch || (mocks.descriptionSearch as As<DescriptionSearchRepository>), // fork: page text
     overrides.textEmbedding || (mocks.textEmbedding as As<TextEmbeddingRepository>), // fork: page text
+    overrides.journalGraph || (mocks.journalGraph as As<JournalGraphRepository>), // fork: journal graph
     overrides.downloadRepository || (mocks.downloadRepository as As<DownloadRepository>),
     overrides.duplicateRepository || (mocks.duplicateRepository as As<DuplicateRepository>),
     overrides.email || (mocks.email as As<EmailRepository>),

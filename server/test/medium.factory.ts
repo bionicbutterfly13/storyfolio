@@ -40,6 +40,7 @@ import { EmailRepository } from 'src/repositories/email.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
+import { JournalGraphRepository } from 'src/repositories/journal-graph.repository.js'; // fork: journal graph
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
@@ -491,6 +492,7 @@ const newRealRepository = <T extends BaseServiceDeps[number]>(key: T, db: Kysely
     case ClusterGroupRepository:
     case DuplicateRepository:
     case IntegrityRepository:
+    case JournalGraphRepository: // fork: journal graph
     case MemoryRepository:
     case LibraryRepository:
     case NotificationRepository:

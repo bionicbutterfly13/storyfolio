@@ -1,7 +1,6 @@
 import { ActivityService } from 'src/services/activity.service.js';
 import { AlbumService } from 'src/services/album.service.js';
 import { AllTextSearchService } from 'src/services/all-text-search.service.js'; // fork: all text
-import { EntryDateService } from 'src/services/entry-date.service.js'; // fork: entry dates
 import { ApiKeyService } from 'src/services/api-key.service.js';
 import { ApiService } from 'src/services/api.service.js';
 import { AssetClassifyService } from 'src/services/asset-classify.service.js'; // fork
@@ -18,9 +17,11 @@ import { DatabaseService } from 'src/services/database.service.js';
 import { DescriptionEmbeddingService } from 'src/services/description-embedding.service.js'; // fork: page text
 import { DownloadService } from 'src/services/download.service.js';
 import { DuplicateService } from 'src/services/duplicate.service.js';
+import { EntryDateService } from 'src/services/entry-date.service.js'; // fork: entry dates
 import { HlsService } from 'src/services/hls.service.js';
 import { IntegrityService } from 'src/services/integrity.service.js';
 import { JobService } from 'src/services/job.service.js';
+import { JournalGraphService } from 'src/services/journal-graph.service.js'; // fork: journal graph
 import { LibraryService } from 'src/services/library.service.js';
 import { MaintenanceService } from 'src/services/maintenance.service.js';
 import { MapService } from 'src/services/map.service.js';
@@ -72,6 +73,7 @@ export const services = [
   AssetClassifyService, // fork
   AllTextSearchService, // fork: all text
   EntryDateService, // fork: entry dates
+  JournalGraphService, // fork: journal graph
   AssetService,
   AuthService,
   AuthAdminService,

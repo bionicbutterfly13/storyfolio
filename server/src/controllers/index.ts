@@ -1,7 +1,6 @@
 import { ActivityController } from 'src/controllers/activity.controller.js';
 import { AlbumController } from 'src/controllers/album.controller.js';
 import { AllTextSearchController } from 'src/controllers/all-text-search.controller.js'; // fork: all text
-import { EntryDateController } from 'src/controllers/entry-date.controller.js'; // fork: entry dates
 import { ApiKeyController } from 'src/controllers/api-key.controller.js';
 import { AppController } from 'src/controllers/app.controller.js';
 import { AssetClassifyController } from 'src/controllers/asset-classify.controller.js'; // fork
@@ -18,9 +17,11 @@ import { ConfigUserController } from 'src/controllers/config-user.controller.js'
 import { DatabaseBackupController } from 'src/controllers/database-backup.controller.js';
 import { DownloadController } from 'src/controllers/download.controller.js';
 import { DuplicateController } from 'src/controllers/duplicate.controller.js';
+import { EntryDateController } from 'src/controllers/entry-date.controller.js'; // fork: entry dates
 import { FaceController } from 'src/controllers/face.controller.js';
 import { IntegrityAdminController } from 'src/controllers/integrity-admin.controller.js';
 import { JobController } from 'src/controllers/job.controller.js';
+import { JournalGraphController } from 'src/controllers/journal-graph.controller.js'; // fork: journal graph
 import { LibraryController } from 'src/controllers/library.controller.js';
 import { MaintenanceController } from 'src/controllers/maintenance.controller.js';
 import { MapController } from 'src/controllers/map.controller.js';
@@ -65,6 +66,7 @@ export const controllers = [
   AssetClassifyController, // fork
   AllTextSearchController, // fork: all text
   EntryDateController, // fork: entry dates
+  JournalGraphController, // fork: journal graph
   AuthController,
   AuthAdminController,
   ClusterGroupController,

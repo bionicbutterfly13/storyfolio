@@ -28,6 +28,7 @@ import { EmailRepository } from 'src/repositories/email.repository.js';
 import { EventRepository } from 'src/repositories/event.repository.js';
 import { IntegrityRepository } from 'src/repositories/integrity.repository.js';
 import { JobRepository } from 'src/repositories/job.repository.js';
+import { JournalGraphRepository } from 'src/repositories/journal-graph.repository.js'; // fork: journal graph
 import { LibraryRepository } from 'src/repositories/library.repository.js';
 import { LoggingRepository } from 'src/repositories/logging.repository.js';
 import { MachineLearningRepository } from 'src/repositories/machine-learning.repository.js';
@@ -94,6 +95,7 @@ export const BASE_SERVICE_DEPENDENCIES = [
   DatabaseRepository,
   DescriptionSearchRepository, // fork: page text
   TextEmbeddingRepository, // fork: page text
+  JournalGraphRepository, // fork: journal graph
   DownloadRepository,
   DuplicateRepository,
   EmailRepository,
@@ -159,6 +161,7 @@ export class BaseService {
     protected databaseRepository: DatabaseRepository,
     protected descriptionSearchRepository: DescriptionSearchRepository, // fork: page text
     protected textEmbeddingRepository: TextEmbeddingRepository, // fork: page text
+    protected journalGraphRepository: JournalGraphRepository, // fork: journal graph
     protected downloadRepository: DownloadRepository,
     protected duplicateRepository: DuplicateRepository,
     protected emailRepository: EmailRepository,
@@ -233,6 +236,7 @@ export class BaseService {
       ctx.databaseRepository,
       ctx.descriptionSearchRepository, // fork: page text
       ctx.textEmbeddingRepository, // fork: page text
+      ctx.journalGraphRepository, // fork: journal graph
       ctx.downloadRepository,
       ctx.duplicateRepository,
       ctx.emailRepository,

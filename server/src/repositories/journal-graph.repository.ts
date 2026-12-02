@@ -279,7 +279,7 @@ export class JournalGraphRepository {
       )
       .selectFrom('connection')
       .innerJoin('journal_graph_entity as entity', 'entity.id', 'connection.otherId')
-      .select((eb) => [
+      .select([
         'entity.id',
         'entity.type',
         'entity.name',
@@ -287,18 +287,10 @@ export class JournalGraphRepository {
         'connection.pageCount',
         'connection.firstDate',
         'connection.lastDate',
-        eb
-          .selectFrom('relation_page')
-          .select(
-            sql<
-              Array<{ type: string; outgoing: boolean }>
-            >`jsonb_agg(distinct jsonb_build_object('type', relation_page.type, 'outgoing', relation_page.outgoing))`.as(
-              'types',
-            ),
-          )
-          .whereRef('relation_page.otherId', '=', 'entity.id')
-          .$castTo<Array<{ type: string; outgoing: boolean }>>()
-          .as('types'),
+        sql<Array<{ type: string; outgoing: boolean }>>`(
+          select jsonb_agg(distinct jsonb_build_object('type', relation_page.type, 'outgoing', relation_page.outgoing))
+          from relation_page where relation_page."otherId" = entity.id
+        )`.as('types'),
       ])
       .orderBy('connection.pageCount', 'desc')
       .orderBy('entity.name')
