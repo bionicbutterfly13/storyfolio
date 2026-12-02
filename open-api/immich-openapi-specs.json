@@ -7726,7 +7726,7 @@
             "in": "path",
             "description": "Entity ID",
             "schema": {
-              "minimum": -2147483647,
+              "minimum": -2147483648,
               "maximum": 2147483647,
               "type": "integer"
             }
@@ -7784,7 +7784,7 @@
             "in": "path",
             "description": "Entity ID",
             "schema": {
-              "minimum": -2147483647,
+              "minimum": -2147483648,
               "maximum": 2147483647,
               "type": "integer"
             }
@@ -25893,7 +25893,7 @@
         "properties": {
           "id": {
             "maximum": 2147483647,
-            "minimum": -2147483647,
+            "minimum": -2147483648,
             "type": "integer"
           },
           "kind": {
@@ -25955,7 +25955,7 @@
           "withEntityId": {
             "description": "Only pages that name both entities or are evidence for a relation between them",
             "maximum": 2147483647,
-            "minimum": -2147483647,
+            "minimum": -2147483648,
             "type": "integer"
           },
           "withExif": {
@@ -25969,7 +25969,7 @@
         "properties": {
           "id": {
             "maximum": 2147483647,
-            "minimum": -2147483647,
+            "minimum": -2147483648,
             "type": "integer"
           },
           "name": {
@@ -26009,7 +26009,7 @@
           },
           "id": {
             "maximum": 2147483647,
-            "minimum": -2147483647,
+            "minimum": -2147483648,
             "type": "integer"
           },
           "kind": {
@@ -26057,7 +26057,7 @@
         "properties": {
           "id": {
             "maximum": 2147483647,
-            "minimum": -2147483647,
+            "minimum": -2147483648,
             "type": "integer"
           },
           "kind": {
@@ -26114,7 +26114,7 @@
           },
           "id": {
             "maximum": 2147483647,
-            "minimum": -2147483647,
+            "minimum": -2147483648,
             "type": "integer"
           },
           "src": {
@@ -26214,7 +26214,7 @@
         "properties": {
           "id": {
             "maximum": 2147483647,
-            "minimum": -2147483647,
+            "minimum": -2147483648,
             "type": "integer"
           },
           "kind": {
