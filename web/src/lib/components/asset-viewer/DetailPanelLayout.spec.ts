@@ -1,7 +1,14 @@
 // fork: Tags vs Classic info-panel layout (CRITICAL: Classic stays selectable, choice persists per browser)
-import { getAllAlbums, getAllTags, getAssetInfo, untagAssets, type TagResponseDto } from '@immich/sdk';
+import {
+  getAllAlbums,
+  getAllTags,
+  getAssetInfo,
+  getJournalGraphAsset,
+  untagAssets,
+  type TagResponseDto,
+} from '@immich/sdk';
 import '@testing-library/jest-dom';
-import { screen, waitFor } from '@testing-library/svelte';
+import { cleanup, screen, waitFor } from '@testing-library/svelte';
 import userEvent from '@testing-library/user-event';
 import { getAnimateMock } from '$lib/__mocks__/animate.mock';
 import DetailPanel from '$lib/components/asset-viewer/DetailPanel.svelte';
@@ -17,7 +24,7 @@ import { assetFactory } from '@test-data/factories/asset-factory';
 import { preferencesFactory } from '@test-data/factories/preferences-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 
-const featureFlags = vi.hoisted(() => ({ map: false, trash: true }));
+const featureFlags = vi.hoisted(() => ({ map: false, trash: true, journalGraph: false }));
 
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
   featureFlagsManager: { init: vi.fn(), loadFeatureFlags: vi.fn(), value: featureFlags } as never,
@@ -35,6 +42,7 @@ vi.mock('@immich/sdk', async () => {
     getAllAlbums: vi.fn(),
     getAllTags: vi.fn(),
     getAssetInfo: vi.fn(),
+    getJournalGraphAsset: vi.fn(),
     untagAssets: vi.fn(),
   };
 });
@@ -96,6 +104,7 @@ describe('DetailPanel layout (fork)', () => {
     localStorage.clear();
     detailPanelLayoutManager.layout = DetailPanelLayout.Tags;
     featureFlags.map = false;
+    featureFlags.journalGraph = false;
     vi.mocked(getAllAlbums).mockResolvedValue([]);
     vi.mocked(getAllTags).mockResolvedValue([]);
   });
@@ -115,6 +124,40 @@ describe('DetailPanel layout (fork)', () => {
     expect(screen.queryByText(/Cam 3000/)).not.toBeInTheDocument();
     expect(screen.queryByText(/ISO 200/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Lyon/)).not.toBeInTheDocument();
+  });
+
+  // fork: journal graph - "On this page" sits right below the description, only with the server feature
+  it('shows what the page names right below the description with the journal graph on, and asks nothing without it', async () => {
+    setup();
+    expect(getJournalGraphAsset).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('journal-graph-panel')).toBeNull();
+    cleanup();
+
+    featureFlags.journalGraph = true;
+    vi.mocked(getJournalGraphAsset).mockResolvedValue({
+      entities: [
+        {
+          id: 1,
+          type: 'person',
+          name: 'Ann Example',
+          nameOnPage: 'Ann',
+          kind: null,
+          note: null,
+          pageCount: 2,
+          unsure: false,
+        },
+      ],
+      relations: [],
+    });
+    setup();
+    const panel = await screen.findByTestId('journal-graph-panel');
+    expect(getJournalGraphAsset).toHaveBeenCalledExactlyOnceWith({ id: 'asset-1' });
+    expect(screen.getByTestId('autogrow-textarea').compareDocumentPosition(panel)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(panel.compareDocumentPosition(screen.getByTestId('detail-panel-tag-panel'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
   });
 
   it('Classic stays selectable: it restores camera, lens, location and the upstream tag section', async () => {
