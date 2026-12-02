@@ -14,6 +14,7 @@ import {
 import { AssetOrder, Permission } from 'src/enum.js';
 import { JournalGraphReader, JournalGraphScope } from 'src/repositories/journal-graph.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { vaultContextFromAuth } from 'src/utils/vault-access.js';
 
 const byTypeThenDirection = (a: { type: string; outgoing: boolean }, b: { type: string; outgoing: boolean }) =>
   a.type.localeCompare(b.type) || Number(b.outgoing) - Number(a.outgoing);
@@ -110,12 +111,14 @@ export class JournalGraphService extends BaseService {
 
   /**
    * The pages the lists and counts show, by the access rule of the all-text search: the caller's and their timeline
-   * partners' pages, or every page of an album the caller may read; locked pages only with an elevated session. The
-   * partners are read in the request's snapshot, as everything else.
+   * partners' pages, or every page of an album the caller may read; locked pages only while the session is
+   * PIN-elevated. The partners and the elevation are read in the request's snapshot, as everything else (the session
+   * as the vault reads it: an API key or shared link has none).
    */
   private async scope(graph: JournalGraphReader, auth: AuthDto, albumId?: string): Promise<JournalGraphScope> {
     const userIds = albumId ? undefined : [auth.user.id, ...(await graph.timelinePartnerIds(auth.user.id))];
-    return { userId: auth.user.id, userIds, withLocked: !!auth.session?.hasElevatedPermission, albumId };
+    const withLocked = await graph.hasElevatedSession(auth.user.id, vaultContextFromAuth(auth).sessionId);
+    return { userId: auth.user.id, userIds, withLocked, albumId };
   }
 
   private mapPages(

@@ -45,6 +45,7 @@ export const JOURNAL_GRAPH_PRONOUNS = [
  * archived, as the album grid shows them. Never trashed; locked pages only the viewer's own, and only with an elevated
  * session (`withLocked`).
  */
+// `withLocked` comes only from hasElevatedSession, in the same snapshot.
 export type JournalGraphScope = { userId: string; userIds?: string[]; withLocked: boolean; albumId?: string };
 
 export type JournalGraphPageOptions = { page: number; size: number; order?: OrderByDirection; withExif?: boolean };
@@ -127,6 +128,27 @@ const pageDate = (localDateTime: Expression<unknown>) =>
  */
 export class JournalGraphReader {
   constructor(private db: Transaction<DB>) {}
+
+  /**
+   * Whether the request's session is PIN-elevated now, read from the session row in this snapshot (as the vault grant
+   * reads vaultExpiresAt, vaultGrantPredicate), never from the elevation cached at authentication: a session relocked
+   * since then has no locked access. No session (API key, shared link): never elevated.
+   */
+  @GenerateSql({ params: [DummyValue.UUID, DummyValue.UUID] })
+  async hasElevatedSession(userId: string, sessionId?: string): Promise<boolean> {
+    if (!sessionId) {
+      return false;
+    }
+    const { rows } = await sql<{ elevated: boolean }>`
+      select exists (
+        select 1 from public.session vs
+        where vs.id = ${sessionId}::uuid and vs."userId" = ${userId}::uuid
+          and (vs."expiresAt" is null or vs."expiresAt" > clock_timestamp())
+          and vs."pinExpiresAt" > clock_timestamp()
+      ) as elevated
+    `.execute(this.db);
+    return rows[0]?.elevated;
+  }
 
   /** The users whose timeline the viewer sees: as getMyPartnerIds with timelineEnabled, read in this snapshot. */
   @GenerateSql({ params: [DummyValue.UUID] })

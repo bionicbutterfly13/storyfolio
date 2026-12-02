@@ -28,6 +28,7 @@ describe(JournalGraphService.name, () => {
     // every request reads through one snapshot (JournalGraphRepository.read)
     graph = automock(JournalGraphReader, { strict: false }) as unknown as Mocked<JournalGraphReader>;
     graph.timelinePartnerIds.mockResolvedValue([]);
+    graph.hasElevatedSession.mockResolvedValue(false);
     mocks.journalGraph.read.mockImplementation((read) => read(graph as unknown as JournalGraphReader));
   });
 
@@ -96,8 +97,29 @@ describe(JournalGraphService.name, () => {
       expect(graph.getAssetGraph).toHaveBeenCalledWith(id, scope);
     });
 
-    it('counts locked pages with an elevated session', async () => {
+    it('takes locked access from the session row in the snapshot, not from the authentication', async () => {
       const id = newUuid();
+      const elevated = authStub.adminWithElevatedPermission;
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([id]));
+      graph.getAssetGraph.mockResolvedValue({ entities: [], relations: [] });
+      // relocked since authentication
+      await sut.getAsset(elevated, id);
+      expect(graph.hasElevatedSession).toHaveBeenCalledWith(elevated.user.id, elevated.session!.id);
+      expect(graph.getAssetGraph).toHaveBeenCalledWith(id, expect.objectContaining({ withLocked: false }));
+    });
+
+    it('has no locked access without a session (API key or shared link)', async () => {
+      const id = newUuid();
+      const withApiKey = { ...authStub.adminWithElevatedPermission, apiKey: { id: 'key', permissions: [] } } as never;
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([id]));
+      graph.getAssetGraph.mockResolvedValue({ entities: [], relations: [] });
+      await sut.getAsset(withApiKey, id);
+      expect(graph.hasElevatedSession).toHaveBeenCalledWith(authStub.adminWithElevatedPermission.user.id, undefined);
+    });
+
+    it('counts locked pages while the session is elevated', async () => {
+      const id = newUuid();
+      graph.hasElevatedSession.mockResolvedValue(true);
       mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([id]));
       graph.getAssetGraph.mockResolvedValue({ entities: [], relations: [] });
       await sut.getAsset(authStub.adminWithElevatedPermission, id);
