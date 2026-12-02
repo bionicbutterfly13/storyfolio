@@ -38,22 +38,27 @@ describe(JournalGraphRepository.name, () => {
   });
   afterEach(async () => db.destroy());
 
-  it('reads a page through the owner, trash, visibility and vault filters', async () => {
-    await inVaultContext(() => sut.getAssetGraph(id, scope));
+  it('counts pages through the owner, trash, visibility and vault filters of the text search', async () => {
+    await inVaultContext(() =>
+      sut.getEntityPages(1, { ...scope, userIds: [auth.user.id, 'partner'] }, { page: 1, size: 10 }),
+    );
     expect(queries).toHaveLength(2);
     for (const query of queries) {
       expect(query.sql).toContain('"asset"."ownerId" = any(');
       expect(query.sql).toContain('"asset"."deletedAt" is null');
       expect(query.sql).toContain('"asset"."visibility" != $');
+      expect(query.sql).toMatch(/\("asset"\."visibility" != \$\d+ or "asset"\."ownerId" = \$\d+\)/);
       expect(query.sql).toContain('public.user_hidden_album');
       expect(query.parameters).toContain('locked');
+      expect(query.parameters).toContain(`{${auth.user.id},partner}`);
     }
   });
 
-  it('shows locked pages only with locked access', async () => {
+  it("shows locked pages only with locked access, and only the viewer's own", async () => {
     await inVaultContext(() => sut.getEntityPages(1, { ...scope, withLocked: true }, { page: 1, size: 10 }));
     for (const query of queries) {
-      expect(query.sql).not.toContain('"asset"."visibility" != $');
+      expect(query.sql).not.toMatch(/where .*"asset"\."visibility" != \$\d+ and/s);
+      expect(query.sql).toMatch(/\("asset"\."visibility" != \$\d+ or "asset"\."ownerId" = \$\d+\)/);
       expect(query.sql).toContain('public.user_hidden_album');
     }
   });

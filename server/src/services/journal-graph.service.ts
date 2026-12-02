@@ -13,6 +13,7 @@ import {
 import { AssetOrder, Permission } from 'src/enum.js';
 import { JournalGraphScope } from 'src/repositories/journal-graph.repository.js';
 import { BaseService } from 'src/services/base.service.js';
+import { getMyPartnerIds } from 'src/utils/asset.util.js';
 
 const byTypeThenDirection = (a: { type: string; outgoing: boolean }, b: { type: string; outgoing: boolean }) =>
   a.type.localeCompare(b.type) || Number(b.outgoing) - Number(a.outgoing);
@@ -21,7 +22,7 @@ const byTypeThenDirection = (a: { type: string; outgoing: boolean }, b: { type: 
 export class JournalGraphService extends BaseService {
   async getAsset(auth: AuthDto, id: string): Promise<JournalGraphAssetResponseDto> {
     await this.requireAccess({ auth, permission: Permission.AssetRead, ids: [id] });
-    const { entities, relations } = await this.journalGraphRepository.getAssetGraph(id, this.scope(auth));
+    const { entities, relations } = await this.journalGraphRepository.getAssetGraph(id, await this.scope(auth));
     return {
       entities,
       relations: relations.map((relation) => ({
@@ -38,7 +39,7 @@ export class JournalGraphService extends BaseService {
   }
 
   async getEntity(auth: AuthDto, id: number): Promise<JournalGraphEntityResponseDto> {
-    const scope = this.scope(auth);
+    const scope = await this.scope(auth);
     const [entity, connections] = await Promise.all([
       this.journalGraphRepository.getEntity(id, scope),
       this.journalGraphRepository.getConnections(id, scope),
@@ -63,7 +64,7 @@ export class JournalGraphService extends BaseService {
     id: number,
     dto: JournalGraphEntityPagesDto,
   ): Promise<JournalGraphPagesResponseDto> {
-    const scope = this.scope(auth);
+    const scope = await this.scope(auth);
     const page = dto.page ?? 1;
     const result = await this.journalGraphRepository.getEntityPages(
       id,
@@ -82,7 +83,7 @@ export class JournalGraphService extends BaseService {
     if (dto.albumId) {
       await this.requireAccess({ auth, permission: Permission.AlbumRead, ids: [dto.albumId] });
     }
-    const scope = this.scope(auth, dto.albumId);
+    const scope = await this.scope(auth, dto.albumId);
     const page = dto.page ?? 1;
     const entities = await this.journalGraphRepository.findEntities(dto.query, scope);
     const result = await this.journalGraphRepository.searchPages(
@@ -93,9 +94,22 @@ export class JournalGraphService extends BaseService {
     return { entities, ...this.mapPages(auth, page, result) };
   }
 
-  /** The caller's own pages; locked ones only with an elevated session, as in the all-text search. */
-  private scope(auth: AuthDto, albumId?: string): JournalGraphScope {
-    return { userId: auth.user.id, withLocked: !!auth.session?.hasElevatedPermission, albumId };
+  /**
+   * The pages the lists and counts show, by the access rule of the all-text search: the caller's and their timeline
+   * partners' pages, or every page of an album the caller may read; locked pages only with an elevated session.
+   */
+  private async scope(auth: AuthDto, albumId?: string): Promise<JournalGraphScope> {
+    const userIds = albumId
+      ? undefined
+      : [
+          auth.user.id,
+          ...(await getMyPartnerIds({
+            userId: auth.user.id,
+            repository: this.partnerRepository,
+            timelineEnabled: true,
+          })),
+        ];
+    return { userId: auth.user.id, userIds, withLocked: !!auth.session?.hasElevatedPermission, albumId };
   }
 
   private mapPages(

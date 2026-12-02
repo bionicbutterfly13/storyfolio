@@ -103,6 +103,7 @@ describe(JournalGraphRepository.name, () => {
   let owner: string;
   let other: string;
   let albumId: string;
+  let otherAlbumId: string;
   // p1..p3 timeline, p4 trashed, p5 archived, p6 locked: the owner's pages; q1 is another user's page
   const page: Record<string, string> = {};
   const scope = (overrides: Partial<JournalGraphScope> = {}): JournalGraphScope => ({
@@ -154,9 +155,13 @@ describe(JournalGraphRepository.name, () => {
     await newPage('p6', '2001-06-01', { visibility: AssetVisibility.Locked });
     await newPage('q1', '2001-01-15', { ownerId: other });
     await newPage('p7', '2001-07-01', { withoutExif: true });
+    await newPage('q2', '2001-08-01', { ownerId: other, visibility: AssetVisibility.Locked });
     ({
       album: { id: albumId },
     } = await ctx.newAlbum({ ownerId: owner, albumName: 'Example album' }, [page.p2, page.p5]));
+    ({
+      album: { id: otherAlbumId },
+    } = await ctx.newAlbum({ ownerId: other, albumName: 'Shared example album' }, [page.q1]));
 
     await defaultDatabase
       .insertInto('journal_graph_entity')
@@ -191,6 +196,7 @@ describe(JournalGraphRepository.name, () => {
         mention(5, 'Bob', page.q1),
         mention(9, 'notebook', page.p1),
         mention(9, 'notebook', page.p7),
+        mention(5, 'Bob', page.q2),
       ])
       .execute();
     await defaultDatabase
@@ -296,15 +302,21 @@ describe(JournalGraphRepository.name, () => {
       ]);
     });
 
-    it("shows nothing of another user's page or a trashed page", async () => {
-      await expect(sut.getAssetGraph(page.q1, scope())).resolves.toEqual({ entities: [], relations: [] });
-      await expect(sut.getAssetGraph(page.p4, scope())).resolves.toEqual({ entities: [], relations: [] });
+    // the caller has checked read access to the page (requireAccess); counts stay over the listed pages
+    it('shows a page the caller may read through sharing, counting only the pages the lists show', async () => {
+      const { entities, relations } = await sut.getAssetGraph(page.q1, scope());
+      expect(nameAndCount(entities)).toEqual([
+        ['Ann Example', 4],
+        ['Bob Hidden', 0],
+      ]);
+      expect(relations.map(({ id }) => id)).toEqual([3]);
     });
 
-    it('shows a locked page only with locked access', async () => {
-      await expect(sut.getAssetGraph(page.p6, scope())).resolves.toEqual({ entities: [], relations: [] });
-      const { entities } = await sut.getAssetGraph(page.p6, scope({ withLocked: true }));
-      expect(entities.map(({ name, pageCount }) => [name, pageCount])).toEqual([['Ann Example', 5]]);
+    it('counts locked pages only with locked access', async () => {
+      const { entities } = await sut.getAssetGraph(page.p6, scope());
+      expect(nameAndCount(entities)).toEqual([['Ann Example', 4]]);
+      const locked = await sut.getAssetGraph(page.p6, scope({ withLocked: true }));
+      expect(nameAndCount(locked.entities)).toEqual([['Ann Example', 5]]);
     });
   });
 
@@ -332,6 +344,20 @@ describe(JournalGraphRepository.name, () => {
         expect.objectContaining({ name: 'Bob Hidden', pageCount: 1, firstDate: '2001-01-15' }),
       );
       await expect(sut.getEntity(999, scope())).resolves.toBeUndefined();
+    });
+
+    it("counts a partner's pages, as the text search does, but never a partner's locked page", async () => {
+      const partners = scope({ userIds: [owner, other], withLocked: true });
+      await expect(sut.getEntity(5, partners)).resolves.toEqual(
+        expect.objectContaining({ pageCount: 1, firstDate: '2001-01-15' }),
+      );
+      await expect(sut.getEntity(1, partners)).resolves.toEqual(expect.objectContaining({ pageCount: 6 }));
+    });
+
+    it('counts every page of the album, whoever owns it', async () => {
+      await expect(sut.getEntity(5, scope({ albumId: otherAlbumId }))).resolves.toEqual(
+        expect.objectContaining({ pageCount: 1 }),
+      );
     });
   });
 

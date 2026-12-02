@@ -3,8 +3,9 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { mapAsset } from 'src/dtos/asset-response.dto.js';
 import { JournalGraphService } from 'src/services/journal-graph.service.js';
 import { AssetFactory } from 'test/factories/asset.factory.js';
+import { PartnerFactory } from 'test/factories/partner.factory.js';
 import { authStub } from 'test/fixtures/auth.stub.js';
-import { getForAsset } from 'test/mappers.js';
+import { getForAsset, getForPartner } from 'test/mappers.js';
 import { newUuid } from 'test/small.factory.js';
 import { ServiceMocks, newTestService } from 'test/utils.js';
 
@@ -15,10 +16,11 @@ describe(JournalGraphService.name, () => {
   let sut: JournalGraphService;
   let mocks: ServiceMocks;
   const auth = authStub.user1;
-  const scope = { userId: auth.user.id, withLocked: false, albumId: undefined };
+  const scope = { userId: auth.user.id, userIds: [auth.user.id], withLocked: false, albumId: undefined };
 
   beforeEach(() => {
     ({ sut, mocks } = newTestService(JournalGraphService));
+    mocks.partner.getAll.mockResolvedValue([]);
   });
 
   describe('getAsset', () => {
@@ -76,8 +78,22 @@ describe(JournalGraphService.name, () => {
       await sut.getAsset(authStub.adminWithElevatedPermission, id);
       expect(mocks.journalGraph.getAssetGraph).toHaveBeenCalledWith(id, {
         userId: authStub.adminWithElevatedPermission.user.id,
+        userIds: [authStub.adminWithElevatedPermission.user.id],
         withLocked: true,
         albumId: undefined,
+      });
+    });
+
+    it('counts the pages of partners who share their timeline, as the text search does', async () => {
+      const id = newUuid();
+      const partner = PartnerFactory.create({ sharedWithId: auth.user.id, inTimeline: true });
+      mocks.partner.getAll.mockResolvedValue([getForPartner(partner)]);
+      mocks.access.asset.checkOwnerAccess.mockResolvedValue(new Set([id]));
+      mocks.journalGraph.getAssetGraph.mockResolvedValue({ entities: [], relations: [] });
+      await sut.getAsset(auth, id);
+      expect(mocks.journalGraph.getAssetGraph).toHaveBeenCalledWith(id, {
+        ...scope,
+        userIds: [auth.user.id, partner.sharedById],
       });
     });
   });
@@ -220,10 +236,11 @@ describe(JournalGraphService.name, () => {
 
       mocks.access.album.checkOwnerAccess.mockResolvedValue(new Set([albumId]));
       await sut.search(auth, { query: 'ann', size: 100, albumId, page: 2 });
-      expect(mocks.journalGraph.findEntities).toHaveBeenCalledWith('ann', { ...scope, albumId });
+      // an album search counts every page of the album, whoever owns it (the all-text album search)
+      expect(mocks.journalGraph.findEntities).toHaveBeenCalledWith('ann', { ...scope, userIds: undefined, albumId });
       expect(mocks.journalGraph.searchPages).toHaveBeenCalledWith(
         [1],
-        { ...scope, albumId },
+        { ...scope, userIds: undefined, albumId },
         { page: 2, size: 100, withExif: undefined },
       );
     });

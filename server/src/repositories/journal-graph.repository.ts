@@ -5,6 +5,7 @@ import { type Expression, type Kysely, type OrderByDirection, sql } from 'kysely
 import { InjectKysely } from 'nestjs-kysely';
 import { columns } from 'src/database.js';
 import { DummyValue, GenerateSql } from 'src/decorators.js';
+import { AssetVisibility } from 'src/enum.js';
 import { DB } from 'src/schema/index.js';
 import { wholeWordPattern } from 'src/utils/all-text-search.js';
 import { searchAssetBuilderLegacy, withDefaultVisibility, withExif as withExifLeft } from 'src/utils/database.js';
@@ -15,11 +16,13 @@ export const JOURNAL_GRAPH_CONNECTION_LIMIT = 200;
 export const JOURNAL_GRAPH_SEARCH_ENTITY_LIMIT = 25;
 
 /**
- * Whose pages count, and which of them. Pages are the viewer's own assets, never trashed; locked ones only with an
- * elevated session (`withLocked`). With `albumId`, only pages in that album, timeline and archived, as the album grid
- * shows them (the same rules as the all-text search).
+ * Which pages the lists and counts show: the access rule of the all-text search (fork: all text). Without `albumId`,
+ * the assets of `userIds` (the viewer and the partners who share their timeline; the viewer alone when not given).
+ * With `albumId` (read access checked by the caller), every page in that album, whoever owns it, timeline and
+ * archived, as the album grid shows them. Never trashed; locked pages only the viewer's own, and only with an elevated
+ * session (`withLocked`).
  */
-export type JournalGraphScope = { userId: string; withLocked: boolean; albumId?: string };
+export type JournalGraphScope = { userId: string; userIds?: string[]; withLocked: boolean; albumId?: string };
 
 export type JournalGraphPageOptions = { page: number; size: number; order?: OrderByDirection; withExif?: boolean };
 
@@ -41,13 +44,16 @@ export class JournalGraphRepository {
    */
   private visibleAssets(scope: JournalGraphScope) {
     return searchAssetBuilderLegacy(this.db, {
-      userIds: [scope.userId],
+      userIds: scope.albumId ? undefined : (scope.userIds ?? [scope.userId]),
       viewingUserId: scope.userId,
       withDeleted: false,
       albumIds: scope.albumId ? [scope.albumId] : undefined,
       visibility: scope.albumId || scope.withLocked ? undefined : 'not-locked',
     })
       .where('asset.deletedAt', 'is', null)
+      .where((eb) =>
+        eb.or([eb('asset.visibility', '!=', AssetVisibility.Locked), eb('asset.ownerId', '=', scope.userId)]),
+      )
       .$if(!!scope.albumId, withDefaultVisibility);
   }
 
@@ -99,14 +105,17 @@ export class JournalGraphRepository {
     return !!row;
   }
 
-  /** The entities named on one page and the relations it is evidence for; empty when the page is not visible. */
+  /**
+   * The entities named on one page and the relations it is evidence for. The caller has checked read access to the
+   * page (requireAccess: own, partner, shared album), so the page itself is not filtered; the page counts are over the
+   * pages the lists show (scope).
+   */
   @GenerateSql({ params: [DummyValue.UUID, { userId: DummyValue.UUID, withLocked: false }] })
   async getAssetGraph(assetId: string, scope: JournalGraphScope) {
     const entitiesQuery = this.db
       .with('page_entity', (db) =>
         db
           .selectFrom('journal_graph_mention as mention')
-          .innerJoin(this.visiblePages(scope), 'page.id', 'mention.assetId')
           .select(['mention.entityId', 'mention.name as nameOnPage', 'mention.unsure'])
           .where('mention.assetId', '=', assetId),
       )
@@ -139,7 +148,7 @@ export class JournalGraphRepository {
       )
       .selectFrom('page_entity')
       .innerJoin('journal_graph_entity as entity', 'entity.id', 'page_entity.entityId')
-      .innerJoin('page_count', 'page_count.entityId', 'page_entity.entityId')
+      .leftJoin('page_count', 'page_count.entityId', 'page_entity.entityId')
       .select([
         'entity.id',
         'entity.type',
@@ -148,7 +157,7 @@ export class JournalGraphRepository {
         'entity.note',
         'page_entity.nameOnPage',
         'page_entity.unsure',
-        sql<number>`page_count."pageCount"::int`.as('pageCount'),
+        sql<number>`coalesce(page_count."pageCount", 0)::int`.as('pageCount'),
       ])
       .orderBy(entityTypeOrder(sql.ref('entity.type')))
       .orderBy('entity.name')
@@ -156,7 +165,6 @@ export class JournalGraphRepository {
 
     const relationsQuery = this.db
       .selectFrom('journal_graph_evidence as evidence')
-      .innerJoin(this.visiblePages(scope), 'page.id', 'evidence.assetId')
       .innerJoin('journal_graph_relation as relation', 'relation.id', 'evidence.relationId')
       .innerJoin('journal_graph_entity as src', 'src.id', 'relation.srcId')
       .innerJoin('journal_graph_entity as dst', 'dst.id', 'relation.dstId')
