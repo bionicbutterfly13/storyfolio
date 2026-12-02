@@ -98,6 +98,7 @@ describe(ExpandingSearch.name, () => {
     expect(search.items.map(({ id }) => id)).toEqual(['w1']);
     expect(search.stage).toBe('related');
     expect(search.canAutoLoad).toBe(false);
+    expect(search.failed).toBe('related');
     // an explicit request ("more related pages") tries again and shows the failure
     await expect(search.next()).rejects.toThrow('embedding service down');
     expect(related).toHaveBeenCalledTimes(2);
@@ -137,6 +138,94 @@ describe(ExpandingSearch.name, () => {
     search.remove(['old', 'r-new']);
     expect(search.items.map(({ id }) => id)).toEqual(['new', 'r-old']);
     expect(search.count('related')).toBe(1);
+  });
+});
+
+// fork: journal graph - the pages that involve a person, place, event, group or thing the query names: after the
+// contains group, before the related pages; paged and loaded on scroll like the word groups
+describe('connected group', () => {
+  it('comes after the contains group and before related pages, each asset once, by date', async () => {
+    const w1 = asset('w1', '1994-07-26');
+    const p1 = asset('p1', '1994-08-01');
+    const c1 = asset('c1', '1994-05-01');
+    const c2 = asset('c2', '1994-01-01');
+    const r1 = asset('r1', '1994-02-01');
+    const connected = pages({ items: [w1, p1, c1, c2], nextPage: null });
+    const search = new ExpandingSearch({
+      word: pages({ items: [w1], nextPage: null }),
+      partial: pages({ items: [p1], nextPage: null }),
+      connected,
+      related: pages({ items: [c1, r1], nextPage: null }),
+    });
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'p1', 'c2', 'c1', 'r1']);
+    expect(search.sectionOf(w1)).toBe('word');
+    expect(search.sectionOf(p1)).toBe('partial');
+    expect(search.sectionOf(c1)).toBe('connected');
+    expect([search.count('connected'), search.count('related')]).toEqual([2, 1]);
+  });
+
+  it('pages like the word groups: each further page on the next scroll, then the related pages', async () => {
+    const connected = pages(
+      { items: [asset('c1', '1994-01-01')], nextPage: '2' },
+      { items: [asset('c2', '1994-01-02')], nextPage: null },
+    );
+    const related = pages({ items: [asset('r1', '1994-01-03')], nextPage: null });
+    const search = new ExpandingSearch({
+      word: pages({ items: [asset('w1', '1994-01-01')], nextPage: null }),
+      connected,
+      related,
+    });
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'c1']);
+    expect(search.stage).toBe('connected');
+    expect(search.canAutoLoad).toBe(true);
+    expect(related).not.toHaveBeenCalled();
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'c1', 'c2', 'r1']);
+    expect(connected.mock.calls.map(([page]) => page)).toEqual([1, 2]);
+  });
+
+  it('keeps the word matches when the graph fails in their load; a scroll never retries, a request does', async () => {
+    const connected = vi.fn((_: number) => Promise.reject<SearchPage>(new Error('graph down')));
+    const related = pages({ items: [asset('r1', '1994-01-03')], nextPage: null });
+    const search = new ExpandingSearch({
+      word: pages({ items: [asset('w1', '1994-01-01')], nextPage: null }),
+      connected,
+      related,
+    });
+    expect(await search.next()).toBe(1);
+    expect(search.items.map(({ id }) => id)).toEqual(['w1']);
+    expect(search.stage).toBe('connected');
+    expect(search.failed).toBe('connected');
+    expect(search.canAutoLoad).toBe(false);
+    expect(related).not.toHaveBeenCalled();
+    // the explicit retry shows the failure
+    await expect(search.next()).rejects.toThrow('graph down');
+    // a retry that works goes on as usual
+    connected.mockImplementationOnce(() => Promise.resolve({ items: [asset('c1', '1994-01-02')], nextPage: null }));
+    await search.next();
+    expect(search.failed).toBeUndefined();
+    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'c1', 'r1']);
+  });
+
+  it('reports a failed graph request when there is nothing else to show', async () => {
+    const search = new ExpandingSearch({
+      word: pages({ items: [], nextPage: null }),
+      connected: vi.fn(() => Promise.reject<SearchPage>(new Error('graph down'))),
+    });
+    await expect(search.next()).rejects.toThrow('graph down');
+    expect(search.failed).toBeUndefined();
+  });
+
+  it('without a connected fetcher nothing changes: whole words, then related pages', async () => {
+    const search = new ExpandingSearch({
+      word: pages({ items: [asset('w1', '1994-01-01')], nextPage: null }),
+      related: pages({ items: [asset('r1', '1994-01-03')], nextPage: null }),
+    });
+    await search.next();
+    expect(search.items.map(({ id }) => id)).toEqual(['w1', 'r1']);
+    expect(search.count('connected')).toBe(0);
   });
 });
 

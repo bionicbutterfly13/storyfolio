@@ -16,15 +16,17 @@ import { assetFactory } from '@test-data/factories/asset-factory';
 import { userAdminFactory } from '@test-data/factories/user-factory';
 import AlbumPage from '../../../routes/(user)/albums/[albumId=id]/[[photos=photos]]/[[assetId=id]]/+page.svelte';
 
-const { searchAllText, searchDescriptionSemantic, location } = vi.hoisted(() => ({
+const { searchAllText, searchDescriptionSemantic, searchJournalGraph, location, featureFlags } = vi.hoisted(() => ({
   searchAllText: vi.fn(),
   searchDescriptionSemantic: vi.fn(),
+  searchJournalGraph: vi.fn(), // fork: journal graph
   location: { href: 'http://localhost/albums/x' },
+  featureFlags: { map: false, smartSearch: false, search: true, journalGraph: false },
 }));
 
 vi.mock('@immich/sdk', async () => {
   const actual = await vi.importActual<typeof import('@immich/sdk')>('@immich/sdk');
-  return { ...actual, searchAllText, searchDescriptionSemantic };
+  return { ...actual, searchAllText, searchDescriptionSemantic, searchJournalGraph };
 });
 vi.mock('$app/navigation', () => ({
   goto: vi.fn(),
@@ -52,7 +54,7 @@ vi.mock('$app/state', async () => {
   };
 });
 vi.mock('$lib/managers/feature-flags-manager.svelte', () => ({
-  featureFlagsManager: { value: { map: false, smartSearch: false, search: true } },
+  featureFlagsManager: { value: featureFlags },
 }));
 vi.mock(
   '$lib/components/timeline/Timeline.svelte',
@@ -335,6 +337,68 @@ describe('album page search, expanded (default)', () => {
     await waitFor(() => expect(searchDescriptionSemantic).toHaveBeenCalledTimes(2));
     expect(searchDescriptionSemantic.mock.calls[1][0].descriptionSemanticSearchDto.page).toBe(2);
     await waitFor(() => expect(sut.getAllByTestId('dated-result')).toHaveLength(6));
+  });
+
+  // fork: journal graph - the album's pages that involve a person, place, event, group or thing the query names
+  describe('connected group', () => {
+    const g1 = pageAsset('g1', '1993-05-01T08:00:00.000Z', 'Lunch with Ann at the diner.');
+    const ann = { id: 7, name: 'Ann Example', type: 'person', kind: null, note: null, pageCount: 2 };
+
+    afterEach(() => {
+      featureFlags.journalGraph = false;
+    });
+
+    it('lists them between the whole words and the related pages, scoped to the album, with the named entities', async () => {
+      featureFlags.journalGraph = true;
+      serve();
+      searchJournalGraph.mockResolvedValue({ entities: [ann], assets: { items: [w1, g1], nextPage: null }, total: 2 });
+      const value = album();
+      const sut = renderAlbum(value, '?q=ann');
+      await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(3), { timeout: 30_000 });
+      expect(sut.getAllByTestId('result-section-header').map((header) => header.dataset.section)).toEqual([
+        'word',
+        'connected',
+        'related',
+      ]);
+      expect(sut.getAllByTestId('result-section-header')[1]).toHaveTextContent(
+        'Connected through people, places and events',
+      );
+      expect(searchJournalGraph.mock.calls.map(([{ journalGraphSearchDto }]) => journalGraphSearchDto)).toEqual([
+        { query: 'ann', page: 1, withExif: true, excludeWholeWordMatches: true, albumId: value.id },
+      ]);
+      // w1 stays in the whole-word group
+      expect(sut.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toEqual([
+        'w2',
+        'w1',
+        'g1',
+        'r2',
+        'f1',
+        'r1',
+      ]);
+      const chip = sut.getByTestId('entity-chip');
+      expect(chip).toHaveTextContent('Ann Example');
+      expect(chip).toHaveAttribute('href', '/journal-graph/7');
+    });
+
+    it('keeps the whole-word matches when the graph request fails, and offers to try again', async () => {
+      featureFlags.journalGraph = true;
+      serve();
+      searchJournalGraph.mockRejectedValueOnce(new Error('graph down'));
+      const sut = renderAlbum(album(), '?q=ann');
+      await waitFor(() => expect(sut.getByTestId('connected-failed')).toBeInTheDocument(), { timeout: 30_000 });
+      expect(sut.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toEqual(['w2', 'w1']);
+      searchJournalGraph.mockResolvedValueOnce({ entities: [ann], assets: { items: [g1], nextPage: null }, total: 1 });
+      await fireEvent.click(sut.getByTestId('connected-retry'));
+      await waitFor(() => expect(sut.queryByTestId('connected-failed')).toBeNull());
+      expect(sut.getAllByTestId('dated-result').map((row) => row.dataset.assetId)).toContain('g1');
+    });
+
+    it('asks the graph nothing without the server feature', async () => {
+      serve();
+      const sut = renderAlbum(album(), '?q=ann');
+      await waitFor(() => expect(sut.getAllByTestId('result-section-header')).toHaveLength(2), { timeout: 30_000 });
+      expect(searchJournalGraph).not.toHaveBeenCalled();
+    });
   });
 
   it('switching the meaning search off goes back to the whole-word search with no groups', async () => {

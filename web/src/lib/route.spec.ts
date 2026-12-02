@@ -24,6 +24,14 @@ describe('Route', () => {
     });
   });
 
+  // fork: journal graph
+  describe(Route.journalGraphEntity.name, () => {
+    it('links an entity, and the pages it shares with another one', () => {
+      expect(Route.journalGraphEntity({ id: 7 })).toBe('/journal-graph/7');
+      expect(Route.journalGraphEntity({ id: 7, with: 12 })).toBe('/journal-graph/7?with=12');
+    });
+  });
+
   describe(Route.viewSharedLink.name, () => {
     it('should work with key', () => {
       expect(Route.viewSharedLink({ key: 'uuid-key' })).toBe('/share/uuid-key');

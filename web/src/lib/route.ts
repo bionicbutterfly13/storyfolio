@@ -114,6 +114,10 @@ export const Route = {
   // fork: entry dates
   entryDates: (params?: { date?: string; md?: string }) => '/entry-dates' + asQueryString(params),
 
+  // fork: journal graph - an entity of the graph; `with` lists only the pages that involve both
+  journalGraphEntity: ({ id, with: withId }: { id: number; with?: number }) =>
+    `/journal-graph/${id}` + asQueryString({ with: withId }),
+
   // sharing
   sharing: () => '/sharing',
 

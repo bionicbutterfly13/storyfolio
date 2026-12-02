@@ -13,6 +13,8 @@ import { type JournalFilter, journalParams } from '$lib/managers/journal-filter-
 import { RELATED_PAGE_SIZE, type SectionFetchers } from '$lib/utils/expanding-search';
 // fork: search expand
 import { handleError } from '$lib/utils/handle-error';
+// fork: journal graph
+import { type ConnectedOptions, connectedFetcher, graphFitsJournalFilter } from '$lib/utils/journal-graph';
 
 // fork: journal filter
 
@@ -29,10 +31,23 @@ export type SearchContext = {
   expanded?: boolean;
   /** fork: meaning search - the related-by-meaning group of an all-text search (default on) */
   meaning?: boolean;
+  /** fork: journal graph - the connected group of an all-text search (the server feature journalGraph; default off) */
+  connected?: boolean;
+  /** fork: journal graph - receives the entities the query names */
+  onEntities?: ConnectedOptions['onEntities'];
 };
 
 const isSmart = (terms: SearchTerms, smartSearchEnabled: boolean) =>
   ('query' in terms || 'queryAssetId' in terms) && smartSearchEnabled;
+
+/**
+ * fork: search expand - an all-text search runs as groups (ExpandingSearch) when any group after the whole words is
+ * on; with none it is the plain whole-word search. fork: journal graph - the connected group counts as one.
+ */
+export const isExpandedAllText = (
+  terms: SearchTerms,
+  { expanded, meaning, connected }: { expanded: boolean; meaning: boolean; connected: boolean },
+) => terms.allText !== undefined && (expanded || meaning || connected);
 
 /** Text-match searches are ordered by date; semantic ones (smart, page text) stay relevance-ranked. */
 export const isDateOrderedSearch = (terms: SearchTerms, smartSearchEnabled: boolean) =>
@@ -93,7 +108,7 @@ export type SearchPageOutcome = 'done' | 'failed' | 'stale';
  */
 export const allTextFetchers = (
   searchDto: SearchTerms,
-  { order, journal, expanded = true, meaning = true }: SearchContext,
+  { order, journal, expanded = true, meaning = true, connected = false, onEntities }: SearchContext,
 ): SectionFetchers => {
   const { allText = '', ...otherFilters } = searchDto;
   const journalFilter = journal ? journalParams(journal) : {};
@@ -120,6 +135,8 @@ export const allTextFetchers = (
     word: (page) => allTextPage(page, false),
     // fork: search groups - "Carolina" for "carol", "speedbumper" for "bump": a group of its own
     ...(expanded && { partial: (page: number) => allTextPage(page, true) }),
+    // fork: journal graph - the pages that involve a person, place, event, group or thing the query names
+    ...(connected && graphFitsJournalFilter(journal) && { connected: connectedFetcher(allText, { onEntities }) }),
     // fork: meaning search - only with the top-bar switch on
     ...(meaning && {
       related: (page: number) =>

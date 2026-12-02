@@ -3,6 +3,8 @@
 import { AssetOrder, type AssetResponseDto, searchAllText, searchDescriptionSemantic } from '@immich/sdk';
 import { type JournalFilter, journalParams } from '$lib/managers/journal-filter-manager.svelte';
 import { RELATED_PAGE_SIZE, type SectionFetchers } from '$lib/utils/expanding-search';
+// fork: journal graph
+import { type ConnectedOptions, connectedFetcher, graphFitsJournalFilter } from '$lib/utils/journal-graph';
 
 // fork: search expand
 
@@ -76,11 +78,22 @@ export const searchAlbumRelated = (albumId: string, query: string, { page, journ
 /**
  * fork: search expand - the album search as groups: whole words, then the pages closest in meaning.
  * `meaning` false (fork: meaning search - the top-bar switch) is the earlier search: whole words only.
+ * fork: journal graph - with `connected` (the server feature journalGraph) the album's pages that involve an entity
+ * the query names come between them.
  */
 export const albumSearchFetchers = (
   albumId: string,
   query: string,
-  { order, journal, meaning }: { order: AssetOrder; journal: JournalFilter; meaning: boolean },
+  {
+    order,
+    journal,
+    meaning,
+    connected = false,
+    onEntities,
+  }: { order: AssetOrder; journal: JournalFilter; meaning: boolean; connected?: boolean } & Pick<
+    ConnectedOptions,
+    'onEntities'
+  >,
 ): SectionFetchers => {
   const pageOf = async (request: Promise<{ assets: { items: AssetResponseDto[]; nextPage: string | null } }>) => {
     const { assets } = await request;
@@ -89,6 +102,8 @@ export const albumSearchFetchers = (
   return {
     word: (page) => pageOf(searchAlbumPageText(albumId, query, { page, order, journal })),
     // fork: exact words - no word-forms group
+    ...(connected &&
+      graphFitsJournalFilter(journal) && { connected: connectedFetcher(query, { albumId, onEntities }) }),
     ...(meaning && {
       related: (page: number) => pageOf(searchAlbumRelated(albumId, query, { page, journal })),
     }),

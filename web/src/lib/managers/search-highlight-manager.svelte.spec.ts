@@ -96,6 +96,9 @@ describe(SearchHighlightManager.name, () => {
     expect(wantsPassage('partial', 0)).toBe(true);
     expect(wantsPassage('word', 1)).toBe(false);
     expect(wantsPassage(undefined, 0)).toBe(false);
+    // fork: journal graph - a page found through the graph names the entity, rarely the word: no passage request
+    expect(wantsPassage('connected', 0)).toBe(false);
+    expect(wantsPassage('connected', 1)).toBe(false);
 
     sut.begin('rain', () => 'word');
     expect(sut.wantsPassage('a1', 0)).toBe(true);

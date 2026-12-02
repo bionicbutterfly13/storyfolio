@@ -269,5 +269,97 @@ describe('DatedResults', () => {
       renderGroups({ onPassageWanted });
       expect(onPassageWanted.mock.calls.map(([asset]) => asset.id)).toEqual(['r1']);
     });
+
+    // fork: journal graph - pages that involve a person, place, event, group or thing the query names
+    describe('connected group', () => {
+      const connected = page('g1', '2016-01-01T08:00:00.000Z', 'Lunch with Ann at the diner.');
+      const withConnected: Record<string, string> = { ...sections, g1: 'connected' };
+      const entity = (id: number, name: string) => ({
+        id,
+        name,
+        type: 'person',
+        kind: null,
+        note: null,
+        pageCount: id,
+      });
+      const renderConnected = (props: Record<string, unknown> = {}) =>
+        renderGroups({
+          assets: [related, partial, exact, connected],
+          sectionOf: (asset: { id: string }) => withConnected[asset.id],
+          ...props,
+        });
+
+      it('comes after the contains group and before the meaning search, under a blue line and its heading', () => {
+        renderConnected();
+        const order = [
+          ...document.querySelectorAll('[data-testid="result-section-header"], [data-testid$="-divider"]'),
+        ].map((element) => (element as HTMLElement).dataset.section ?? (element as HTMLElement).dataset.testid);
+        expect(order).toEqual([
+          'word',
+          'partial-divider',
+          'partial',
+          'connected-divider',
+          'connected',
+          'related-divider',
+          'related',
+        ]);
+        expect(screen.getByTestId('connected-divider')).toHaveClass('h-1', 'bg-blue-500');
+        expect(
+          screen.getAllByTestId('result-section-header').find((header) => header.dataset.section === 'connected'),
+        ).toHaveTextContent('search_section_connected');
+      });
+
+      it('shows the entities the query names under its heading, 8 at most, then "+N more"', async () => {
+        const entities = Array.from({ length: 10 }, (_, index) => entity(index + 1, `Person ${index + 1}`));
+        renderConnected({ connectedEntities: entities });
+        const row = screen.getByTestId('query-entities');
+        const header = screen
+          .getAllByTestId('result-section-header')
+          .find((element) => element.dataset.section === 'connected')!;
+        // directly under the heading, before the first date group of the connected pages
+        expect(header.nextElementSibling).toBe(row);
+        const chips = within(row).getAllByTestId('entity-chip');
+        expect(chips).toHaveLength(8);
+        expect(chips[0]).toHaveAttribute('href', '/journal-graph/1');
+        expect(chips[0]).toHaveTextContent('Person 1');
+        expect(within(chips[0]).getByTestId('entity-type')).toHaveTextContent('journal_graph_type_person');
+        expect(within(chips[0]).getByTestId('entity-page-count')).toHaveTextContent('date_group_page_count');
+        const more = within(row).getByTestId('query-entities-more');
+        expect(more).toHaveTextContent('journal_graph_more');
+        await fireEvent.click(more);
+        expect(within(row).getAllByTestId('entity-chip')).toHaveLength(10);
+      });
+
+      it('keeps the heading and the chips when every connected page was listed above', () => {
+        renderGroups({ connectedEntities: [entity(3, 'Ann Example')] });
+        expect(screen.getAllByTestId('result-section-header').map((header) => header.dataset.section)).toContain(
+          'connected',
+        );
+        expect(screen.getByTestId('entity-chip')).toHaveTextContent('Ann Example');
+      });
+
+      it('marks the search words on its pages and asks for no passage', () => {
+        vi.stubGlobal('IntersectionObserver', undefined);
+        const onPassageWanted = vi.fn();
+        renderConnected({ onPassageWanted, passageOf: () => ({ start: 0, end: 5 }) });
+        expect(onPassageWanted.mock.calls.map(([asset]) => asset.id)).toEqual(['r1']);
+        expect(rowOf('g1').querySelector('mark[data-passage]')).toBeNull();
+      });
+
+      it('offers to try again when the graph request failed', async () => {
+        const onRetryConnected = vi.fn();
+        renderGroups({ onRetryConnected });
+        expect(screen.getByTestId('connected-failed')).toHaveTextContent('journal_graph_connected_failed');
+        await fireEvent.click(screen.getByTestId('connected-retry'));
+        expect(onRetryConnected).toHaveBeenCalledOnce();
+      });
+
+      it('shows nothing of it without connected pages or entities', () => {
+        renderGroups();
+        expect(screen.queryByTestId('query-entities')).toBeNull();
+        expect(screen.queryByTestId('connected-divider')).toBeNull();
+        expect(screen.queryByTestId('connected-failed')).toBeNull();
+      });
+    });
   });
 });

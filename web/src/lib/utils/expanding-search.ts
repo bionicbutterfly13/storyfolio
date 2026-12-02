@@ -3,14 +3,21 @@
 // meaning (page-text embeddings). Each asset is listed once, in the first group that found it; the groups follow each
 // other, the first two in date order, the related pages by relevance. ('forms', words that start with a term, is the
 // earlier middle group; no search uses it since 2026-11-22.) A search without a `related` fetcher has no related
-// pages (fork: meaning search - the top-bar switch).
+// pages (fork: meaning search - the top-bar switch). fork: journal graph - a `connected` group between the contains
+// group and the related pages: the pages that involve a person, place, event, group or thing the query names.
 import type { AssetResponseDto } from '@immich/sdk';
 import { groupByDay } from '$lib/utils/dated-results.svelte';
 
-export type ResultSection = 'word' | 'forms' | 'partial' | 'related';
+export type ResultSection = 'word' | 'forms' | 'partial' | 'connected' | 'related';
 
 /** Display order of the groups. */
-export const RESULT_SECTIONS: readonly ResultSection[] = ['word', 'forms', 'partial', 'related'];
+export const RESULT_SECTIONS: readonly ResultSection[] = ['word', 'forms', 'partial', 'connected', 'related'];
+
+/**
+ * fork: journal graph - groups another service answers (the journal graph, text embeddings): when one fails in a load
+ * that already found pages, those pages stay and the group waits for an explicit request.
+ */
+const SOFT_FAILING_SECTIONS: ReadonlySet<ResultSection> = new Set(['connected', 'related']);
 
 /**
  * How many related-by-meaning pages one load adds (the first batch loads on its own, later ones on request): 5 at a
@@ -26,6 +33,8 @@ export type SectionFetchers = {
   forms?: (page: number) => Promise<SearchPage>;
   /** fork: search groups - terms inside longer words, whole-word matches left out (server: partialWords) */
   partial?: (page: number) => Promise<SearchPage>;
+  /** fork: journal graph - pages involving an entity the query names (POST journal-graph/search) */
+  connected?: (page: number) => Promise<SearchPage>;
   related?: (page: number) => Promise<SearchPage>;
 };
 
@@ -56,7 +65,8 @@ export class ExpandingSearch {
   #page = 1;
   #items: AssetResponseDto[] = [];
   #relatedBatches = 0;
-  #relatedFailed = false;
+  /** fork: journal graph - the current group failed in a load that kept earlier pages (SOFT_FAILING_SECTIONS) */
+  #failed = false;
   readonly #sections = new Map<string, ResultSection>();
 
   constructor(fetchers: SectionFetchers, { descending = false }: { descending?: boolean } = {}) {
@@ -82,7 +92,12 @@ export class ExpandingSearch {
   get canAutoLoad() {
     // fork: meaning search - related pages sit apart under a divider; their first batch loads by itself, because the
     // top-bar switch is the request (before that only on a button under the list)
-    return !this.done && (this.stage !== 'related' || (this.#relatedBatches === 0 && !this.#relatedFailed));
+    return !this.done && !this.#failed && (this.stage !== 'related' || this.#relatedBatches === 0);
+  }
+
+  /** fork: journal graph - the group whose load failed while earlier pages stayed; only a request tries it again. */
+  get failed(): ResultSection | undefined {
+    return this.#failed ? this.stage : undefined;
   }
 
   /** All results so far in display order. */
@@ -131,16 +146,17 @@ export class ExpandingSearch {
         // fork: meaning search - the first related batch shares a load with the word matches: when it fails (text
         // embedding off or down) the matches already found still show, and no scroll tries again; an explicit
         // request does, and shows the failure. With nothing else to show the failure is reported at once.
-        if (section === 'related' && request > 0 && this.#items.length > 0) {
-          this.#relatedFailed = true;
+        // fork: journal graph - the same for the first connected page (the graph request)
+        if (SOFT_FAILING_SECTIONS.has(section) && request > 0 && this.#items.length > 0) {
+          this.#failed = true;
           break;
         }
         throw error;
       }
       const { items, nextPage } = fetched;
+      this.#failed = false;
       if (section === 'related') {
         this.#relatedBatches++;
-        this.#relatedFailed = false;
       }
       const hasMore = !!nextPage && items.length > 0;
       if (hasMore) {

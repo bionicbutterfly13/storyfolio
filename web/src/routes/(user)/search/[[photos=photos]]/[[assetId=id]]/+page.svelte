@@ -32,6 +32,7 @@
   import {
     type AlbumResponseDto,
     type AssetResponseDto,
+    type JournalGraphSearchEntityDto, // fork: journal graph
     getPerson,
     getTagById,
     AssetOrder, // fork: all text
@@ -56,6 +57,7 @@
     allTextFetchers, // fork: search expand
     getResultsDateOrder, // fork: chrono arrows
     isDateOrderedSearch,
+    isExpandedAllText, // fork: journal graph
     SearchPageLoader,
     type SearchTerms,
   } from '$lib/utils/search-request';
@@ -173,6 +175,8 @@
     searchResultAlbums = [];
     expandingSearch = undefined; // fork: search expand
     canLoadMoreRelated = false;
+    connectedEntities = []; // fork: journal graph
+    connectedFailed = false;
     // fork: search groups, meaning highlight - the viewer opened from these results reads their groups and passages
     // (passages belong to the meaning search: with its switch off, or without text embedding on the server, none
     // is asked)
@@ -186,17 +190,26 @@
 
   // fork: search expand - an all-text search lists whole-word matches, then the words that contain a term, then
   // the pages closest in meaning (labelled groups). Each later group has its own top-bar switch (fork: meaning
-  // search); with both off it is the plain whole-word search
+  // search); with both off it is the plain whole-word search. fork: journal graph - with the server's journalGraph
+  // feature the pages connected through the people, places and events the query names come before the related ones
   let expandingSearch: ExpandingSearch | undefined;
   let canLoadMoreRelated = $state(false);
+  let graphSearch = $derived(featureFlagsManager.value.journalGraph);
+  let connectedEntities = $state<JournalGraphSearchEntityDto[]>([]);
+  let connectedFailed = $state(false);
   let expandedAllText = $derived(
-    terms.allText !== undefined && (searchExpandManager.expanded || meaningSearchManager.enabled),
+    isExpandedAllText(terms, {
+      expanded: searchExpandManager.expanded,
+      meaning: meaningSearchManager.enabled,
+      connected: graphSearch,
+    }),
   );
   const sectionOf = (asset: AssetResponseDto) => expandingSearch?.sectionOf(asset);
 
-  const loadExpanded = async ({ related = false } = {}) => {
+  /** `request`: a button under the list ("more related pages"; fork: journal graph - the graph's "Retry"). */
+  const loadExpanded = async ({ request = false } = {}) => {
     if (!expandingSearch) {
-      expandingSearch = new ExpandingSearch(
+      const search: ExpandingSearch = new ExpandingSearch(
         allTextFetchers(
           { withExif: true, ...terms },
           {
@@ -205,11 +218,22 @@
             journal: journalFilterManager.requestFilter,
             expanded: searchExpandManager.expanded,
             meaning: meaningSearchManager.enabled,
+            connected: graphSearch, // fork: journal graph
+            onEntities: (entities) => {
+              if (expandingSearch === search) {
+                connectedEntities = entities;
+              }
+            },
           },
         ),
         { descending: searchOrderManager.order === AssetOrder.Desc },
       );
-    } else if (related ? expandingSearch.stage !== 'related' : !expandingSearch.canAutoLoad) {
+      expandingSearch = search;
+    } else if (
+      request
+        ? expandingSearch.stage !== 'related' && expandingSearch.failed === undefined
+        : !expandingSearch.canAutoLoad
+    ) {
       nextPage = 0;
       return;
     }
@@ -221,6 +245,7 @@
         searchResultAssets = current.items;
         nextPage = current.canAutoLoad ? 1 : 0;
         canLoadMoreRelated = current.stage === 'related' && !current.canAutoLoad;
+        connectedFailed = current.failed === 'connected'; // fork: journal graph
       },
       $t('loading_search_results_failed'),
     );
@@ -476,7 +501,9 @@
           sectionOf={expandedAllText ? sectionOf : undefined}
           onOpen={(asset) => void navigateToAsset(asset)}
           onEndReached={() => void loadNextPage()}
-          onMoreRelated={expandedAllText && canLoadMoreRelated ? () => void loadExpanded({ related: true }) : undefined}
+          onMoreRelated={expandedAllText && canLoadMoreRelated ? () => void loadExpanded({ request: true }) : undefined}
+          {connectedEntities}
+          onRetryConnected={expandedAllText && connectedFailed ? () => void loadExpanded({ request: true }) : undefined}
           passageOf={expandedAllText
             ? (asset) => searchHighlightManager.passageFor(asset.id, asset.exifInfo?.description)
             : undefined}

@@ -5,12 +5,15 @@
   // fork: search expand, meaning search - with the meaning search on (default; the switch above the list) the list
   // has two labelled groups: whole-word matches in date order, then the pages closest in meaning under a red line.
   // The viewer arrows follow the list as shown.
+  // fork: journal graph - with the server's journalGraph feature the album's pages connected through the people,
+  // places and events the query names come between them.
   import DatedResults from '$lib/components/dated-results/DatedResults.svelte';
   import MeaningSearchToggle from '$lib/components/dated-results/MeaningSearchToggle.svelte';
   import GalleryViewer from '$lib/components/shared-components/gallery-viewer/GalleryViewer.svelte';
   import { assetMultiSelectManager } from '$lib/managers/asset-multi-select-manager.svelte';
   import { assetViewerManager } from '$lib/managers/asset-viewer-manager.svelte';
   import { journalFilterManager } from '$lib/managers/journal-filter-manager.svelte';
+  import { featureFlagsManager } from '$lib/managers/feature-flags-manager.svelte';
   import { meaningSearchManager } from '$lib/managers/meaning-search-manager.svelte';
   import type { Viewport } from '$lib/managers/timeline-manager/types';
   import { albumSearchFetchers } from '$lib/utils/album-search';
@@ -18,7 +21,7 @@
   import { ExpandingSearch } from '$lib/utils/expanding-search';
   import { handleError } from '$lib/utils/handle-error';
   import { queryTerms } from '$lib/utils/mentions';
-  import { AssetOrder, type AssetResponseDto } from '@immich/sdk';
+  import { AssetOrder, type AssetResponseDto, type JournalGraphSearchEntityDto } from '@immich/sdk';
   import { Icon, LoadingSpinner } from '@immich/ui';
   import { mdiImageOffOutline } from '@mdi/js';
   import { untrack } from 'svelte';
@@ -37,25 +40,45 @@
   let isLoading = $state(false);
   let loaded = $state(false);
   let canLoadMoreRelated = $state(false);
+  // fork: journal graph
+  let graphSearch = $derived(featureFlagsManager.value.journalGraph);
+  let connectedEntities = $state<JournalGraphSearchEntityDto[]>([]);
+  let connectedFailed = $state(false);
   // the search of the current query; a newer one replaces it, and a reply for the old one is dropped
   let search: ExpandingSearch | undefined;
   const viewport: Viewport = $state({ width: 0, height: 0 });
 
-  /** `related`: the "more related pages" button; otherwise a scroll to the end (never loads past the first batch). */
-  const load = async (reset: boolean, { related = false } = {}) => {
+  /**
+   * `request`: the "more related pages" button (fork: journal graph - or the graph's "Retry"); otherwise a scroll to
+   * the end (never loads past the first related batch).
+   */
+  const load = async (reset: boolean, { request = false } = {}) => {
     if (reset) {
-      search = new ExpandingSearch(
+      const fresh: ExpandingSearch = new ExpandingSearch(
         albumSearchFetchers(albumId, query, {
           order,
           journal: journalFilterManager.requestFilter,
           meaning: meaningSearchManager.enabled,
+          connected: graphSearch,
+          onEntities: (entities) => {
+            if (search === fresh) {
+              connectedEntities = entities;
+            }
+          },
         }),
         { descending: order === AssetOrder.Desc },
       );
+      search = fresh;
       assets = [];
       loaded = false;
       canLoadMoreRelated = false;
-    } else if (!search || isLoading || (related ? search.stage !== 'related' : !search.canAutoLoad)) {
+      connectedEntities = [];
+      connectedFailed = false;
+    } else if (
+      !search ||
+      isLoading ||
+      (request ? search.stage !== 'related' && search.failed === undefined : !search.canAutoLoad)
+    ) {
       return;
     }
     const current = search;
@@ -67,6 +90,7 @@
       }
       assets = current.items;
       canLoadMoreRelated = current.stage === 'related' && !current.canAutoLoad;
+      connectedFailed = current.failed === 'connected';
       loaded = true;
     } catch (error) {
       if (current === search) {
@@ -104,10 +128,12 @@
       descending={order === AssetOrder.Desc}
       keys={!assetViewerManager.isViewing}
       {stickyClass}
-      sectionOf={meaningSearchManager.enabled ? sectionOf : undefined}
+      sectionOf={meaningSearchManager.enabled || graphSearch ? sectionOf : undefined}
       onOpen={(asset) => void navigateToAsset(asset)}
       onEndReached={() => void load(false)}
-      onMoreRelated={canLoadMoreRelated ? () => void load(false, { related: true }) : undefined}
+      onMoreRelated={canLoadMoreRelated ? () => void load(false, { request: true }) : undefined}
+      {connectedEntities}
+      onRetryConnected={connectedFailed ? () => void load(false, { request: true }) : undefined}
     />
   {:else if loaded && !isLoading}
     <div

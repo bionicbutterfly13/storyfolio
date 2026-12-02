@@ -3,6 +3,7 @@
   // with its full page text on the right, a mention counter with previous/next, and an on-demand narrative summary.
   import HighlightedText from '$lib/components/dated-results/HighlightedText.svelte';
   import MentionBar from '$lib/components/dated-results/MentionBar.svelte';
+  import QueryEntityChips from '$lib/components/journal-graph/QueryEntityChips.svelte'; // fork: journal graph
   import { wantsPassage } from '$lib/managers/search-highlight-manager.svelte'; // fork: meaning highlight
   import { locale } from '$lib/stores/preferences.store';
   import { getAssetMediaUrl } from '$lib/utils';
@@ -10,7 +11,7 @@
   import { RESULT_SECTIONS, type ResultSection } from '$lib/utils/expanding-search'; // fork: search expand
   import type { MentionRange, MentionTerm } from '$lib/utils/mentions'; // fork: search text
   import { getNarrativeSummary, type SummaryLine } from '$lib/utils/narrative-summary';
-  import { AssetMediaSize, type AssetResponseDto } from '@immich/sdk';
+  import { AssetMediaSize, type AssetResponseDto, type JournalGraphSearchEntityDto } from '@immich/sdk';
   import { Button } from '@immich/ui';
   import { mdiTextBoxOutline } from '@mdi/js';
   import { DateTime } from 'luxon';
@@ -39,6 +40,10 @@
     passageOf?: (asset: AssetResponseDto) => MentionRange | undefined;
     /** fork: meaning highlight - a page that marks a passage came into view (or near it): its passage is wanted */
     onPassageWanted?: (asset: AssetResponseDto) => void;
+    /** fork: journal graph - the entities the query names, as chips under the heading of the connected group */
+    connectedEntities?: JournalGraphSearchEntityDto[];
+    /** fork: journal graph - the graph request failed while other results stayed: a "Retry" button */
+    onRetryConnected?: () => void;
   }
 
   let {
@@ -55,6 +60,8 @@
     onMoreRelated,
     passageOf,
     onPassageWanted,
+    connectedEntities = [],
+    onRetryConnected,
   }: Props = $props();
 
   // fork: search expand - one block per result group (a single unlabelled block without sectionOf)
@@ -67,7 +74,9 @@
             count: items.length,
             groups: groupByDay(items, descending),
           };
-        }).filter(({ count }) => count > 0)
+          // fork: journal graph - the connected heading carries the entities the query names, even when every page
+          // of theirs is listed in an earlier group
+        }).filter(({ section, count }) => count > 0 || (section === 'connected' && connectedEntities.length > 0))
       : [
           {
             section: undefined as ResultSection | undefined,
@@ -255,6 +264,9 @@
     {:else if block.section === 'partial' && blockIndex > 0}
       <!-- fork: search groups - words that only contain the term sit apart from the exact word -->
       {@render divider('partial-divider')}
+    {:else if block.section === 'connected' && blockIndex > 0}
+      <!-- fork: journal graph - pages found through the people, places and events the query names -->
+      {@render divider('connected-divider')}
     {/if}
     {#if block.section}
       <h2
@@ -269,6 +281,9 @@
           )}</span
         >
       </h2>
+      {#if block.section === 'connected'}
+        <QueryEntityChips entities={connectedEntities} /><!-- fork: journal graph -->
+      {/if}
     {/if}
     {#each block.groups as group (group.day)}
       <section class="mb-6" data-testid="date-group" data-day={group.day} data-section={block.section}>
@@ -343,6 +358,16 @@
       </div>
     {/if}
   {/each}
+  {#if onRetryConnected}
+    <!-- fork: journal graph - the graph request failed; the pages above stay, a retry asks again -->
+    {@render divider('connected-divider')}
+    <div class="mb-6 flex flex-col items-center gap-2" data-testid="connected-failed">
+      <p class="text-sm text-gray-500 dark:text-gray-400">{$t('journal_graph_connected_failed')}</p>
+      <Button size="small" variant="ghost" color="secondary" data-testid="connected-retry" onclick={onRetryConnected}>
+        {$t('retry')}
+      </Button>
+    </div>
+  {/if}
   {#if onMoreRelated && sections.every((block) => block.section !== 'related')}
     <!-- fork: meaning search - the first batch only repeated pages already listed above: more on request -->
     {@render meaningDivider()}

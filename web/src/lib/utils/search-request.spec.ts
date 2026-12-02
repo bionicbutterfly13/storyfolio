@@ -1,10 +1,19 @@
 // fork: all text
-import { AssetOrder, searchAllText, searchAssets, searchDescriptionSemantic, searchSmart } from '@immich/sdk';
+import {
+  AssetOrder,
+  searchAllText,
+  searchAssets,
+  searchDescriptionSemantic,
+  searchJournalGraph,
+  searchSmart,
+} from '@immich/sdk';
 import { JournalFilter } from '$lib/managers/journal-filter-manager.svelte';
+import { albumSearchFetchers } from '$lib/utils/album-search';
 import { handleError } from '$lib/utils/handle-error';
 import {
   allTextFetchers,
   isDateOrderedSearch,
+  isExpandedAllText,
   runSearch,
   SearchPageLoader,
   type SearchResult,
@@ -19,6 +28,7 @@ vi.mock('@immich/sdk', async () => {
     searchAssets: vi.fn().mockResolvedValue(empty),
     searchDescriptionSemantic: vi.fn().mockResolvedValue(empty),
     searchSmart: vi.fn().mockResolvedValue(empty),
+    searchJournalGraph: vi.fn().mockResolvedValue({ entities: [], assets: { items: [], nextPage: null }, total: 0 }),
   };
 });
 
@@ -144,6 +154,86 @@ describe('runSearch journal filter', () => {
     for (const dto of await everyEndpoint(journal)) {
       expect(dto.journal).toBe(journal);
     }
+  });
+});
+
+// fork: journal graph - the connected group: pages that involve a person, place, event, group or thing the query
+// names, from POST journal-graph/search; only in the all-text search, only with the server's journalGraph feature
+describe('connected group requests', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const entity = { id: 7, name: 'Ann Example', type: 'person', kind: null, note: null, pageCount: 3 };
+  const graphCalls = () =>
+    vi.mocked(searchJournalGraph).mock.calls.map(([{ journalGraphSearchDto }]) => journalGraphSearchDto);
+
+  it('asks the graph for the query, with the page text, leaving out the whole-word matches', async () => {
+    vi.mocked(searchJournalGraph).mockResolvedValueOnce({
+      entities: [entity],
+      assets: { items: [], nextPage: '2' },
+      total: 1,
+    });
+    const onEntities = vi.fn();
+    const fetchers = allTextFetchers(
+      { allText: 'ann', city: 'Boston', withExif: true },
+      { ...context, connected: true, onEntities },
+    );
+    expect(await fetchers.connected!(1)).toEqual({ items: [], nextPage: '2' });
+    await fetchers.connected!(2);
+    expect(graphCalls()).toEqual([
+      { query: 'ann', page: 1, withExif: true, excludeWholeWordMatches: true },
+      { query: 'ann', page: 2, withExif: true, excludeWholeWordMatches: true },
+    ]);
+    // the entities the query names come with the first page
+    expect(onEntities).toHaveBeenCalledExactlyOnceWith([entity]);
+  });
+
+  it('has no connected group without the server feature (default), and never in the other searches', async () => {
+    expect(allTextFetchers({ allText: 'ann' }, context).connected).toBeUndefined();
+    expect(allTextFetchers({ allText: 'ann' }, { ...context, connected: false }).connected).toBeUndefined();
+    for (const terms of [{ allText: 'ann' }, { description: 'ann' }, { query: 'ann' }, { pageText: 'ann' }]) {
+      await runSearch(terms, { ...context, connected: true });
+    }
+    expect(searchJournalGraph).not.toHaveBeenCalled();
+  });
+
+  it('has no connected group with Photos only: the graph is made of journal pages', () => {
+    for (const journal of [JournalFilter.Exclude, JournalFilter.ExcludeNoMessages]) {
+      expect(allTextFetchers({ allText: 'ann' }, { ...context, journal, connected: true }).connected).toBeUndefined();
+    }
+    expect(
+      allTextFetchers({ allText: 'ann' }, { ...context, journal: JournalFilter.Only, connected: true }).connected,
+    ).toBeDefined();
+  });
+
+  it('the grouped search runs for an all-text search when any later group is on; the feature adds one', () => {
+    const off = { expanded: false, meaning: false, connected: false };
+    expect(isExpandedAllText({ allText: 'ann' }, off)).toBe(false); // today's plain whole-word search
+    expect(isExpandedAllText({ allText: 'ann' }, { ...off, connected: true })).toBe(true);
+    expect(isExpandedAllText({ allText: 'ann' }, { ...off, expanded: true })).toBe(true);
+    expect(isExpandedAllText({ allText: 'ann' }, { ...off, meaning: true })).toBe(true);
+    for (const terms of [{ description: 'ann' }, { query: 'ann' }, { pageText: 'ann' }]) {
+      expect(isExpandedAllText(terms, { expanded: true, meaning: true, connected: true })).toBe(false);
+    }
+  });
+
+  it('the album search scopes the graph request to the album', async () => {
+    const journal = JournalFilter.All;
+    const onEntities = vi.fn();
+    const fetchers = albumSearchFetchers('album-1', 'ann', {
+      order: AssetOrder.Asc,
+      journal,
+      meaning: false,
+      connected: true,
+      onEntities,
+    });
+    await fetchers.connected!(1);
+    expect(graphCalls()).toEqual([
+      { query: 'ann', page: 1, withExif: true, excludeWholeWordMatches: true, albumId: 'album-1' },
+    ]);
+    expect(onEntities).toHaveBeenCalledOnce();
+    expect(albumSearchFetchers('album-1', 'ann', { order: AssetOrder.Asc, journal, meaning: false }).connected).toBe(
+      undefined,
+    );
   });
 });
 

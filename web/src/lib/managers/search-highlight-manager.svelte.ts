@@ -17,9 +17,11 @@ const PASSAGE_BATCH_DELAY_MS = 50;
 /**
  * Whether a result page marks its passage closest in meaning to the query: every page found by meaning, and a page
  * of the other groups whose text holds none of the search words (found by a tag or a file name).
+ * fork: journal graph - not the connected group: its pages name an entity of the query and seldom the word itself,
+ * so every one of them would cost a passage request.
  */
 export const wantsPassage = (section: ResultSection | undefined, mentionCount: number) =>
-  section === 'related' || (section !== undefined && mentionCount === 0);
+  section === 'related' || (section !== undefined && section !== 'connected' && mentionCount === 0);
 
 export class SearchHighlightManager {
   #query: string | undefined;
