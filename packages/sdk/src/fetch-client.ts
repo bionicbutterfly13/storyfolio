@@ -2003,8 +2003,6 @@ export type JournalGraphPagesResponseDto = {
 export type JournalGraphSearchDto = {
     /** Only pages in this album (timeline and archived, as the album shows) */
     albumId?: string;
-    /** Leave out the pages the all-text search finds for the same query with whole words (page text only with albumId, as the album search) */
-    excludeWholeWordMatches?: boolean;
     /** Page number, from 1 */
     page?: number;
     /** Name to look for: equal to an entity name or alias, or whole words of one (ann matches Ann Lee, not Joanne), case- and accent-insensitive */
@@ -2030,6 +2028,10 @@ export type JournalGraphSearchResponseDto = {
     entities: JournalGraphSearchEntityDto[];
     /** Number of pages in all */
     total: number;
+};
+export type JournalGraphStatusResponseDto = {
+    /** Whether any of the caller's pages holds part of the journal graph (the web shows the graph then) */
+    available: boolean;
 };
 export type LibraryResponseDto = {
     /** Number of assets */
@@ -3272,8 +3274,6 @@ export type ServerFeaturesDto = {
     facialRecognition: boolean;
     /** Whether face import is enabled */
     importFaces: boolean;
-    /** Whether the journal graph holds any entity */
-    journalGraph: boolean;
     /** Whether map feature is enabled */
     map: boolean;
     /** Whether OAuth is enabled */
@@ -6174,6 +6174,17 @@ export function searchJournalGraph({ journalGraphSearchDto }: {
         method: "POST",
         body: journalGraphSearchDto
     })));
+}
+/**
+ * Journal graph status
+ */
+export function getJournalGraphStatus(opts?: Oazapfts.RequestOpts) {
+    return oazapfts.ok(oazapfts.fetchJson<{
+        status: 200;
+        data: JournalGraphStatusResponseDto;
+    }>("/journal-graph/status", {
+        ...opts
+    }));
 }
 /**
  * Retrieve libraries

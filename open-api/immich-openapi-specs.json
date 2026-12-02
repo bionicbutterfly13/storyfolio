@@ -7897,6 +7897,52 @@
         "x-immich-state": "Alpha"
       }
     },
+    "/journal-graph/status": {
+      "get": {
+        "description": "Whether any of the caller's pages holds part of the journal graph. Signed-in only, so the public server features never tell whether a graph exists.",
+        "operationId": "getJournalGraphStatus",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JournalGraphStatusResponseDto"
+                }
+              }
+            },
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "cookie": []
+          },
+          {
+            "api_key": []
+          }
+        ],
+        "summary": "Journal graph status",
+        "tags": [
+          "Search"
+        ],
+        "x-immich-history": [
+          {
+            "version": "v3.3.5",
+            "state": "Added"
+          },
+          {
+            "version": "v3.3.5",
+            "state": "Alpha"
+          }
+        ],
+        "x-immich-permission": "asset.read",
+        "x-immich-state": "Alpha"
+      }
+    },
     "/libraries": {
       "get": {
         "description": "Retrieve a list of external libraries.",
@@ -26131,10 +26177,6 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-4[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$",
             "type": "string"
           },
-          "excludeWholeWordMatches": {
-            "description": "Leave out the pages the all-text search finds for the same query with whole words (page text only with albumId, as the album search)",
-            "type": "boolean"
-          },
           "page": {
             "description": "Page number, from 1",
             "maximum": 9007199254740991,
@@ -26226,6 +26268,18 @@
           "assets",
           "entities",
           "total"
+        ],
+        "type": "object"
+      },
+      "JournalGraphStatusResponseDto": {
+        "properties": {
+          "available": {
+            "description": "Whether any of the caller's pages holds part of the journal graph (the web shows the graph then)",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
         ],
         "type": "object"
       },
@@ -31251,10 +31305,6 @@
             "description": "Whether face import is enabled",
             "type": "boolean"
           },
-          "journalGraph": {
-            "description": "Whether the journal graph holds any entity",
-            "type": "boolean"
-          },
           "map": {
             "description": "Whether map feature is enabled",
             "type": "boolean"
@@ -31310,7 +31360,6 @@
           "email",
           "facialRecognition",
           "importFaces",
-          "journalGraph",
           "map",
           "oauth",
           "oauthAutoLaunch",
