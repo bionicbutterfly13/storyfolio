@@ -1,0 +1,86 @@
+import unittest
+
+import enrich
+import records
+
+SHA = 'a' * 64
+
+
+def rec(entities=(), relations=()):
+    return {'unit': 'p1', 'pages': [{'id': 'p1', 'text_sha256': SHA, 'date': '2020-01-01'}], 'reader': 'r1',
+            'entities': list(entities), 'relations': list(relations)}
+
+
+def mention(place, relation='lives', **k):
+    return dict({'place': place, 'relation': relation, 'in': None, 'level': 'home', 'when': None, 'with': None,
+                 'unsure': False}, **k)
+
+
+class Topics(unittest.TestCase):
+    def test_topics_and_ruleset_are_added_and_the_record_stays_valid(self):
+        r = enrich.add_topics(rec(), [{'topic': 't02', 'role': 'plain', 'unsure': False},
+                                      {'topic': 't05', 'role': None, 'unsure': True}], '2026-11-30.4')
+        got = records.parse_record(r)
+        self.assertEqual([(t.topic, t.role, t.status) for t in got.topics],
+                         [('t02', 'plain', 'kept'), ('t05', None, 'unsure')])
+        self.assertEqual(got.ruleset, '2026-11-30.4')
+
+    def test_the_same_judgment_twice_is_kept_once(self):
+        t = {'topic': 't02', 'role': 'plain', 'unsure': False}
+        self.assertEqual(len(enrich.add_topics(rec(), [t, dict(t)], 'v1')['topics']), 1)
+
+    def test_set_aside_keeps_its_reason(self):
+        r = enrich.add_topics(rec(), [{'topic': 't09', 'role': 'plain', 'unsure': False, 'set_aside': 'rule 4'}], 'v1')
+        self.assertEqual(records.parse_record(r).topics[0].status, 'set-aside')
+
+    def test_no_topics_leaves_the_record_alone(self):
+        self.assertNotIn('topics', enrich.add_topics(rec(), [], 'v1'))
+
+    def test_the_input_record_is_not_changed(self):
+        a = rec()
+        enrich.add_topics(a, [{'topic': 't02', 'role': None, 'unsure': False}], 'v1')
+        self.assertNotIn('topics', a)
+
+
+class Places(unittest.TestCase):
+    def test_a_new_place_becomes_an_entity_and_a_relation_of_the_author(self):
+        r = enrich.add_place_mentions(rec(), [mention('the blue house', 'lives', when='since May')])
+        got = records.parse_record(r)
+        self.assertEqual([(e.type, e.name, e.kind) for e in got.entities], [('place', 'the blue house', 'home')])
+        self.assertEqual([(x.src, x.dst, x.type, x.when) for x in got.relations],
+                         [('author', got.entities[0].ref, 'lives-in', 'since May')])
+
+    def test_the_readers_own_entity_of_the_same_name_is_reused(self):
+        base = rec([{'ref': 'house', 'type': 'place', 'name': 'The Blue House'}])
+        r = enrich.add_place_mentions(base, [mention('the blue house', 'moved-in')])
+        self.assertEqual(len(r['entities']), 1)
+        self.assertEqual([(x['to'], x['type']) for x in r['relations']], [('house', 'moved-to')])
+
+    def test_a_relation_the_reader_already_recorded_is_not_doubled(self):
+        base = rec([{'ref': 'house', 'type': 'place', 'name': 'the blue house'}],
+                   [{'from': 'author', 'to': 'house', 'type': 'Lives In'}])
+        self.assertEqual(len(enrich.add_place_mentions(base, [mention('the blue house', 'lives')])['relations']), 1)
+
+    def test_the_larger_place_is_linked(self):
+        r = enrich.add_place_mentions(rec(), [mention('the blue house', 'lives', **{'in': 'Springfield'})])
+        got = records.parse_record(r)
+        self.assertEqual(sorted((e.name, e.kind) for e in got.entities),
+                         [('Springfield', 'town'), ('the blue house', 'home')])
+        self.assertIn('located-in', [x.type for x in got.relations])
+
+    def test_relations_without_a_link_and_unnamed_places(self):
+        r = enrich.add_place_mentions(rec(), [mention('the flat', 'detail'), mention('unnamed', 'plans'),
+                                              mention('Shelbyville', 'plans', level='city', unsure=True)])
+        got = records.parse_record(r)
+        self.assertEqual([(e.name, e.kind) for e in got.entities], [('the flat', 'home'), ('Shelbyville', 'town')])
+        self.assertEqual([(x.type, x.status) for x in got.relations], [('plans-moved-to', 'unsure')])
+
+    def test_every_relation_code_of_the_mentions_format_is_handled(self):
+        import sys, os
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'proto'))
+        import mentions
+        self.assertEqual(set(enrich.PLACE_RELATIONS), set(mentions.RELATIONS))
+
+
+if __name__ == '__main__':
+    unittest.main()
