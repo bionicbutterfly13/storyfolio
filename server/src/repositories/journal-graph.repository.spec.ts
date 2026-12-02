@@ -61,7 +61,7 @@ describe(JournalGraphRepository.name, () => {
   it('aggregates the relation types of the connections once, not per connection', async () => {
     await sut.getConnections(1, scope);
     const [query] = queries;
-    expect(query.sql).toMatch(/jsonb_agg\(.*\) as "types".* group by "relation_page"\."otherId"/s);
+    expect(query.sql).toMatch(/jsonb_agg\(.*\) as "types".* group by relation_type\."otherId"/s);
     expect(query.sql).not.toContain('where relation_page."otherId" = entity.id');
   });
 
