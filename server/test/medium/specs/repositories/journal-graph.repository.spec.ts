@@ -695,11 +695,53 @@ describe(JournalGraphRepository.name, () => {
       await expect(names('[a-z]+')).resolves.toEqual([]);
     });
 
-    it('never matches a one-letter query or a pronoun', async () => {
-      await expect(names('j')).resolves.toEqual([]);
-      await expect(names(' J ')).resolves.toEqual([]);
+    it('never matches a pronoun', async () => {
       await expect(names('she')).resolves.toEqual([]);
       await expect(names('he')).resolves.toEqual([]);
+      await expect(names('i')).resolves.toEqual([]);
+    });
+
+    it('matches a one-letter query only to a name written as that letter standing alone', async () => {
+      await defaultDatabase
+        .insertInto('journal_graph_entity')
+        .values([
+          { id: 14, type: 'person', name: 'entity 14' },
+          { id: 15, type: 'person', name: 'entity 15' },
+          { id: 16, type: 'person', name: 'entity 16' },
+        ])
+        .execute();
+      await defaultDatabase
+        .insertInto('journal_graph_mention')
+        .values([
+          // the letter as one word of a longer name is not the letter standing alone
+          mention(14, 'Kay J Doe', page.p1),
+          // an initial written with its dot is
+          mention(15, 'j.', page.p1),
+          // only a pronoun is written for it
+          mention(16, 'I', page.p1),
+        ])
+        .execute();
+      try {
+        await expect(names('j')).resolves.toEqual([
+          ['J', 1],
+          ['j.', 1],
+        ]);
+        await expect(names(' J ')).resolves.toEqual([
+          ['J', 1],
+          ['j.', 1],
+        ]);
+        await expect(names('kay')).resolves.toEqual([['Kay J Doe', 1]]);
+        // no name is written as these letters alone
+        await expect(names('a')).resolves.toEqual([]);
+        await expect(names('k')).resolves.toEqual([]);
+        // a pronoun stays a pronoun; punctuation alone names nothing
+        await expect(names('i')).resolves.toEqual([]);
+        await expect(names('.')).resolves.toEqual([]);
+        // only on the caller's visible pages
+        await expect(names('j', { userId: other })).resolves.toEqual([]);
+      } finally {
+        await defaultDatabase.deleteFrom('journal_graph_entity').where('id', 'in', [14, 15, 16]).execute();
+      }
     });
 
     it("matches only the names on the caller's visible pages", async () => {

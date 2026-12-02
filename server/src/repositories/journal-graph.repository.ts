@@ -623,22 +623,30 @@ export class JournalGraphReader {
 
   /**
    * The entities a query names: the query equals a name written on a page the viewer may see, or occurs in one as
-   * whole words (the word rules of the all-text search, wholeWordPattern), case- and accent-insensitively. Never the
-   * entity row, never a one-letter query, never a written name that is only a pronoun. Most pages first, then by name.
+   * whole words (the word rules of the all-text search, wholeWordPattern), case- and accent-insensitively. A one-letter
+   * query names only an entity written as that letter standing alone ("J", or the initial with its dot, "J."), never
+   * a longer name that holds the letter as a word. Never the entity row, never a written name that is only a pronoun.
+   * Most pages first, then by name.
    */
   @GenerateSql({ params: [DummyValue.STRING, { userId: DummyValue.UUID, withLocked: false }] })
   async findEntities(query: string, scope: JournalGraphScope, limit = JOURNAL_GRAPH_SEARCH_ENTITY_LIMIT) {
     const { rows } = await sql<{ query: string }>`select f_unaccent(${query}) as query`.execute(this.db);
     const unaccented = rows[0].query.trim();
-    if ([...unaccented].length < 2) {
-      return [];
-    }
     // a query of punctuation only ("(", ".*") names an entity only by equal to its name, never as a part of it
     const asWords = /[\p{L}\p{N}]/u.test(unaccented);
-    const names = (name: Expression<string>) =>
-      asWords
+    const oneLetter = [...unaccented].length < 2;
+    if (oneLetter && !asWords) {
+      return [];
+    }
+    const names = (name: Expression<string>) => {
+      if (oneLetter) {
+        // the letter standing alone, with or without the dot of an initial
+        return sql<boolean>`lower(btrim(f_unaccent(${name}))) in (lower(${unaccented}), lower(${unaccented}) || '.')`;
+      }
+      return asWords
         ? sql<boolean>`(lower(f_unaccent(${name})) = lower(${unaccented}) or f_unaccent(${name}) ~* ${wholeWordPattern(unaccented)})`
         : sql<boolean>`lower(f_unaccent(${name})) = lower(${unaccented})`;
+    };
 
     const matched = await this.db
       .selectFrom('journal_graph_entity as entity')
